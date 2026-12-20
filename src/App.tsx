@@ -111,7 +111,7 @@ function App() {
   const movingShockEye: Point2 | undefined = mechanism === 'four-bar' && fourBarLast
     ? {
         x: fourBarLast.crankEnd.x + rotate(activeFourBarModel.shockMountOnCoupler, fourBarLast.couplerAngleRad).x,
-        y: fourBarLast.crankEnd.y + rotate(fourBarModel.shockMountOnCoupler, fourBarLast.couplerAngleRad).y,
+        y: fourBarLast.crankEnd.y + rotate(activeFourBarModel.shockMountOnCoupler, fourBarLast.couplerAngleRad).y,
       }
     : mechanism === 'single-pivot' && last
       ? {
@@ -135,9 +135,9 @@ function App() {
   const diagramSegments: Segment[] = mechanism === 'four-bar' && fourBarLast
     ? [
         { from: activeFourBarModel.crankPivot, to: activeFourBarModel.rockerPivot, kind: 'frame' },
-        { from: fourBarModel.crankPivot, to: fourBarLast.crankEnd, kind: 'link' },
+        { from: activeFourBarModel.crankPivot, to: fourBarLast.crankEnd, kind: 'link' },
         { from: fourBarLast.crankEnd, to: fourBarLast.rockerEnd, kind: 'link' },
-        { from: fourBarLast.rockerEnd, to: fourBarModel.rockerPivot, kind: 'link' },
+        { from: fourBarLast.rockerEnd, to: activeFourBarModel.rockerPivot, kind: 'link' },
         { from: activeFourBarModel.fixedShockEye, to: movingShockEye!, kind: 'shock' },
         { from: fourBarLast.crankEnd, to: fourBarLast.axle, kind: 'link' },
       ]
