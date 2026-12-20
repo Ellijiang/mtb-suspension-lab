@@ -49,6 +49,33 @@ const rotate = (point: Point2, angle: number): Point2 => ({
 function App() {
   const [mechanism, setMechanism] = useState<Mechanism>('single-pivot')
   const [sweepDegrees, setSweepDegrees] = useState(17.2)
+  const [geometry, setGeometry] = useState({
+    pivotSpacingMm: 120,
+    crankLengthMm: 45,
+    couplerLengthMm: 150,
+    rockerLengthMm: 100,
+    axleXmm: 80,
+    axleYmm: 20,
+    shockXmm: 70,
+    shockYmm: 45,
+    fixedShockXmm: 80,
+    fixedShockYmm: 110,
+    assemblyBranch: -1 as 1 | -1,
+  })
+  const updateGeometry = (key: keyof typeof geometry, value: number) => {
+    setGeometry((current) => ({ ...current, [key]: value }))
+  }
+  const activeFourBarModel: FourBarModel = {
+    ...fourBarModel,
+    rockerPivot: { x: geometry.pivotSpacingMm, y: 0 },
+    crankLengthMm: geometry.crankLengthMm,
+    couplerLengthMm: geometry.couplerLengthMm,
+    rockerLengthMm: geometry.rockerLengthMm,
+    axleOnCoupler: { x: geometry.axleXmm, y: geometry.axleYmm },
+    shockMountOnCoupler: { x: geometry.shockXmm, y: geometry.shockYmm },
+    fixedShockEye: { x: geometry.fixedShockXmm, y: geometry.fixedShockYmm },
+    assemblyBranch: geometry.assemblyBranch,
+  }
 
   const result = useMemo<KinematicsResult>(() => {
     if (mechanism === 'single-pivot') {
@@ -58,10 +85,10 @@ function App() {
       })
     }
     return solveFourBar({
-      ...fourBarModel,
-      endAngleRad: fourBarModel.startAngleRad + (sweepDegrees * Math.PI) / 180,
+      ...activeFourBarModel,
+      endAngleRad: activeFourBarModel.startAngleRad + (sweepDegrees * Math.PI) / 180,
     })
-  }, [mechanism, sweepDegrees])
+  }, [mechanism, sweepDegrees, geometry])
 
   const last = result.samples.at(-1)
   const points = result.samples.map((sample) => sample.axle)
@@ -83,7 +110,7 @@ function App() {
     : undefined
   const movingShockEye: Point2 | undefined = mechanism === 'four-bar' && fourBarLast
     ? {
-        x: fourBarLast.crankEnd.x + rotate(fourBarModel.shockMountOnCoupler, fourBarLast.couplerAngleRad).x,
+        x: fourBarLast.crankEnd.x + rotate(activeFourBarModel.shockMountOnCoupler, fourBarLast.couplerAngleRad).x,
         y: fourBarLast.crankEnd.y + rotate(fourBarModel.shockMountOnCoupler, fourBarLast.couplerAngleRad).y,
       }
     : mechanism === 'single-pivot' && last
@@ -107,11 +134,11 @@ function App() {
 
   const diagramSegments: Segment[] = mechanism === 'four-bar' && fourBarLast
     ? [
-        { from: fourBarModel.crankPivot, to: fourBarModel.rockerPivot, kind: 'frame' },
+        { from: activeFourBarModel.crankPivot, to: activeFourBarModel.rockerPivot, kind: 'frame' },
         { from: fourBarModel.crankPivot, to: fourBarLast.crankEnd, kind: 'link' },
         { from: fourBarLast.crankEnd, to: fourBarLast.rockerEnd, kind: 'link' },
         { from: fourBarLast.rockerEnd, to: fourBarModel.rockerPivot, kind: 'link' },
-        { from: fourBarModel.fixedShockEye, to: movingShockEye!, kind: 'shock' },
+        { from: activeFourBarModel.fixedShockEye, to: movingShockEye!, kind: 'shock' },
         { from: fourBarLast.crankEnd, to: fourBarLast.axle, kind: 'link' },
       ]
     : last && movingShockEye
@@ -134,7 +161,7 @@ function App() {
   })
 
   const mechanismName = mechanism === 'single-pivot' ? 'Single pivot' : 'Planar four-bar'
-  const shockStroke = mechanism === 'single-pivot' ? singlePivotModel.shockStrokeMm : fourBarModel.shockStrokeMm
+  const shockStroke = mechanism === 'single-pivot' ? singlePivotModel.shockStrokeMm : activeFourBarModel.shockStrokeMm
 
   return (
     <main className="app-shell">
@@ -203,6 +230,30 @@ function App() {
             <input id="travel-sweep" type="range" min="5" max="25" step="0.1" value={sweepDegrees} onChange={(event) => setSweepDegrees(Number(event.target.value))} />
             <div className="range-caption"><span>5°</span><span>25°</span></div>
           </div>
+          {mechanism === 'four-bar' && (
+            <section className="geometry-editor">
+              <div className="editor-heading"><strong>Four-bar geometry</strong><span>EDITABLE · MM</span></div>
+              <div className="geometry-grid">
+                <label>Pivot spacing<input type="number" min="1" step="1" value={geometry.pivotSpacingMm} onChange={(event) => updateGeometry('pivotSpacingMm', Number(event.target.value))} /></label>
+                <label>Crank length<input type="number" min="1" step="1" value={geometry.crankLengthMm} onChange={(event) => updateGeometry('crankLengthMm', Number(event.target.value))} /></label>
+                <label>Coupler length<input type="number" min="1" step="1" value={geometry.couplerLengthMm} onChange={(event) => updateGeometry('couplerLengthMm', Number(event.target.value))} /></label>
+                <label>Rocker length<input type="number" min="1" step="1" value={geometry.rockerLengthMm} onChange={(event) => updateGeometry('rockerLengthMm', Number(event.target.value))} /></label>
+                <label>Axle offset X<input type="number" step="1" value={geometry.axleXmm} onChange={(event) => updateGeometry('axleXmm', Number(event.target.value))} /></label>
+                <label>Axle offset Y<input type="number" step="1" value={geometry.axleYmm} onChange={(event) => updateGeometry('axleYmm', Number(event.target.value))} /></label>
+                <label>Shock mount X<input type="number" step="1" value={geometry.shockXmm} onChange={(event) => updateGeometry('shockXmm', Number(event.target.value))} /></label>
+                <label>Shock mount Y<input type="number" step="1" value={geometry.shockYmm} onChange={(event) => updateGeometry('shockYmm', Number(event.target.value))} /></label>
+                <label>Fixed shock X<input type="number" step="1" value={geometry.fixedShockXmm} onChange={(event) => updateGeometry('fixedShockXmm', Number(event.target.value))} /></label>
+                <label>Fixed shock Y<input type="number" step="1" value={geometry.fixedShockYmm} onChange={(event) => updateGeometry('fixedShockYmm', Number(event.target.value))} /></label>
+              </div>
+              <div className="branch-control">
+                <span>Assembly branch</span>
+                <div>
+                  <button className={geometry.assemblyBranch === -1 ? 'selected' : ''} onClick={() => setGeometry((current) => ({ ...current, assemblyBranch: -1 }))}>−1</button>
+                  <button className={geometry.assemblyBranch === 1 ? 'selected' : ''} onClick={() => setGeometry((current) => ({ ...current, assemblyBranch: 1 }))}>+1</button>
+                </div>
+              </div>
+            </section>
+          )}
           <p className="panel-note">Idealized planar mechanism with rigid links and fixed frame pivots. This generic demonstration is not a manufacturer frame reconstruction.</p>
         </article>
 
@@ -215,7 +266,7 @@ function App() {
             <div className="metric"><span>Path motion ratio</span><strong>{fmt(last?.pathMotionRatio, 2)} <small>: 1</small></strong></div>
           </div>
           <div className="metric-footer"><span>Shock stroke limit</span><strong>{fmt(shockStroke)} mm</strong><span>Axle path length</span><strong>{fmt(last?.axlePathMm)} mm</strong></div>
-          <div className="metric-footer secondary"><span>Solver samples</span><strong>{result.samples.length}</strong><span>Assembly</span><strong>{mechanism === 'four-bar' ? (fourBarModel.assemblyBranch === 1 ? 'Branch +1' : 'Branch −1') : 'Single pivot'}</strong></div>
+          <div className="metric-footer secondary"><span>Solver samples</span><strong>{result.samples.length}</strong><span>Assembly</span><strong>{mechanism === 'four-bar' ? (activeFourBarModel.assemblyBranch === 1 ? 'Branch +1' : 'Branch −1') : 'Single pivot'}</strong></div>
         </article>
       </section>
 
