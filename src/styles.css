@@ -121,3 +121,10 @@ h1 em{font-style:normal;color:#84958a}
 .curve-key.vertical{background:#63816e}
 .curve-key.path{background:#c28a58}
 .curve-axis-label{margin:8px 0 0;text-align:center;color:#a0aaa4;font:8px 'DM Mono',monospace;letter-spacing:.04em}
+
+.diagram-handle.draggable{cursor:grab;touch-action:none;stroke:#fff;stroke-width:1.6;fill:#6a8974;transition:r .12s ease,fill .12s ease}
+.diagram-handle.draggable:hover{r:6.5;fill:#45654f}
+.diagram-handle.draggable:active{cursor:grabbing;fill:#344e3b}
+.diagram-handle.fixed{fill:#fff;stroke:#71867a;stroke-width:1.7;pointer-events:none}
+.diagram-handle.axle-handle{fill:#4e765b;stroke-width:2}
+.linkage-diagram svg{touch-action:none;user-select:none}
