@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { solveFourBar } from './engine/kinematics/fourBar'
 import type { FourBarModel, FourBarMovingLink, FourBarSample } from './engine/kinematics/fourBar'
 import { solveSinglePivot } from './engine/kinematics/singlePivot'
@@ -7,6 +7,9 @@ import type { KinematicsResult, Point2 } from './engine/kinematics/types'
 
 type Mechanism = 'single-pivot' | 'four-bar'
 type Segment = { from: Point2; to: Point2; kind: 'frame' | 'link' | 'shock' }
+type DragTarget = 'rockerPivot' | 'crankEnd' | 'rockerEnd' | 'axle' | 'shockEye' | 'fixedShockEye'
+type DiagramHandle = { point: Point2; target: DragTarget | null; role: string }
+type DiagramProjection = { centerX: number; centerY: number; scale: number }
 
 const singlePivotModel: SinglePivotModel = {
   id: 'generic-single-pivot-demo',
@@ -49,9 +52,15 @@ const rotate = (point: Point2, angle: number): Point2 => ({
 function App() {
   const [mechanism, setMechanism] = useState<Mechanism>('single-pivot')
   const [sweepDegrees, setSweepDegrees] = useState(17.2)
+  const [dragTarget, setDragTarget] = useState<DragTarget | null>(null)
+  const [dragProjection, setDragProjection] = useState<DiagramProjection | null>(null)
+  const diagramRef = useRef<SVGSVGElement | null>(null)
+  const dragContextRef = useRef<{ model: FourBarModel; sample: FourBarSample } | null>(null)
   const [geometry, setGeometry] = useState({
     pivotSpacingMm: 120,
+    pivotHeightMm: 0,
     crankLengthMm: 45,
+    startAngleRad: Math.PI / 3,
     couplerLengthMm: 150,
     rockerLengthMm: 100,
     axleXmm: 80,
@@ -68,10 +77,11 @@ function App() {
   }
   const activeFourBarModel: FourBarModel = {
     ...fourBarModel,
-    rockerPivot: { x: geometry.pivotSpacingMm, y: 0 },
+    rockerPivot: { x: geometry.pivotSpacingMm, y: geometry.pivotHeightMm },
     crankLengthMm: geometry.crankLengthMm,
     couplerLengthMm: geometry.couplerLengthMm,
     rockerLengthMm: geometry.rockerLengthMm,
+    startAngleRad: geometry.startAngleRad,
     axleOnCoupler: { x: geometry.axleXmm, y: geometry.axleYmm },
     shockMount: { link: geometry.shockMountLink, local: { x: geometry.shockXmm, y: geometry.shockYmm } },
     fixedShockEye: { x: geometry.fixedShockXmm, y: geometry.fixedShockYmm },
@@ -189,11 +199,108 @@ function App() {
   const diagramMaxX = Math.max(...diagramPoints.map((point) => point.x), 1)
   const diagramMinY = Math.min(...diagramPoints.map((point) => point.y), -1)
   const diagramMaxY = Math.max(...diagramPoints.map((point) => point.y), 1)
-  const diagramScale = Math.min(280 / Math.max(diagramMaxX - diagramMinX, 1), 112 / Math.max(diagramMaxY - diagramMinY, 1))
+  const diagramProjection: DiagramProjection = {
+    centerX: (diagramMinX + diagramMaxX) / 2,
+    centerY: (diagramMinY + diagramMaxY) / 2,
+    scale: Math.min(280 / Math.max(diagramMaxX - diagramMinX, 1), 112 / Math.max(diagramMaxY - diagramMinY, 1)),
+  }
+  const activeProjection = dragProjection ?? diagramProjection
   const project = (point: Point2) => ({
-    x: 168 + (point.x - (diagramMinX + diagramMaxX) / 2) * diagramScale,
-    y: 76 - (point.y - (diagramMinY + diagramMaxY) / 2) * diagramScale,
+    x: 168 + (point.x - activeProjection.centerX) * activeProjection.scale,
+    y: 76 - (point.y - activeProjection.centerY) * activeProjection.scale,
   })
+
+  const diagramHandles: DiagramHandle[] = mechanism === 'four-bar' && fourBarLast && movingShockEye
+    ? [
+        { point: activeFourBarModel.crankPivot, target: null, role: 'Fixed crank pivot' },
+        { point: activeFourBarModel.rockerPivot, target: 'rockerPivot', role: 'Fixed rocker pivot' },
+        { point: fourBarLast.crankEnd, target: 'crankEnd', role: 'Crank joint' },
+        { point: fourBarLast.rockerEnd, target: 'rockerEnd', role: 'Rocker joint' },
+        { point: fourBarLast.axle, target: 'axle', role: 'Rear axle' },
+        { point: movingShockEye, target: 'shockEye', role: 'Moving shock eye' },
+        { point: activeFourBarModel.fixedShockEye, target: 'fixedShockEye', role: 'Fixed shock eye' },
+      ]
+    : diagramPoints.map((point) => ({ point, target: null, role: 'Linkage joint' }))
+
+  const handleDiagramPointerDown = (event: React.PointerEvent<SVGCircleElement>, target: DragTarget | null) => {
+    if (!target || mechanism !== 'four-bar' || !fourBarLast) return
+    event.preventDefault()
+    event.stopPropagation()
+    dragContextRef.current = { model: activeFourBarModel, sample: fourBarLast }
+    setDragTarget(target)
+    setDragProjection(diagramProjection)
+    event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId)
+  }
+
+  const handleDiagramPointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
+    const context = dragContextRef.current
+    if (!dragTarget || !context || !dragProjection) return
+    const rect = event.currentTarget.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+    const viewX = ((event.clientX - rect.left) / rect.width) * 336
+    const viewY = ((event.clientY - rect.top) / rect.height) * 152
+    const point = {
+      x: dragProjection.centerX + (viewX - 168) / dragProjection.scale,
+      y: dragProjection.centerY - (viewY - 76) / dragProjection.scale,
+    }
+    const model = context.model
+    const sample = context.sample
+    const sweepRad = (sweepDegrees * Math.PI) / 180
+    const localPoint = (world: Point2, origin: Point2, angle: number) =>
+      rotate({ x: world.x - origin.x, y: world.y - origin.y }, -angle)
+
+    setGeometry((current) => {
+      if (dragTarget === 'rockerPivot') {
+        return { ...current, pivotSpacingMm: point.x, pivotHeightMm: point.y }
+      }
+      if (dragTarget === 'crankEnd') {
+        const relative = { x: point.x - model.crankPivot.x, y: point.y - model.crankPivot.y }
+        return {
+          ...current,
+          crankLengthMm: Math.hypot(relative.x, relative.y),
+          startAngleRad: Math.atan2(relative.y, relative.x) - sweepRad,
+        }
+      }
+      if (dragTarget === 'rockerEnd') {
+        const fromCrank = { x: point.x - sample.crankEnd.x, y: point.y - sample.crankEnd.y }
+        const fromPivot = { x: point.x - model.rockerPivot.x, y: point.y - model.rockerPivot.y }
+        const base = { x: model.rockerPivot.x - sample.crankEnd.x, y: model.rockerPivot.y - sample.crankEnd.y }
+        const branch = base.x * fromCrank.y - base.y * fromCrank.x >= 0 ? 1 : -1
+        return {
+          ...current,
+          couplerLengthMm: Math.hypot(fromCrank.x, fromCrank.y),
+          rockerLengthMm: Math.hypot(fromPivot.x, fromPivot.y),
+          assemblyBranch: branch,
+        }
+      }
+      if (dragTarget === 'axle') {
+        const local = localPoint(point, sample.crankEnd, sample.couplerAngleRad)
+        return { ...current, axleXmm: local.x, axleYmm: local.y }
+      }
+      if (dragTarget === 'fixedShockEye') {
+        return { ...current, fixedShockXmm: point.x, fixedShockYmm: point.y }
+      }
+      const link = model.shockMount.link
+      const origin = link === 'crank'
+        ? model.crankPivot
+        : link === 'coupler'
+          ? sample.crankEnd
+          : model.rockerPivot
+      const angle = link === 'crank'
+        ? sample.angleRad
+        : link === 'coupler'
+          ? sample.couplerAngleRad
+          : Math.atan2(sample.rockerEnd.y - model.rockerPivot.y, sample.rockerEnd.x - model.rockerPivot.x)
+      const local = localPoint(point, origin, angle)
+      return { ...current, shockXmm: local.x, shockYmm: local.y }
+    })
+  }
+
+  const endDiagramDrag = () => {
+    dragContextRef.current = null
+    setDragTarget(null)
+    setDragProjection(null)
+  }
 
   const mechanismName = mechanism === 'single-pivot' ? 'Single pivot' : 'Planar four-bar'
   const shockStroke = mechanism === 'single-pivot' ? singlePivotModel.shockStrokeMm : activeFourBarModel.shockStrokeMm
@@ -240,19 +347,37 @@ function App() {
         <article className="panel motion-panel">
           <div className="panel-heading"><div><span className="step">01</span><h3>Linkage geometry</h3></div><span className="unit">END OF SWEEP · MM</span></div>
           <div className="linkage-diagram">
-            <svg viewBox="0 0 336 152" role="img" aria-label={`${mechanismName} linkage geometry at the end of the selected sweep`}>
+            <svg
+              ref={diagramRef}
+              viewBox="0 0 336 152"
+              role="img"
+              aria-label={`${mechanismName} linkage geometry at the end of the selected sweep`}
+              onPointerMove={handleDiagramPointerMove}
+              onPointerUp={endDiagramDrag}
+              onPointerCancel={endDiagramDrag}
+              onLostPointerCapture={endDiagramDrag}
+            >
               {diagramSegments.map((segment, index) => {
                 const from = project(segment.from)
                 const to = project(segment.to)
                 return <line key={index} className={`diagram-${segment.kind}`} x1={from.x} y1={from.y} x2={to.x} y2={to.y} />
               })}
-              {diagramPoints.map((point, index) => {
-                const p = project(point)
-                return <circle key={index} className="diagram-joint" cx={p.x} cy={p.y} r="3.2" />
+              {diagramHandles.map((handle, index) => {
+                const p = project(handle.point)
+                return (
+                  <circle
+                    key={index}
+                    className={`diagram-handle ${handle.target ? 'draggable' : 'fixed'} ${handle.target === 'axle' ? 'axle-handle' : ''}`}
+                    cx={p.x}
+                    cy={p.y}
+                    r={handle.target ? 5 : 3.2}
+                    aria-label={handle.role}
+                    onPointerDown={(event) => handleDiagramPointerDown(event, handle.target)}
+                  />
+                )
               })}
-              {last && <circle className="diagram-axle" cx={project(last.axle).x} cy={project(last.axle).y} r="5" />}
             </svg>
-            <div className="chart-legend"><span><i className="legend-line" /> Linkage</span><span><i className="legend-shock" /> Shock</span><span>Side view · planar</span></div>
+            <div className="chart-legend"><span><i className="legend-line" /> Linkage</span><span><i className="legend-shock" /> Shock</span><span>{mechanism === 'four-bar' ? 'Drag joints to edit' : 'Side view · planar'}</span></div>
           </div>
           <div className="panel-divider" />
           <div className="panel-heading"><div><span className="step">02</span><h3>Rear axle path</h3></div><span className="unit">FRAME-RELATIVE · MM</span></div>
@@ -275,7 +400,9 @@ function App() {
               <div className="editor-heading"><strong>Four-bar geometry</strong><span>EDITABLE · MM</span></div>
               <div className="geometry-grid">
                 <label>Pivot spacing<input type="number" min="1" step="1" value={geometry.pivotSpacingMm} onChange={(event) => updateGeometry('pivotSpacingMm', Number(event.target.value))} /></label>
+                <label>Pivot height<input type="number" step="1" value={geometry.pivotHeightMm} onChange={(event) => updateGeometry('pivotHeightMm', Number(event.target.value))} /></label>
                 <label>Crank length<input type="number" min="1" step="1" value={geometry.crankLengthMm} onChange={(event) => updateGeometry('crankLengthMm', Number(event.target.value))} /></label>
+                <label>Crank angle<input type="number" step="0.1" value={(geometry.startAngleRad * 180 / Math.PI).toFixed(1)} onChange={(event) => updateGeometry('startAngleRad', Number(event.target.value) * Math.PI / 180)} /></label>
                 <label>Coupler length<input type="number" min="1" step="1" value={geometry.couplerLengthMm} onChange={(event) => updateGeometry('couplerLengthMm', Number(event.target.value))} /></label>
                 <label>Rocker length<input type="number" min="1" step="1" value={geometry.rockerLengthMm} onChange={(event) => updateGeometry('rockerLengthMm', Number(event.target.value))} /></label>
                 <label>Axle offset X<input type="number" step="1" value={geometry.axleXmm} onChange={(event) => updateGeometry('axleXmm', Number(event.target.value))} /></label>
