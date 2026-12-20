@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { solveFourBar } from './engine/kinematics/fourBar'
 import type { FourBarModel, FourBarMovingLink, FourBarSample } from './engine/kinematics/fourBar'
 import { solveSinglePivot } from './engine/kinematics/singlePivot'
@@ -231,6 +231,15 @@ function App() {
     setDragProjection(diagramProjection)
   }
 
+  const handleDiagramMouseDown = (event: ReactMouseEvent<SVGCircleElement>, target: DragTarget | null) => {
+    if (!target || mechanism !== 'four-bar' || !fourBarLast) return
+    event.preventDefault()
+    event.stopPropagation()
+    dragContextRef.current = { model: activeFourBarModel, sample: fourBarLast, target, projection: diagramProjection }
+    setDragTarget(target)
+    setDragProjection(diagramProjection)
+  }
+
   const endDiagramDrag = () => {
     dragContextRef.current = null
     setDragTarget(null)
@@ -385,6 +394,7 @@ function App() {
                     r={handle.target ? 5 : 3.2}
                     aria-label={handle.role}
                     onPointerDown={(event) => handleDiagramPointerDown(event, handle.target)}
+                    onMouseDown={(event) => handleDiagramMouseDown(event, handle.target)}
                   />
                 )
               })}
