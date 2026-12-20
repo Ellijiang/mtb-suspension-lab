@@ -55,4 +55,24 @@ describe('solveSinglePivot', () => {
     expect(result.valid).toBe(false)
     expect(result.diagnostics[0].code).toBe('invalid-sample-count')
   })
+
+  it('matches an independent central-difference leverage oracle', () => {
+    const result = solveSinglePivot(model)
+    const index = 50
+    const sample = result.samples[index]
+    const h = 1e-6
+    const pose = (angle: number) => {
+      const c = Math.cos(angle)
+      const s = Math.sin(angle)
+      const axle = { x: 420 * c - 20 * s, y: 420 * s + 20 * c }
+      const shockEye = { x: 220 * c - 70 * s, y: 220 * s + 70 * c }
+      const shockLength = Math.hypot(shockEye.x - 100, shockEye.y - 260)
+      return { axle, compression: Math.hypot(120, -190) - shockLength }
+    }
+    const before = pose(sample.angleRad - h)
+    const after = pose(sample.angleRad + h)
+    const finiteDifferenceRatio =
+      (after.axle.y - before.axle.y) / (after.compression - before.compression)
+    expect(sample.verticalLeverageRatio).toBeCloseTo(finiteDifferenceRatio, 5)
+  })
 })
