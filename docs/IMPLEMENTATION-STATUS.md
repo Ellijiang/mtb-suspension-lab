@@ -11,9 +11,9 @@
 | 0.6.0 Chromium preview checks | 41/41 reported passed | Historical research notes; localStorage shim caveat applies |
 | React + TypeScript + Vite scaffold | Committed on 0.7.0 branch | `package.json`, `vite.config.ts`, `src/main.tsx`, `src/App.tsx` |
 | Independent single-pivot engine | Initial implementation committed | `src/engine/kinematics/singlePivot.ts` |
-| Unit tests | 22 passing across both solvers | `src/engine/kinematics/*.test.ts` |
+| Unit tests | 32 passing across kinematics and project storage | `src/**/*.test.ts` |
 | Initial planar four-bar solver | Implemented and CI-verified | `src/engine/kinematics/fourBar.ts`; explicit branch, analytic derivatives, shock attachment to all moving links and instant-centre diagnostics |
-| Playwright browser tests | 4 Chromium tests passing | `e2e/kinematics.spec.ts` |
+| Playwright browser tests | 5 Chromium tests passing | `e2e/kinematics.spec.ts` |
 | IndexedDB persistence | Initial active-project save/load implemented | `src/storage/`; schema version 1; single active workspace ID |
 | OEM validated bike kinematics | Not available | Existing profiles are references, not reconstructed coordinate models |
 | Setup Advisor | Historical 0.6.0 slice only | No 0.7.0 expansion planned |
@@ -57,8 +57,8 @@
 - The live vertical-leverage/path-motion-ratio chart and instant-centre readout passed CI on commit `2a7884289774c5b84054f281419be78031ac596d`.
 - The direct-manipulation geometry editor passed TypeScript checks, all 22 unit tests and the production build on commit `56bf3c40df76ec9a7d71cc075086483b87c65ad7`.
 - The Playwright suite verified actual drag interaction after scrolling the handle into view, as well as saving and restoring a four-bar workspace through browser IndexedDB; all five browser tests passed on commit `f44c8427e011daa10c904b8c3ca30284c67a8371`.
+- The strengthened project-schema validation suite and full 32-unit/5-browser-test pipeline passed CI on commit `520936d706d4afb6344bf0da09b99112595e6a40`.
 - Project schema and IndexedDB tests cover both mechanism types, validation, overwrite, ordering, retrieval and deletion.
-- Four Playwright Chromium browser tests passed on commit `78e8a5c1a94a0ae73d465d9547646e234d03f527`, covering mechanism switching, numeric edits, direct mouse dragging of the rocker pivot, and invalid geometry diagnostics.
 - Physical-device touch behavior and mobile Safari have not yet been validated.
 - Production build completed with Vite 7.3.8.
 - Initial CI attempts exposed an unused helper and a result-type mismatch; both were corrected before the green solver run.
