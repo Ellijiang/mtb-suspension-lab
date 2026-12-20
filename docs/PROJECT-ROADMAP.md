@@ -51,7 +51,7 @@ Work sequence:
 - Vertical leverage and path motion-ratio curves are plotted against wheel travel.
 - Unreachable/toggle/over-stroke geometry returns structured diagnostics; it does not produce plausible-looking fabricated metrics.
 - UI values are derived from the same engine output tested in isolation.
-- Automated CI runs typecheck, unit tests and production build.
+- Automated CI runs typecheck, unit tests, production build and Chromium browser interaction tests.
 - No OEM bike model is labelled validated unless its geometry is sourced and independently checked.
 
 ### 0.8.0 — Geometry & Bike Data
