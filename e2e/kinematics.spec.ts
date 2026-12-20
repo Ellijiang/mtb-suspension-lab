@@ -59,3 +59,18 @@ test('reports invalid linkage geometry instead of showing valid metrics', async 
   await expect(page.getByText('CHECK MODEL')).toBeVisible()
   await expect(page.getByText('Crank, coupler and rocker lengths must be positive.')).toBeVisible()
 })
+
+test('saves and restores the active workspace from local IndexedDB', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Four-bar linkage' }).click()
+
+  const crankLength = page.getByLabel('Crank length')
+  await crankLength.fill('47')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('SAVED LOCALLY')).toBeVisible()
+
+  await crankLength.fill('52')
+  await page.getByRole('button', { name: 'Load' }).click()
+  await expect(crankLength).toHaveValue('47')
+  await expect(page.getByText('LOADED FROM THIS DEVICE')).toBeVisible()
+})
