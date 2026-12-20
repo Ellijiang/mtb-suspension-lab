@@ -15,6 +15,7 @@ The Kinematics Lab currently includes:
 - Analytic planar single-pivot sweep.
 - Initial analytic planar four-bar sweep with explicit circle-intersection assembly branch and shock mounting on the crank, coupler or rocker.
 - Rear-axle trajectory, shock eye-to-eye compression, vertical leverage and path motion ratio.
+- Instantaneous-centre coordinates from the crank/rocker axis intersection.
 - Structured diagnostics for unreachable geometry, invalid dimensions, toggle singularities, undefined ratios and shock over-travel.
 - Interactive mechanism selection and sweep control using the same tested solver modules.
 
