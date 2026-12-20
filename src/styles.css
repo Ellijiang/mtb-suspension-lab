@@ -128,3 +128,10 @@ h1 em{font-style:normal;color:#84958a}
 .diagram-handle.fixed{fill:#fff;stroke:#71867a;stroke-width:1.7;pointer-events:none}
 .diagram-handle.axle-handle{fill:#4e765b;stroke-width:2}
 .linkage-diagram svg{touch-action:none;user-select:none}
+
+.topbar-right{display:flex;align-items:center;gap:14px}
+.project-actions{display:flex;gap:5px}
+.project-actions button{appearance:none;border:1px solid #e0e6e2;background:#fff;color:#607168;border-radius:3px;padding:7px 10px;font:9px 'DM Mono',monospace;cursor:pointer}
+.project-actions button:hover{border-color:#aebdb2;background:#f7faf7}
+.topbar-meta{white-space:nowrap}
+@media(max-width:760px){.topbar-right{gap:7px;align-items:flex-end;flex-direction:column}.project-actions button{padding:5px 8px}.topbar-meta{font-size:0}}
