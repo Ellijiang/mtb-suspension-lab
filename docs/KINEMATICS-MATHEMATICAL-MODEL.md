@@ -72,7 +72,11 @@ For a coupler-local point r = (r_x, r_y), with local x along the coupler and loc
 
 The rear axle is represented as a coupler-local point. The moving shock eye can be attached to the crank, coupler or rocker; its local x-axis follows that link's positive construction direction and its local y-axis is perpendicular to the link.
 
-## 4. Motion ratios
+## 4. Instantaneous centre
+
+For a planar four-bar, Kennedy's theorem places the coupler's instantaneous centre relative to the fixed frame at the intersection of the extended crank axis A–C and rocker axis B–D. The engine calculates this line intersection. If the axes are parallel or numerically near-parallel, the centre is reported as undefined/at infinity rather than returning an unstable coordinate.
+
+## 5. Motion ratios
 
 For moving shock eye M, fixed shock eye S, shock length L = ||M − S||, and compression x_s = L_0 − L:
 
@@ -88,7 +92,7 @@ The path-based motion ratio is:
 
 These are signed local derivatives. The engine does not take absolute values to disguise a reversed or non-compressing direction. When the shock-compression derivative is near zero, the ratio is returned as null with a diagnostic.
 
-## 5. Numerical and modelling limits
+## 6. Numerical and modelling limits
 
 - Rigid-body, two-dimensional side-view model only.
 - The four-bar shock moving eye can be attached to the crank, coupler or rocker. The rear axle remains a coupler-local point in this initial model.
