@@ -70,7 +70,7 @@ For a coupler-local point r = (r_x, r_y), with local x along the coupler and loc
 
 `E' = C' + r_x e'_c + r_y e'_c-perpendicular`
 
-The rear axle and moving shock eye are both represented as coupler-local points in this first four-bar model.
+The rear axle is represented as a coupler-local point. The moving shock eye can be attached to the crank, coupler or rocker; its local x-axis follows that link's positive construction direction and its local y-axis is perpendicular to the link.
 
 ## 4. Motion ratios
 
@@ -91,7 +91,7 @@ These are signed local derivatives. The engine does not take absolute values to 
 ## 5. Numerical and modelling limits
 
 - Rigid-body, two-dimensional side-view model only.
-- The current four-bar shock moving eye is attached to the coupler; attachment to the crank or rocker is not yet exposed by the four-bar model schema.
+- The four-bar shock moving eye can be attached to the crank, coupler or rocker. The rear axle remains a coupler-local point in this initial model.
 - The assembly branch is selected explicitly. A sweep reaching a singular toggle is rejected rather than automatically switching branches.
 - Axle path length is the cumulative length of sampled straight segments; it converges with increasing sample density.
 - No anti-squat, anti-rise, chain growth, pedal kickback, tire contact, frame flex, bushing compliance, bearing friction, damper force, or 3D motion.
