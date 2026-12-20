@@ -61,6 +61,7 @@ interface Pose {
   readonly dAxleDTheta: Point2
   readonly dShockEyeDTheta: Point2
   readonly couplerAngleRad: number
+  readonly rockerAngleRad: number
   readonly closureResidualMm: number
 }
 
