@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { solveFourBar } from './engine/kinematics/fourBar'
 import type { FourBarModel, FourBarMovingLink, FourBarSample } from './engine/kinematics/fourBar'
@@ -232,73 +232,88 @@ function App() {
     setDragProjection(diagramProjection)
   }
 
-  const handleDiagramPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
-    const context = dragContextRef.current
-    if (!context) return
-    const target = context.target
-    const projection = context.projection
-    const rect = diagramRef.current?.getBoundingClientRect()
-    if (!rect || rect.width <= 0 || rect.height <= 0) return
-    const viewX = ((event.clientX - rect.left) / rect.width) * 336
-    const viewY = ((event.clientY - rect.top) / rect.height) * 152
-    const point = {
-      x: projection.centerX + (viewX - 168) / projection.scale,
-      y: projection.centerY - (viewY - 76) / projection.scale,
-    }
-    const model = context.model
-    const sample = context.sample
-    const sweepRad = (sweepDegrees * Math.PI) / 180
-    const localPoint = (world: Point2, origin: Point2, angle: number) =>
-      rotate({ x: world.x - origin.x, y: world.y - origin.y }, -angle)
-
-    setGeometry((current) => {
-      if (target === 'rockerPivot') {
-        return { ...current, pivotSpacingMm: point.x, pivotHeightMm: point.y }
-      }
-      if (target === 'crankEnd') {
-        const relative = { x: point.x - model.crankPivot.x, y: point.y - model.crankPivot.y }
-        return {
-          ...current,
-          crankLengthMm: Math.hypot(relative.x, relative.y),
-          startAngleRad: Math.atan2(relative.y, relative.x) - sweepRad,
-        }
-      }
-      if (target === 'rockerEnd') {
-        const fromCrank = { x: point.x - sample.crankEnd.x, y: point.y - sample.crankEnd.y }
-        const fromPivot = { x: point.x - model.rockerPivot.x, y: point.y - model.rockerPivot.y }
-        const base = { x: model.rockerPivot.x - sample.crankEnd.x, y: model.rockerPivot.y - sample.crankEnd.y }
-        const branch = base.x * fromCrank.y - base.y * fromCrank.x >= 0 ? 1 : -1
-        return {
-          ...current,
-          couplerLengthMm: Math.hypot(fromCrank.x, fromCrank.y),
-          rockerLengthMm: Math.hypot(fromPivot.x, fromPivot.y),
-          assemblyBranch: branch,
-        }
-      }
-      if (target === 'axle') {
-        const local = localPoint(point, sample.crankEnd, sample.couplerAngleRad)
-        return { ...current, axleXmm: local.x, axleYmm: local.y }
-      }
-      if (target === 'fixedShockEye') {
-        return { ...current, fixedShockXmm: point.x, fixedShockYmm: point.y }
-      }
-      const link = model.shockMount.link
-      const origin = link === 'crank'
-        ? model.crankPivot
-        : link === 'coupler'
-          ? sample.crankEnd
-          : model.rockerPivot
-      const angle = link === 'crank'
-        ? sample.angleRad
-        : link === 'coupler'
-          ? sample.couplerAngleRad
-          : Math.atan2(sample.rockerEnd.y - model.rockerPivot.y, sample.rockerEnd.x - model.rockerPivot.x)
-      const local = localPoint(point, origin, angle)
-      return { ...current, shockXmm: local.x, shockYmm: local.y }
-    })
+  const endDiagramDrag = () => {
+    dragContextRef.current = null
+    setDragTarget(null)
+    setDragProjection(null)
   }
 
-  const endDiagramDrag = () => {
+  useEffect(() => {
+    if (!dragTarget) return
+    const handleWindowPointerMove = (event: PointerEvent) => {
+      const context = dragContextRef.current
+      const rect = diagramRef.current?.getBoundingClientRect()
+      if (!context || !rect || rect.width <= 0 || rect.height <= 0) return
+      const viewX = ((event.clientX - rect.left) / rect.width) * 336
+      const viewY = ((event.clientY - rect.top) / rect.height) * 152
+      const projection = context.projection
+      const point = {
+        x: projection.centerX + (viewX - 168) / projection.scale,
+        y: projection.centerY - (viewY - 76) / projection.scale,
+      }
+      const model = context.model
+      const sample = context.sample
+      const target = context.target
+      const sweepRad = (sweepDegrees * Math.PI) / 180
+      const localPoint = (world: Point2, origin: Point2, angle: number) =>
+        rotate({ x: world.x - origin.x, y: world.y - origin.y }, -angle)
+
+      setGeometry((current) => {
+        if (target === 'rockerPivot') {
+          return { ...current, pivotSpacingMm: point.x, pivotHeightMm: point.y }
+        }
+        if (target === 'crankEnd') {
+          const relative = { x: point.x - model.crankPivot.x, y: point.y - model.crankPivot.y }
+          return {
+            ...current,
+            crankLengthMm: Math.hypot(relative.x, relative.y),
+            startAngleRad: Math.atan2(relative.y, relative.x) - sweepRad,
+          }
+        }
+        if (target === 'rockerEnd') {
+          const fromCrank = { x: point.x - sample.crankEnd.x, y: point.y - sample.crankEnd.y }
+          const fromPivot = { x: point.x - model.rockerPivot.x, y: point.y - model.rockerPivot.y }
+          const base = { x: model.rockerPivot.x - sample.crankEnd.x, y: model.rockerPivot.y - sample.crankEnd.y }
+          const branch = base.x * fromCrank.y - base.y * fromCrank.x >= 0 ? 1 : -1
+          return {
+            ...current,
+            couplerLengthMm: Math.hypot(fromCrank.x, fromCrank.y),
+            rockerLengthMm: Math.hypot(fromPivot.x, fromPivot.y),
+            assemblyBranch: branch,
+          }
+        }
+        if (target === 'axle') {
+          const local = localPoint(point, sample.crankEnd, sample.couplerAngleRad)
+          return { ...current, axleXmm: local.x, axleYmm: local.y }
+        }
+        if (target === 'fixedShockEye') {
+          return { ...current, fixedShockXmm: point.x, fixedShockYmm: point.y }
+        }
+        const link = model.shockMount.link
+        const origin = link === 'crank'
+          ? model.crankPivot
+          : link === 'coupler'
+            ? sample.crankEnd
+            : model.rockerPivot
+        const angle = link === 'crank'
+          ? sample.angleRad
+          : link === 'coupler'
+            ? sample.couplerAngleRad
+            : Math.atan2(sample.rockerEnd.y - model.rockerPivot.y, sample.rockerEnd.x - model.rockerPivot.x)
+        const local = localPoint(point, origin, angle)
+        return { ...current, shockXmm: local.x, shockYmm: local.y }
+      })
+    }
+    const handleWindowPointerUp = () => endDiagramDrag()
+    window.addEventListener('pointermove', handleWindowPointerMove)
+    window.addEventListener('pointerup', handleWindowPointerUp)
+    window.addEventListener('pointercancel', handleWindowPointerUp)
+    return () => {
+      window.removeEventListener('pointermove', handleWindowPointerMove)
+      window.removeEventListener('pointerup', handleWindowPointerUp)
+      window.removeEventListener('pointercancel', handleWindowPointerUp)
+    }
+  }, [dragTarget, sweepDegrees])  const endDiagramDrag = () => {
     dragContextRef.current = null
     setDragTarget(null)
     setDragProjection(null)
@@ -313,7 +328,7 @@ function App() {
     : `${fmt(singlePivotModel.pivot.x)}, ${fmt(singlePivotModel.pivot.y)} mm`
 
   return (
-    <main className="app-shell" data-drag-target={dragTarget ?? undefined} onPointerMove={handleDiagramPointerMove} onPointerUp={endDiagramDrag} onPointerCancel={endDiagramDrag}>
+    <main className="app-shell" data-drag-target={dragTarget ?? undefined}>
       <header className="topbar">
         <a className="wordmark" href="#" aria-label="MTB Suspension Lab home">
           <span className="mark">M</span>
