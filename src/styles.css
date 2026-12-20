@@ -72,3 +72,18 @@ h1 em{font-style:normal;color:#84958a}
 .range-caption{display:flex;justify-content:space-between;color:#a2aaa5;font:8px 'DM Mono',monospace}
 .diagnostic-note{margin-top:12px;padding:12px 16px;border:1px solid #ead8d2;background:#fbf5f2;border-radius:4px;color:#9b6256;font-size:11px;line-height:1.6}
 .diagnostic-note p{margin:0}
+
+.mechanism-switch{display:flex;gap:5px;margin:-4px 0 14px}
+.mechanism-switch button{appearance:none;border:1px solid #e0e6e2;background:#fff;color:#87928b;border-radius:3px;padding:9px 13px;font:10px 'DM Mono',monospace;cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease}
+.mechanism-switch button:hover{border-color:#aebdb2;color:#53695a}
+.mechanism-switch button.selected{background:#edf2ee;border-color:#cbd8ce;color:#405c49}
+.linkage-diagram{padding:4px 0 10px}
+.linkage-diagram svg{display:block;width:100%;height:auto;min-height:120px}
+.diagram-frame{stroke:#b7c2ba;stroke-width:2;stroke-dasharray:4 3}
+.diagram-link{stroke:#5e7e69;stroke-width:3;stroke-linecap:round}
+.diagram-shock{stroke:#c28a58;stroke-width:2.5;stroke-linecap:round}
+.diagram-joint{fill:#fff;stroke:#66816f;stroke-width:1.8}
+.diagram-axle{fill:#66816f;stroke:#fff;stroke-width:2}
+.legend-shock{display:inline-block;width:17px;height:2px;background:#c28a58;vertical-align:middle;margin-right:6px}
+.panel-divider{height:1px;background:#edf0ee;margin:12px 0 18px}
+.metric-footer.secondary{margin-top:12px;padding-top:12px;border-top:1px dashed #e9eeea}
