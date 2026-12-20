@@ -230,16 +230,15 @@ function App() {
     dragContextRef.current = { model: activeFourBarModel, sample: fourBarLast, target, projection: diagramProjection }
     setDragTarget(target)
     setDragProjection(diagramProjection)
-    event.currentTarget.setPointerCapture(event.pointerId)
   }
 
-  const handleDiagramPointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
+  const handleDiagramPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
     const context = dragContextRef.current
     if (!context) return
     const target = context.target
     const projection = context.projection
-    const rect = event.currentTarget.getBoundingClientRect()
-    if (rect.width <= 0 || rect.height <= 0) return
+    const rect = diagramRef.current?.getBoundingClientRect()
+    if (!rect || rect.width <= 0 || rect.height <= 0) return
     const viewX = ((event.clientX - rect.left) / rect.width) * 336
     const viewY = ((event.clientY - rect.top) / rect.height) * 152
     const point = {
@@ -314,7 +313,7 @@ function App() {
     : `${fmt(singlePivotModel.pivot.x)}, ${fmt(singlePivotModel.pivot.y)} mm`
 
   return (
-    <main className="app-shell">
+    <main className="app-shell" data-drag-target={dragTarget ?? undefined} onPointerMove={handleDiagramPointerMove} onPointerUp={endDiagramDrag} onPointerCancel={endDiagramDrag}>
       <header className="topbar">
         <a className="wordmark" href="#" aria-label="MTB Suspension Lab home">
           <span className="mark">M</span>
@@ -355,10 +354,6 @@ function App() {
               viewBox="0 0 336 152"
               role="img"
               aria-label={`${mechanismName} linkage geometry at the end of the selected sweep`}
-              onPointerMove={handleDiagramPointerMove}
-              onPointerUp={endDiagramDrag}
-              onPointerCancel={endDiagramDrag}
-              onLostPointerCapture={endDiagramDrag}
             >
               {diagramSegments.map((segment, index) => {
                 const from = project(segment.from)
