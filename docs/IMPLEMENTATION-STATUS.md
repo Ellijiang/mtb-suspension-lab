@@ -11,7 +11,7 @@
 | 0.6.0 Chromium preview checks | 41/41 reported passed | Historical research notes; localStorage shim caveat applies |
 | React + TypeScript + Vite scaffold | Committed on 0.7.0 branch | `package.json`, `vite.config.ts`, `src/main.tsx`, `src/App.tsx` |
 | Independent single-pivot engine | Initial implementation committed | `src/engine/kinematics/singlePivot.ts` |
-| Single-pivot unit tests | 7 tests authored; execution pending CI | `src/engine/kinematics/singlePivot.test.ts` |
+| Single-pivot unit tests | 7 tests authored; CI passed on the tested source snapshot | `src/engine/kinematics/singlePivot.test.ts` |
 | Four-bar solver | Not implemented | Planned follow-up |
 | IndexedDB persistence | Not implemented | Planned follow-up |
 | OEM validated bike kinematics | Not available | Existing profiles are references, not reconstructed coordinate models |
@@ -37,28 +37,28 @@
   - Cumulative sampled axle-path length.
   - Analytic local vertical leverage and path motion ratios.
   - Structured invalid-model, invalid-stroke, undefined-derivative and over-travel diagnostics.
-- Added six unit tests covering pivot radius, top-out reference, compression/ratios, path monotonicity, over-travel and invalid sample count.
-- Added a first responsive light-interface Kinematics Lab view using generic demonstration coordinates.
+- Added seven unit tests covering pivot radius, top-out reference, compression/ratios, path monotonicity, over-travel, invalid sample count and an independent central-difference derivative oracle.
+- Added a responsive light-interface Kinematics Lab view using generic demonstration coordinates, with an interactive sweep slider and live solver-derived metrics.
 - Added GitHub Actions CI for typecheck, unit tests and production build.
 - Updated the V1 specification and README to match the actual committed state.
 
 ### Verification state
 
 - Source files and configuration have been committed to the development branch.
-- Seven unit tests are authored, including an independent central-difference oracle for the analytic vertical leverage derivative.
-- The first CI attempts stopped during `actions/setup-node` because npm caching was configured before a lockfile existed; the cache option has been removed. The actual typecheck, test and build steps have not yet been confirmed as executed.
-- No clean-install build result is claimed until the corrected workflow reports success.
+- Seven unit tests passed in GitHub Actions on source snapshot `5b1f7231f18a9fdce9461b2b9dbc8c78c9d02a83`: 1 test file / 7 tests passed.
+- The same run passed `npm run typecheck` and `npm run build` (Vite 7.3.8; production build completed).
+- Initial CI attempts stopped before install because npm caching was configured without a lockfile; the cache option was removed and the corrected workflow passed.
+- A subsequent interactive UI refinement was committed after that green run; its own CI run is pending.
 - The demonstration coordinates are illustrative only and are not a manufacturer/OEM model.
 
 ## Known constraints and next steps
 
-1. Confirm CI and fix any type, dependency or test failures.
-2. Add independent finite-difference oracle checks for analytic derivatives.
-3. Implement and validate the planar four-bar solver, including assembly branch continuity and toggle detection.
-4. Add model editing and linked visual analysis.
-5. Add versioned local project persistence and import/export.
-6. Keep geometry provenance, uncertainty and validation status visible.
-7. Do not expand FOX setup advice or sag recommendations in this milestone.
+1. Confirm CI for the interactive UI refinement.
+2. Implement and validate the planar four-bar solver, including assembly branch continuity and toggle detection.
+3. Add model editing and linked visual analysis.
+4. Add versioned local project persistence and import/export.
+5. Keep geometry provenance, uncertainty and validation status visible.
+6. Do not expand FOX setup advice or sag recommendations in this milestone.
 
 ## Numerical contract
 
