@@ -56,7 +56,7 @@ function App() {
   const [dragTarget, setDragTarget] = useState<DragTarget | null>(null)
   const [dragProjection, setDragProjection] = useState<DiagramProjection | null>(null)
   const diagramRef = useRef<SVGSVGElement | null>(null)
-  const dragContextRef = useRef<{ model: FourBarModel; sample: FourBarSample } | null>(null)
+  const dragContextRef = useRef<{ model: FourBarModel; sample: FourBarSample; target: DragTarget; projection: DiagramProjection } | null>(null)
   const [geometry, setGeometry] = useState({
     pivotSpacingMm: 120,
     pivotHeightMm: 0,
@@ -227,22 +227,24 @@ function App() {
     if (!target || mechanism !== 'four-bar' || !fourBarLast) return
     event.preventDefault()
     event.stopPropagation()
-    dragContextRef.current = { model: activeFourBarModel, sample: fourBarLast }
+    dragContextRef.current = { model: activeFourBarModel, sample: fourBarLast, target, projection: diagramProjection }
     setDragTarget(target)
     setDragProjection(diagramProjection)
-    event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId)
+    event.currentTarget.setPointerCapture(event.pointerId)
   }
 
   const handleDiagramPointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
     const context = dragContextRef.current
-    if (!dragTarget || !context || !dragProjection) return
+    if (!context) return
+    const target = context.target
+    const projection = context.projection
     const rect = event.currentTarget.getBoundingClientRect()
     if (rect.width <= 0 || rect.height <= 0) return
     const viewX = ((event.clientX - rect.left) / rect.width) * 336
     const viewY = ((event.clientY - rect.top) / rect.height) * 152
     const point = {
-      x: dragProjection.centerX + (viewX - 168) / dragProjection.scale,
-      y: dragProjection.centerY - (viewY - 76) / dragProjection.scale,
+      x: projection.centerX + (viewX - 168) / projection.scale,
+      y: projection.centerY - (viewY - 76) / projection.scale,
     }
     const model = context.model
     const sample = context.sample
@@ -251,10 +253,10 @@ function App() {
       rotate({ x: world.x - origin.x, y: world.y - origin.y }, -angle)
 
     setGeometry((current) => {
-      if (dragTarget === 'rockerPivot') {
+      if (target === 'rockerPivot') {
         return { ...current, pivotSpacingMm: point.x, pivotHeightMm: point.y }
       }
-      if (dragTarget === 'crankEnd') {
+      if (target === 'crankEnd') {
         const relative = { x: point.x - model.crankPivot.x, y: point.y - model.crankPivot.y }
         return {
           ...current,
@@ -262,7 +264,7 @@ function App() {
           startAngleRad: Math.atan2(relative.y, relative.x) - sweepRad,
         }
       }
-      if (dragTarget === 'rockerEnd') {
+      if (target === 'rockerEnd') {
         const fromCrank = { x: point.x - sample.crankEnd.x, y: point.y - sample.crankEnd.y }
         const fromPivot = { x: point.x - model.rockerPivot.x, y: point.y - model.rockerPivot.y }
         const base = { x: model.rockerPivot.x - sample.crankEnd.x, y: model.rockerPivot.y - sample.crankEnd.y }
@@ -274,11 +276,11 @@ function App() {
           assemblyBranch: branch,
         }
       }
-      if (dragTarget === 'axle') {
+      if (target === 'axle') {
         const local = localPoint(point, sample.crankEnd, sample.couplerAngleRad)
         return { ...current, axleXmm: local.x, axleYmm: local.y }
       }
-      if (dragTarget === 'fixedShockEye') {
+      if (target === 'fixedShockEye') {
         return { ...current, fixedShockXmm: point.x, fixedShockYmm: point.y }
       }
       const link = model.shockMount.link
