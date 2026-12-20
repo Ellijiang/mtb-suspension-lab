@@ -281,7 +281,7 @@ export function solveFourBar(model: FourBarModel): FourBarResult {
           })()
     const closureResidualMm = Math.max(
       Math.abs(length(couplerVector) - model.couplerLengthMm),
-      Math.abs(v.length ? length(v) : 0 - model.rockerLengthMm),
+      Math.abs(length(v) - model.rockerLengthMm),
     )
     return {
       crankEnd,
@@ -347,6 +347,14 @@ export function solveFourBar(model: FourBarModel): FourBarResult {
       instantCenter: pose.instantCenter,
       closureResidualMm: pose.closureResidualMm,
     })
+    if (pose.instantCenter === null) {
+      diagnostics.push({
+        code: 'undefined-instant-centre',
+        severity: 'warning',
+        sampleIndex: i,
+        message: 'The crank and rocker axes are parallel or nearly parallel; the instantaneous centre is at or near infinity.',
+      })
+    }
     if (pose.closureResidualMm > 1e-7) {
       diagnostics.push({
         code: 'invalid-model',
