@@ -45,10 +45,10 @@
 ### Verification state
 
 - Source files and configuration have been committed to the development branch.
-- Seven unit tests passed in GitHub Actions on source snapshot `5b1f7231f18a9fdce9461b2b9dbc8c78c9d02a83`: 1 test file / 7 tests passed.
-- The same run passed `npm run typecheck` and `npm run build` (Vite 7.3.8; production build completed).
+- Seven unit tests passed in GitHub Actions: 1 test file / 7 tests passed.
+- The interactive sweep UI, CSS refinement and implementation-status snapshot were verified together on commit `8925758bc425d7cd30d2617a4698d0b56d318afa`; CI passed `npm install`, `npm run typecheck`, `npm test` and `npm run build`.
+- Production build completed with Vite 7.3.8.
 - Initial CI attempts stopped before install because npm caching was configured without a lockfile; the cache option was removed and the corrected workflow passed.
-- A subsequent interactive UI refinement was committed after that green run; its own CI run is pending.
 - The demonstration coordinates are illustrative only and are not a manufacturer/OEM model.
 
 ## Known constraints and next steps
