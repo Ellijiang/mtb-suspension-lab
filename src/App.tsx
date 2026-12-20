@@ -1,3 +1,4 @@
+import { useMemo, useState } from 'react'
 import { solveSinglePivot } from './engine/kinematics/singlePivot'
 import type { SinglePivotModel } from './engine/kinematics/types'
 
@@ -13,12 +14,16 @@ const demoModel: SinglePivotModel = {
   sampleCount: 101,
 }
 
-const result = solveSinglePivot(demoModel)
-const last = result.samples.at(-1)
 const fmt = (value: number | null | undefined, digits = 1) =>
   value == null ? '—' : value.toFixed(digits)
 
 function App() {
+  const [sweepDegrees, setSweepDegrees] = useState(17.2)
+  const result = useMemo(
+    () => solveSinglePivot({ ...demoModel, sweepEndRad: (sweepDegrees * Math.PI) / 180 }),
+    [sweepDegrees],
+  )
+  const last = result.samples.at(-1)
   const points = result.samples.map((sample) => sample.axle)
   const minX = Math.min(...points.map((point) => point.x))
   const maxX = Math.max(...points.map((point) => point.x))
@@ -73,6 +78,11 @@ function App() {
             </svg>
             <div className="chart-legend"><span><i className="legend-line" /> Rear axle trajectory</span><span>Top-out → compressed</span></div>
           </div>
+          <div className="sweep-control">
+            <label htmlFor="travel-sweep"><span>Suspension sweep</span><strong>{sweepDegrees.toFixed(1)}°</strong></label>
+            <input id="travel-sweep" type="range" min="5" max="25" step="0.1" value={sweepDegrees} onChange={(event) => setSweepDegrees(Number(event.target.value))} />
+            <div className="range-caption"><span>5°</span><span>25°</span></div>
+          </div>
           <p className="panel-note">Idealized planar motion around one fixed pivot. This is a generic demonstration model, not a manufacturer frame reconstruction.</p>
         </article>
 
@@ -92,6 +102,12 @@ function App() {
         <div><span className="assumption-icon">i</span><div><strong>Model assumptions</strong><p>2D side view · rigid swingarm · fixed front triangle · push-shock convention · top-out reference</p></div></div>
         <span className={result.valid ? 'valid-state' : 'invalid-state'}>{result.valid ? 'MODEL VALID' : 'CHECK MODEL'}</span>
       </section>
+
+      {result.diagnostics.length > 0 && (
+        <div className="diagnostic-note" role="status">
+          {result.diagnostics.map((item, index) => <p key={index}>{item.message}</p>)}
+        </div>
+      )}
 
       <footer className="footer"><span>MTB SUSPENSION LAB</span><span>ENGINEERING FOUNDATION · 0.7.0</span><span>MORE MECHANISMS COMING NEXT</span></footer>
     </main>
