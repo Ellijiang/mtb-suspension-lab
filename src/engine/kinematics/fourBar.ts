@@ -84,7 +84,7 @@ export function solveFourBar(model: FourBarModel): FourBarResult {
     code: KinematicsDiagnostic['code'],
     message: string,
     sampleIndex?: number,
-  ): KinematicsResult => ({
+  ): FourBarResult => ({
     modelId: model.id,
     samples: [],
     diagnostics: [{ code, severity: 'error', message, ...(sampleIndex === undefined ? {} : { sampleIndex }) }],
