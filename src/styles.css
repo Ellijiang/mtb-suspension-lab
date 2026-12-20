@@ -104,3 +104,20 @@ h1 em{font-style:normal;color:#84958a}
 
 .geometry-grid select{width:100%;min-width:0;border:1px solid #e5eae6;border-radius:3px;background:#fbfcfb;padding:8px 9px;color:#47574d;font:11px 'DM Sans',sans-serif;outline:none}
 .geometry-grid select:focus{border-color:#8ea696;box-shadow:0 0 0 2px #eaf0eb}
+
+.curve-chart{margin-top:21px;padding-top:16px;border-top:1px solid #edf0ee}
+.curve-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:7px}
+.curve-heading strong{font:600 11px Manrope,sans-serif;color:#59685f}
+.curve-heading span{font:8px 'DM Mono',monospace;letter-spacing:.06em;color:#a0aaa4}
+.curve-chart svg{display:block;width:100%;height:auto}
+.curve-grid{fill:none;stroke:#edf0ee;stroke-width:1;stroke-dasharray:3 4}
+.curve-axis{fill:none;stroke:#d9dfdb;stroke-width:1}
+.curve-vertical{fill:none;stroke:#63816e;stroke-width:2.3;stroke-linecap:round;stroke-linejoin:round}
+.curve-path{fill:none;stroke:#c28a58;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.curve-current{fill:#63816e;stroke:#fff;stroke-width:1.5}
+.curve-legend{display:flex;flex-wrap:wrap;gap:14px;color:#8e9992;font:9px 'DM Mono',monospace}
+.curve-legend span{display:flex;align-items:center;gap:6px}
+.curve-key{display:inline-block;width:16px;height:2px}
+.curve-key.vertical{background:#63816e}
+.curve-key.path{background:#c28a58}
+.curve-axis-label{margin:8px 0 0;text-align:center;color:#a0aaa4;font:8px 'DM Mono',monospace;letter-spacing:.04em}
