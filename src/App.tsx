@@ -382,6 +382,8 @@ function App() {
               viewBox="0 0 336 152"
               role="img"
               aria-label={`${mechanismName} linkage geometry at the end of the selected sweep`}
+              onPointerDown={handleDiagramPointerDown}
+              onMouseDown={handleDiagramMouseDown}
             >
               {diagramSegments.map((segment, index) => {
                 const from = project(segment.from)
