@@ -244,4 +244,20 @@ describe('solveFourBar', () => {
     expect(crankCross).toBeCloseTo(0, 7)
     expect(rockerCross).toBeCloseTo(0, 7)
   })
+
+  it('reports an undefined instantaneous centre when crank and rocker axes are parallel', () => {
+    const parallelModel: FourBarModel = {
+      ...model,
+      crankLengthMm: 45,
+      couplerLengthMm: 120,
+      rockerLengthMm: 45,
+      startAngleRad: Math.PI / 2,
+      endAngleRad: Math.PI / 2,
+      assemblyBranch: 1,
+    }
+    const result = solveFourBar(parallelModel)
+    expect(result.valid).toBe(true)
+    expect(result.samples[0].instantCenter).toBeNull()
+    expect(result.diagnostics.some((item) => item.code === 'undefined-instant-centre')).toBe(true)
+  })
 })
