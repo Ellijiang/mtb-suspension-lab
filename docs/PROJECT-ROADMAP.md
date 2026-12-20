@@ -35,8 +35,8 @@ Work sequence:
 1. Create the React + TypeScript + Vite application shell.
 2. Define canonical units, coordinate conventions, typed domain models and validation errors.
 3. Implement and independently verify the single-pivot solver.
-4. Implement an initial planar four-bar solver using circle closure, explicit assembly-branch selection and analytically differentiated loop constraints.
-5. Expose both mechanisms in the Kinematics Lab with live axle-path and motion-metric updates.
+4. Implement an initial planar four-bar solver using circle closure, explicit assembly-branch selection, crank/coupler/rocker shock attachments and analytically differentiated loop constraints.
+5. Expose both mechanisms in the Kinematics Lab with editable four-bar parameters, live axle-path and motion-metric updates.
 6. Add typecheck/test/build automation, mathematical documentation and a verified implementation-status record.
 7. Preserve 0.6.0 as a read-only reference; do not silently migrate unverified bike geometry.
 
@@ -46,7 +46,7 @@ Work sequence:
 - Engineering calculations run in Node tests without React or browser APIs.
 - All public calculation outputs use millimetres, radians internally, and explicit sign/reference conventions.
 - Single-pivot and initial four-bar position, shock compression, vertical leverage and path motion ratio have analytic or independently checked expected values.
-- Four-bar link closure is checked at every sample and assembly branch is explicit.
+- Four-bar link closure is checked at every sample, assembly branch is explicit and the shock moving eye can be attached to any of the three moving links.
 - Unreachable/toggle/over-stroke geometry returns structured diagnostics; it does not produce plausible-looking fabricated metrics.
 - UI values are derived from the same engine output tested in isolation.
 - Automated CI runs typecheck, unit tests and production build.
@@ -63,7 +63,7 @@ Work sequence:
 ### 0.9.0 — Kinematics Lab
 
 - Interactive linkage editor with constrained pivot/link geometry and clear invalid-state feedback.
-- Richer four-bar modelling, including selectable shock attachment body and additional point attachments.
+- Richer four-bar modelling with additional point attachments, constrained graphical editing and robust branch-continuity workflows.
 - Axle path, shock displacement, vertical leverage, path motion ratio, instant-centre and progression analysis.
 - Reproducible analysis snapshots and export.
 - Expanded branch-continuity, singularity and independent numeric regression fixtures.
