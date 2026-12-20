@@ -58,6 +58,7 @@
 - The direct-manipulation geometry editor passed TypeScript checks, all 22 unit tests and the production build on commit `56bf3c40df76ec9a7d71cc075086483b87c65ad7`.
 - The Playwright suite verified actual drag interaction after scrolling the handle into view, as well as saving and restoring a four-bar workspace through browser IndexedDB; all five browser tests passed on commit `f44c8427e011daa10c904b8c3ca30284c67a8371`.
 - The strengthened project-schema validation suite and full 32-unit/5-browser-test pipeline passed CI on commit `520936d706d4afb6344bf0da09b99112595e6a40`.
+- The current application snapshot, including the corrected type imports and local IndexedDB Save/Load workflow, passed the complete GitHub Actions pipeline on commit `b48eb346b64672f6f8864a8a2884fc38d17ecc54`.
 - Project schema and IndexedDB tests cover both mechanism types, validation, overwrite, ordering, retrieval and deletion.
 - Physical-device touch behavior and mobile Safari have not yet been validated.
 - Production build completed with Vite 7.3.8.
