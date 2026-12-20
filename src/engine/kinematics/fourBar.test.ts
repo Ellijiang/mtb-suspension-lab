@@ -14,7 +14,7 @@ const model: FourBarModel = {
   endAngleRad: Math.PI / 3 + 0.2,
   assemblyBranch: -1,
   axleOnCoupler: { x: 80, y: 20 },
-  shockMountOnCoupler: { x: 70, y: 45 },
+  shockMount: { link: 'coupler', local: { x: 70, y: 45 } },
   fixedShockEye: { x: 80, y: 110 },
   shockStrokeMm: 80,
   sampleCount: 101,
@@ -48,12 +48,26 @@ const independentPose = (angleRad: number, source = model) => {
     y: p.x * Math.sin(couplerAngle) + p.y * Math.cos(couplerAngle),
   })
   const axleOffset = rotate(source.axleOnCoupler)
-  const shockOffset = rotate(source.shockMountOnCoupler)
+  const rockerAngle = Math.atan2(rockerEnd.y - source.rockerPivot.y, rockerEnd.x - source.rockerPivot.x)
+  const shockOrigin = source.shockMount.link === 'crank'
+    ? source.crankPivot
+    : source.shockMount.link === 'coupler'
+      ? crankEnd
+      : source.rockerPivot
+  const shockAngle = source.shockMount.link === 'crank'
+    ? angleRad
+    : source.shockMount.link === 'coupler'
+      ? couplerAngle
+      : rockerAngle
+  const rotatedShockOffset = {
+    x: source.shockMount.local.x * Math.cos(shockAngle) - source.shockMount.local.y * Math.sin(shockAngle),
+    y: source.shockMount.local.x * Math.sin(shockAngle) + source.shockMount.local.y * Math.cos(shockAngle),
+  }
   return {
     crankEnd,
     rockerEnd,
     axle: { x: crankEnd.x + axleOffset.x, y: crankEnd.y + axleOffset.y },
-    shockEye: { x: crankEnd.x + shockOffset.x, y: crankEnd.y + shockOffset.y },
+    shockEye: { x: shockOrigin.x + rotatedShockOffset.x, y: shockOrigin.y + rotatedShockOffset.y },
   }
 }
 
@@ -175,5 +189,32 @@ describe('solveFourBar', () => {
     const result = solveFourBar({ ...model, sampleCount: 2 })
     expect(result.valid).toBe(false)
     expect(result.diagnostics[0].code).toBe('invalid-sample-count')
+  })
+
+  it('supports shock eyes attached to the crank and rocker with analytic derivatives', () => {
+    const cases = [
+      { link: 'crank' as const, local: { x: 15, y: 35 } },
+      { link: 'rocker' as const, local: { x: 40, y: 20 } },
+    ]
+    for (const shockMount of cases) {
+      const configured = { ...model, shockMount }
+      const result = solveFourBar(configured)
+      expect(result.valid).toBe(true)
+      const sample = result.samples[47]
+      const h = 1e-6
+      const before = independentPose(sample.angleRad - h, configured)
+      const after = independentPose(sample.angleRad + h, configured)
+      const axleYRate = (after.axle.y - before.axle.y) / (2 * h)
+      const beforeLength = Math.hypot(
+        before.shockEye.x - configured.fixedShockEye.x,
+        before.shockEye.y - configured.fixedShockEye.y,
+      )
+      const afterLength = Math.hypot(
+        after.shockEye.x - configured.fixedShockEye.x,
+        after.shockEye.y - configured.fixedShockEye.y,
+      )
+      const compressionRate = -(afterLength - beforeLength) / (2 * h)
+      expect(sample.verticalLeverageRatio).toBeCloseTo(axleYRate / compressionRate, 5)
+    }
   })
 })
