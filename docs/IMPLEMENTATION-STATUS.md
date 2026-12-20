@@ -37,7 +37,7 @@
   - Cumulative sampled axle-path length.
   - Analytic local vertical leverage and path motion ratios.
   - Structured invalid-model, invalid-stroke, undefined-derivative and over-travel diagnostics.
-- Added seven single-pivot tests and ten four-bar tests, including link-closure invariants, branch separation, unreachable configurations, over-travel and independent central-difference checks.
+- Added seven single-pivot tests and thirteen four-bar tests, including link-closure invariants, branch separation, unreachable configurations, over-travel and independent central-difference checks.
 - Implemented the initial planar four-bar solver with explicit circle-intersection assembly branch, coupler-mounted axle, shock attachment on crank/coupler/rocker, analytic loop-constraint derivatives, closure residuals and toggle/unreachable diagnostics.
 - Added an interactive mechanism switch, editable four-bar pivot spacing/link lengths/attachment coordinates, assembly-branch selection, live linkage diagram, rear-axle trajectory, sweep slider and solver-derived metrics.
 - Added GitHub Actions CI for typecheck, unit tests and production build.
