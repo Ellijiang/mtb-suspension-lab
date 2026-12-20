@@ -601,9 +601,9 @@ Anti-squat, anti-rise, full drivetrain chain-growth and six-bar solver are separ
 
 ---
 
-**Review status:** This document is the V1 engineering baseline. The first TypeScript kinematics core is now implemented and has a passing 18-test preview suite; this does not mean the full solver acceptance gate or application V1.0 has been completed. See `docs/ENGINE-IMPLEMENTATION-STATUS.md` and `docs/PROJECT-ROADMAP.md` for the live implementation state.
+**Review status:** This document defines the intended V1 engineering baseline. It is a specification, not evidence that every described solver or product area has been implemented. See `docs/IMPLEMENTATION-STATUS.md` and `docs/PROJECT-ROADMAP.md` for the verified repository state.
 
 
-## 21. Implementation status snapshot (2026-12-20)
+## 21. Implementation status snapshot (2026-12-21)
 
-A first standalone TypeScript kinematics core now exists under `src/engine/kinematics/`. It currently supports planar single-pivot and four-bar sweeps, analytic position and differentiated-constraint velocity, branch selection with analytic toggle-boundary detection, axle-path integration, basic metric summaries and runtime diagnostics. It is verified by the Node test suite and the current status report at `docs/ENGINE-IMPLEMENTATION-STATUS.md`. The five-area application UI, persistence, migration, spring models and real-bike validation remain unimplemented. This snapshot must not be read as a claim that V1.0 is complete.
+At the start of the 0.7.0 development line, the remote `main` branch contained no React/Vite source tree and no TypeScript kinematics engine. Earlier text claiming a completed single-pivot/four-bar core and an 18-test suite was unsupported by the committed repository tree and is withdrawn. The 0.7.0 branch now introduces the application scaffold and an initial analytic single-pivot solver; its implementation and test status are tracked only in `docs/IMPLEMENTATION-STATUS.md`. A four-bar solver, persistence, migration, spring models and validated real-bike geometry remain future work.
