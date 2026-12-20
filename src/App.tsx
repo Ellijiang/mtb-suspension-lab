@@ -9,7 +9,7 @@ const demoModel: SinglePivotModel = {
   shockMountAtTopOut: { x: 220, y: 70 },
   fixedShockEye: { x: 100, y: 260 },
   shockStrokeMm: 75,
-  sweepEndRad: 0.35,
+  sweepEndRad: 0.3,
   sampleCount: 101,
 }
 
