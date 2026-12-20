@@ -313,11 +313,7 @@ function App() {
       window.removeEventListener('pointerup', handleWindowPointerUp)
       window.removeEventListener('pointercancel', handleWindowPointerUp)
     }
-  }, [dragTarget, sweepDegrees])  const endDiagramDrag = () => {
-    dragContextRef.current = null
-    setDragTarget(null)
-    setDragProjection(null)
-  }
+  }, [dragTarget, sweepDegrees])
 
   const mechanismName = mechanism === 'single-pivot' ? 'Single pivot' : 'Planar four-bar'
   const shockStroke = mechanism === 'single-pivot' ? singlePivotModel.shockStrokeMm : activeFourBarModel.shockStrokeMm
