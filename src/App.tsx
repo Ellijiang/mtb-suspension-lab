@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { solveFourBar } from './engine/kinematics/fourBar'
-import type { FourBarModel, FourBarSample } from './engine/kinematics/fourBar'
+import type { FourBarModel, FourBarMovingLink, FourBarSample } from './engine/kinematics/fourBar'
 import { solveSinglePivot } from './engine/kinematics/singlePivot'
 import type { SinglePivotModel } from './engine/kinematics/types'
 import type { KinematicsResult, Point2 } from './engine/kinematics/types'
@@ -32,7 +32,7 @@ const fourBarModel: FourBarModel = {
   endAngleRad: Math.PI / 3 + 0.2,
   assemblyBranch: -1,
   axleOnCoupler: { x: 80, y: 20 },
-  shockMountOnCoupler: { x: 70, y: 45 },
+  shockMount: { link: 'coupler', local: { x: 70, y: 45 } },
   fixedShockEye: { x: 80, y: 110 },
   shockStrokeMm: 80,
   sampleCount: 101,
@@ -61,6 +61,7 @@ function App() {
     fixedShockXmm: 80,
     fixedShockYmm: 110,
     assemblyBranch: -1 as 1 | -1,
+    shockMountLink: 'coupler' as FourBarMovingLink,
   })
   const updateGeometry = (key: keyof typeof geometry, value: number) => {
     setGeometry((current) => ({ ...current, [key]: value }))
@@ -72,7 +73,7 @@ function App() {
     couplerLengthMm: geometry.couplerLengthMm,
     rockerLengthMm: geometry.rockerLengthMm,
     axleOnCoupler: { x: geometry.axleXmm, y: geometry.axleYmm },
-    shockMountOnCoupler: { x: geometry.shockXmm, y: geometry.shockYmm },
+    shockMount: { link: geometry.shockMountLink, local: { x: geometry.shockXmm, y: geometry.shockYmm } },
     fixedShockEye: { x: geometry.fixedShockXmm, y: geometry.fixedShockYmm },
     assemblyBranch: geometry.assemblyBranch,
   }
@@ -109,10 +110,24 @@ function App() {
     ? result.samples.at(-1) as FourBarSample | undefined
     : undefined
   const movingShockEye: Point2 | undefined = mechanism === 'four-bar' && fourBarLast
-    ? {
-        x: fourBarLast.crankEnd.x + rotate(activeFourBarModel.shockMountOnCoupler, fourBarLast.couplerAngleRad).x,
-        y: fourBarLast.crankEnd.y + rotate(activeFourBarModel.shockMountOnCoupler, fourBarLast.couplerAngleRad).y,
-      }
+    ? (() => {
+        const link = activeFourBarModel.shockMount.link
+        const origin = link === 'crank'
+          ? activeFourBarModel.crankPivot
+          : link === 'coupler'
+            ? fourBarLast.crankEnd
+            : activeFourBarModel.rockerPivot
+        const angle = link === 'crank'
+          ? fourBarLast.angleRad
+          : link === 'coupler'
+            ? fourBarLast.couplerAngleRad
+            : Math.atan2(
+                fourBarLast.rockerEnd.y - activeFourBarModel.rockerPivot.y,
+                fourBarLast.rockerEnd.x - activeFourBarModel.rockerPivot.x,
+              )
+        const offset = rotate(activeFourBarModel.shockMount.local, angle)
+        return { x: origin.x + offset.x, y: origin.y + offset.y }
+      })()
     : mechanism === 'single-pivot' && last
       ? {
           x: singlePivotModel.pivot.x + rotate(
@@ -242,6 +257,7 @@ function App() {
                 <label>Axle offset Y<input type="number" step="1" value={geometry.axleYmm} onChange={(event) => updateGeometry('axleYmm', Number(event.target.value))} /></label>
                 <label>Shock mount X<input type="number" step="1" value={geometry.shockXmm} onChange={(event) => updateGeometry('shockXmm', Number(event.target.value))} /></label>
                 <label>Shock mount Y<input type="number" step="1" value={geometry.shockYmm} onChange={(event) => updateGeometry('shockYmm', Number(event.target.value))} /></label>
+                <label>Shock attached to<select value={geometry.shockMountLink} onChange={(event) => setGeometry((current) => ({ ...current, shockMountLink: event.target.value as FourBarMovingLink }))}><option value="crank">Crank</option><option value="coupler">Coupler</option><option value="rocker">Rocker</option></select></label>
                 <label>Fixed shock X<input type="number" step="1" value={geometry.fixedShockXmm} onChange={(event) => updateGeometry('fixedShockXmm', Number(event.target.value))} /></label>
                 <label>Fixed shock Y<input type="number" step="1" value={geometry.fixedShockYmm} onChange={(event) => updateGeometry('fixedShockYmm', Number(event.target.value))} /></label>
               </div>
