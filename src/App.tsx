@@ -3,7 +3,6 @@ import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent }
 import { solveFourBar } from './engine/kinematics/fourBar'
 import type { FourBarModel, FourBarMovingLink, FourBarSample } from './engine/kinematics/fourBar'
 import { solveSinglePivot } from './engine/kinematics/singlePivot'
-import type { SinglePivotModel } from './engine/kinematics/types'
 import type { KinematicsResult, Point2 } from './engine/kinematics/types'
 import { IndexedDbProjectStore } from './storage/indexedDbProjectStore'
 import type { ProjectDocument } from './storage/projectSchema'
