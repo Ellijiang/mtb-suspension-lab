@@ -4,7 +4,9 @@ import { solveFourBar } from './engine/kinematics/fourBar'
 import type { FourBarModel, FourBarMovingLink, FourBarSample } from './engine/kinematics/fourBar'
 import { solveSinglePivot } from './engine/kinematics/singlePivot'
 import type { SinglePivotModel } from './engine/kinematics/types'
-import type { KinematicsResult, Point2 } from './engine/kinematics/types'
+import type { KinematicsResult, Point2, SinglePivotModel } from './engine/kinematics/types'
+import { IndexedDbProjectStore } from './storage/indexedDbProjectStore'
+import type { ProjectDocument } from './storage/projectSchema'
 
 type Mechanism = 'single-pivot' | 'four-bar'
 type Segment = { from: Point2; to: Point2; kind: 'frame' | 'link' | 'shock' }
@@ -51,6 +53,9 @@ const rotate = (point: Point2, angle: number): Point2 => ({
 })
 
 function App() {
+  const projectStore = useMemo(() => new IndexedDbProjectStore(), [])
+  const [projectStatus, setProjectStatus] = useState('LOCAL PROJECT')
+  const [projectCreatedAt, setProjectCreatedAt] = useState(() => new Date().toISOString())
   const [mechanism, setMechanism] = useState<Mechanism>('single-pivot')
   const [sweepDegrees, setSweepDegrees] = useState(17.2)
   const [dragTarget, setDragTarget] = useState<DragTarget | null>(null)
@@ -332,6 +337,67 @@ function App() {
     }
   }, [dragTarget, sweepDegrees])
 
+  const saveCurrentProject = async () => {
+    const now = new Date().toISOString()
+    const model = mechanism === 'single-pivot'
+      ? { ...singlePivotModel, sweepEndRad: (sweepDegrees * Math.PI) / 180 }
+      : {
+          ...activeFourBarModel,
+          endAngleRad: activeFourBarModel.startAngleRad + (sweepDegrees * Math.PI) / 180,
+        }
+    const document: ProjectDocument = {
+      schemaVersion: 1,
+      id: 'active-project',
+      name: 'Current workspace',
+      createdAt: projectCreatedAt,
+      updatedAt: now,
+      mechanism,
+      sweepDegrees,
+      model,
+    }
+    try {
+      await projectStore.save(document)
+      setProjectStatus('SAVED LOCALLY')
+    } catch (error) {
+      setProjectStatus(error instanceof Error ? error.message : 'SAVE FAILED')
+    }
+  }
+
+  const loadSavedProject = async () => {
+    try {
+      const document = await projectStore.get('active-project')
+      if (!document) {
+        setProjectStatus('NO LOCAL PROJECT')
+        return
+      }
+      setMechanism(document.mechanism)
+      setSweepDegrees(document.sweepDegrees)
+      setProjectCreatedAt(document.createdAt)
+      if (document.mechanism === 'four-bar') {
+        const model = document.model as FourBarModel
+        setGeometry({
+          pivotSpacingMm: model.rockerPivot.x,
+          pivotHeightMm: model.rockerPivot.y,
+          crankLengthMm: model.crankLengthMm,
+          startAngleRad: model.startAngleRad,
+          couplerLengthMm: model.couplerLengthMm,
+          rockerLengthMm: model.rockerLengthMm,
+          axleXmm: model.axleOnCoupler.x,
+          axleYmm: model.axleOnCoupler.y,
+          shockXmm: model.shockMount.local.x,
+          shockYmm: model.shockMount.local.y,
+          fixedShockXmm: model.fixedShockEye.x,
+          fixedShockYmm: model.fixedShockEye.y,
+          assemblyBranch: model.assemblyBranch,
+          shockMountLink: model.shockMount.link,
+        })
+      }
+      setProjectStatus('LOADED FROM THIS DEVICE')
+    } catch (error) {
+      setProjectStatus(error instanceof Error ? error.message : 'LOAD FAILED')
+    }
+  }
+
   const mechanismName = mechanism === 'single-pivot' ? 'Single pivot' : 'Planar four-bar'
   const shockStroke = mechanism === 'single-pivot' ? singlePivotModel.shockStrokeMm : activeFourBarModel.shockStrokeMm
   const instantCentreText = mechanism === 'four-bar'
@@ -347,7 +413,13 @@ function App() {
           <span className="mark">M</span>
           <span>MTB <strong>SUSPENSION LAB</strong></span>
         </a>
-        <div className="topbar-meta"><span className="status-dot" /> LOCAL WORKSPACE <span className="version">0.7.0 DEV</span></div>
+        <div className="topbar-right">
+          <div className="project-actions">
+            <button onClick={saveCurrentProject}>Save</button>
+            <button onClick={loadSavedProject}>Load</button>
+          </div>
+          <div className="topbar-meta"><span className="status-dot" /> {projectStatus} <span className="version">0.7.0 DEV</span></div>
+        </div>
       </header>
 
       <section className="intro">
