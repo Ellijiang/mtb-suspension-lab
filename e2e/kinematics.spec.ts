@@ -38,6 +38,8 @@ test('allows direct manipulation of the rocker pivot', async ({ page }) => {
 
   const x = bounds!.x + bounds!.width / 2
   const y = bounds!.y + bounds!.height / 2
+  const hitTag = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, { x, y })
+  expect(hitTag?.toLowerCase()).toBe('circle')
   await page.mouse.move(x, y)
   await page.mouse.down()
   await expect(page.locator('main')).toHaveAttribute('data-drag-target', 'rockerPivot')
