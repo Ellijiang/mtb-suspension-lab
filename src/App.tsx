@@ -93,6 +93,26 @@ function App() {
 
   const last = result.samples.at(-1)
   const points = result.samples.map((sample) => sample.axle)
+  const curveSamples = result.samples.filter(
+    (sample) => sample.verticalLeverageRatio !== null && sample.pathMotionRatio !== null,
+  )
+  const travelValues = curveSamples.map((sample) => sample.verticalWheelTravelMm)
+  const ratioValues = curveSamples.flatMap((sample) => [
+    sample.verticalLeverageRatio!,
+    sample.pathMotionRatio!,
+  ])
+  const curveMinX = Math.min(...travelValues, 0)
+  const curveMaxX = Math.max(...travelValues, 1)
+  const curveMinY = Math.min(...ratioValues, 0)
+  const curveMaxY = Math.max(...ratioValues, 1)
+  const curveWidth = Math.max(curveMaxX - curveMinX, 1e-6)
+  const curveHeight = Math.max(curveMaxY - curveMinY, 1e-6)
+  const curvePath = (key: 'verticalLeverageRatio' | 'pathMotionRatio') =>
+    curveSamples.map((sample, index) => {
+      const x = 30 + ((sample.verticalWheelTravelMm - curveMinX) / curveWidth) * 276
+      const y = 124 - (((sample[key] ?? 0) - curveMinY) / curveHeight) * 106
+      return `${index === 0 ? 'M' : 'L'} ${x.toFixed(2)} ${y.toFixed(2)}`
+    }).join(' ')
   const safePoints = points.length > 0 ? points : [{ x: 0, y: 0 }]
   const minX = Math.min(...safePoints.map((point) => point.x))
   const maxX = Math.max(...safePoints.map((point) => point.x))
@@ -285,6 +305,18 @@ function App() {
             <div className="metric"><span>Vertical wheel travel</span><strong>{fmt(last?.verticalWheelTravelMm)} <small>mm</small></strong></div>
             <div className="metric"><span>Vertical leverage ratio</span><strong>{fmt(last?.verticalLeverageRatio, 2)} <small>: 1</small></strong></div>
             <div className="metric"><span>Path motion ratio</span><strong>{fmt(last?.pathMotionRatio, 2)} <small>: 1</small></strong></div>
+          </div>
+          <div className="curve-chart">
+            <div className="curve-heading"><strong>Motion ratio through travel</strong><span>RATIO · :1</span></div>
+            <svg viewBox="0 0 336 148" role="img" aria-label="Vertical leverage and path motion ratios plotted against vertical wheel travel">
+              <path className="curve-grid" d="M 30 18 H 306 M 30 71 H 306 M 30 124 H 306" />
+              <path className="curve-axis" d="M 30 12 V 124 H 306" />
+              {curveSamples.length > 1 && <path className="curve-vertical" d={curvePath('verticalLeverageRatio')} />}
+              {curveSamples.length > 1 && <path className="curve-path" d={curvePath('pathMotionRatio')} />}
+              {last && last.verticalLeverageRatio !== null && <circle className="curve-current" cx={30 + ((last.verticalWheelTravelMm - curveMinX) / curveWidth) * 276} cy={124 - ((last.verticalLeverageRatio - curveMinY) / curveHeight) * 106} r="3.5" />}
+            </svg>
+            <div className="curve-legend"><span><i className="curve-key vertical" /> Vertical leverage</span><span><i className="curve-key path" /> Path motion ratio</span></div>
+            <p className="curve-axis-label">Vertical wheel travel · mm</p>
           </div>
           <div className="metric-footer"><span>Shock stroke limit</span><strong>{fmt(shockStroke)} mm</strong><span>Axle path length</span><strong>{fmt(last?.axlePathMm)} mm</strong></div>
           <div className="metric-footer secondary"><span>Solver samples</span><strong>{result.samples.length}</strong><span>Assembly</span><strong>{mechanism === 'four-bar' ? (activeFourBarModel.assemblyBranch === 1 ? 'Branch +1' : 'Branch −1') : 'Single pivot'}</strong></div>
