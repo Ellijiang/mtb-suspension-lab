@@ -13,7 +13,7 @@ The application uses React, TypeScript and Vite. Its engineering core is indepen
 
 The Kinematics Lab currently includes:
 - Analytic planar single-pivot sweep.
-- Initial analytic planar four-bar sweep with explicit circle-intersection assembly branch.
+- Initial analytic planar four-bar sweep with explicit circle-intersection assembly branch and shock mounting on the crank, coupler or rocker.
 - Rear-axle trajectory, shock eye-to-eye compression, vertical leverage and path motion ratio.
 - Structured diagnostics for unreachable geometry, invalid dimensions, toggle singularities, undefined ratios and shock over-travel.
 - Interactive mechanism selection and sweep control using the same tested solver modules.
@@ -29,7 +29,7 @@ See:
 
 The current interface uses generic demonstration coordinates. It is not a COMMENCAL or other manufacturer OEM model. Selecting or naming a bike must never imply that its pivot coordinates have been reconstructed or validated.
 
-The current four-bar solver is a planar rigid-link model with a selected assembly branch and coupler-mounted shock eye. It does not yet provide a full linkage editor, arbitrary shock attachment body, frame flex, 3D kinematics or drivetrain analysis.
+The current four-bar solver is a planar rigid-link model with a selected assembly branch and configurable shock attachment to the crank, coupler or rocker. The UI includes editable link lengths, pivot spacing and attachment coordinates. It does not yet provide a full constrained linkage editor, frame flex, 3D kinematics or drivetrain analysis.
 
 The 0.6.0 preview's limited FOX setup-advisor data is historical. Setup recommendations, pressure/rebound workflows and sag guidance are deferred from the 0.7.0 mainline. Kinematic shock length and compression remain core mechanical outputs.
 
