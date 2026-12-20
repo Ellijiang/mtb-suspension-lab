@@ -1,0 +1,56 @@
+import { expect, test } from '@playwright/test'
+
+test('opens the Kinematics Lab and switches between mechanisms', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: /Understand how/ })).toBeVisible()
+  await expect(page.getByText('Single pivot', { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Four-bar linkage' }).click()
+  await expect(page.getByText('Four-bar geometry')).toBeVisible()
+  await expect(page.getByText('MODEL VALID')).toBeVisible()
+  await expect(page.getByText('Instant centre (X, Y)')).toBeVisible()
+})
+
+test('updates the four-bar solver when numeric geometry changes', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Four-bar linkage' }).click()
+
+  const crankLength = page.getByLabel('Crank length')
+  await crankLength.fill('46')
+  await expect(crankLength).toHaveValue('46')
+  await expect(page.getByText('MODEL VALID')).toBeVisible()
+
+  await page.getByLabel('Shock attached to').selectOption('rocker')
+  await expect(page.getByLabel('Shock attached to')).toHaveValue('rocker')
+  await expect(page.getByText('MODEL VALID')).toBeVisible()
+})
+
+test('allows direct manipulation of the rocker pivot', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Four-bar linkage' }).click()
+
+  const pivotSpacing = page.getByLabel('Pivot spacing')
+  const before = Number(await pivotSpacing.inputValue())
+  const handle = page.locator('circle[aria-label="Fixed rocker pivot"]')
+  const bounds = await handle.boundingBox()
+  expect(bounds).not.toBeNull()
+
+  const x = bounds!.x + bounds!.width / 2
+  const y = bounds!.y + bounds!.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 12, y, { steps: 4 })
+  await page.mouse.up()
+
+  await expect.poll(async () => Number(await pivotSpacing.inputValue())).not.toBe(before)
+  await expect(page.getByText('MODEL VALID')).toBeVisible()
+})
+
+test('reports invalid linkage geometry instead of showing valid metrics', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Four-bar linkage' }).click()
+  await page.getByLabel('Coupler length').fill('0')
+
+  await expect(page.getByText('CHECK MODEL')).toBeVisible()
+  await expect(page.getByText('Crank, coupler and rocker lengths must be positive.')).toBeVisible()
+})
