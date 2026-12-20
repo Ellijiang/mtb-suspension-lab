@@ -14,7 +14,7 @@
 | Unit tests | 22 passing across both solvers | `src/engine/kinematics/*.test.ts` |
 | Initial planar four-bar solver | Implemented and CI-verified | `src/engine/kinematics/fourBar.ts`; explicit branch, analytic derivatives, shock attachment to all moving links and instant-centre diagnostics |
 | Playwright browser tests | 4 Chromium tests passing | `e2e/kinematics.spec.ts` |
-| IndexedDB persistence | Not implemented | Planned follow-up |
+| IndexedDB persistence | Initial active-project save/load implemented | `src/storage/`; schema version 1; single active workspace ID |
 | OEM validated bike kinematics | Not available | Existing profiles are references, not reconstructed coordinate models |
 | Setup Advisor | Historical 0.6.0 slice only | No 0.7.0 expansion planned |
 
@@ -43,19 +43,21 @@
 - Added an interactive mechanism switch, editable four-bar pivot spacing/link lengths/attachment coordinates, shock attachment selection, assembly-branch selection, live linkage diagram, rear-axle trajectory, sweep slider, instantaneous-centre readout and motion-ratio curves.
 - Added direct-manipulation SVG handles for the rocker pivot, crank joint, rocker joint, rear axle and both shock eyes; the numeric geometry fields remain available as a precise alternative.
 - Added GitHub Actions CI for typecheck, unit tests, production build and Chromium Playwright browser tests.
+- Added a version-1 project document schema, IndexedDB storage repository, and local Save/Load controls for the active workspace.
 - Updated the V1 specification and README to match the actual committed state.
 
 ### Verification state
 
 - Source files and configuration have been committed to the development branch.
-- Twenty-two unit tests are present across two test files: seven single-pivot tests and fifteen four-bar tests. Four Playwright browser tests also pass in Chromium.
+- Thirty-two unit tests are present across three test files: seven single-pivot tests, fifteen four-bar tests and ten project-schema/IndexedDB tests. Five Playwright browser tests also pass in Chromium.
 - The four-bar engine and regression suite passed GitHub Actions on commit `33ba140b5eb1bca959e1cab29280409b13adc9ce`.
 - The expanded suite, including exact toggle-singularity and invalid-sample-count tests, passed CI on commit `ff310f7b79cd5bdf40d7e4288921fb77fad17c0d`.
 - The configurable crank/coupler/rocker shock attachment, its independent derivative tests, editable geometry controls and UI linkage diagram passed CI on commit `4924720681e05653f2c1375a30a68ccde110cee2`.
 - Instant-centre line intersection and parallel-axis diagnostics passed regression tests on commit `01c81fb4942ca0b124a216994ffa3ebfaf996878`.
 - The live vertical-leverage/path-motion-ratio chart and instant-centre readout passed CI on commit `2a7884289774c5b84054f281419be78031ac596d`.
 - The direct-manipulation geometry editor passed TypeScript checks, all 22 unit tests and the production build on commit `56bf3c40df76ec9a7d71cc075086483b87c65ad7`.
-- The Playwright suite verified the actual drag interaction after scrolling the handle into view; the complete workflow passed on commit `78e8a5c1a94a0ae73d465d9547646e234d03f527`.
+- The Playwright suite verified actual drag interaction after scrolling the handle into view, as well as saving and restoring a four-bar workspace through browser IndexedDB; all five browser tests passed on commit `f44c8427e011daa10c904b8c3ca30284c67a8371`.
+- Project schema and IndexedDB tests cover both mechanism types, validation, overwrite, ordering, retrieval and deletion.
 - Four Playwright Chromium browser tests passed on commit `78e8a5c1a94a0ae73d465d9547646e234d03f527`, covering mechanism switching, numeric edits, direct mouse dragging of the rocker pivot, and invalid geometry diagnostics.
 - Physical-device touch behavior and mobile Safari have not yet been validated.
 - Production build completed with Vite 7.3.8.
@@ -67,7 +69,7 @@
 1. Improve branch-continuity and near-toggle diagnostics for user-defined sweeps.
 2. Expand browser-level coverage to all draggable handles and add touch-device tests; strengthen geometric constraints and error feedback.
 3. Add detailed progression analysis, additional kinematic plots and exportable data tables.
-4. Add versioned local project persistence and import/export.
+4. Expand the single active-project slot into a multi-project library with import/export and migration paths.
 5. Keep geometry provenance, uncertainty and validation status visible.
 6. Do not expand FOX setup advice or sag recommendations in this milestone.
 
