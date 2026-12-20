@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 import { solveFourBar } from './engine/kinematics/fourBar'
 import type { FourBarModel, FourBarMovingLink, FourBarSample } from './engine/kinematics/fourBar'
 import { solveSinglePivot } from './engine/kinematics/singlePivot'
@@ -222,7 +223,7 @@ function App() {
       ]
     : diagramPoints.map((point) => ({ point, target: null, role: 'Linkage joint' }))
 
-  const handleDiagramPointerDown = (event: React.PointerEvent<SVGCircleElement>, target: DragTarget | null) => {
+  const handleDiagramPointerDown = (event: ReactPointerEvent<SVGCircleElement>, target: DragTarget | null) => {
     if (!target || mechanism !== 'four-bar' || !fourBarLast) return
     event.preventDefault()
     event.stopPropagation()
@@ -232,7 +233,7 @@ function App() {
     event.currentTarget.ownerSVGElement?.setPointerCapture(event.pointerId)
   }
 
-  const handleDiagramPointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
+  const handleDiagramPointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
     const context = dragContextRef.current
     if (!dragTarget || !context || !dragProjection) return
     const rect = event.currentTarget.getBoundingClientRect()
