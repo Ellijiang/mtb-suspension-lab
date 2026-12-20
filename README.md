@@ -19,6 +19,7 @@ The Kinematics Lab currently includes:
 - Vertical leverage and path motion ratio curves plotted against wheel travel.
 - Structured diagnostics for unreachable geometry, invalid dimensions, toggle singularities, undefined ratios and shock over-travel.
 - Interactive mechanism selection and sweep control using the same tested solver modules.
+- Direct-manipulation four-bar editing by dragging pivots, linkage joints, axle and shock eyes, alongside numeric parameter inputs.
 
 See:
 - [Project roadmap](docs/PROJECT-ROADMAP.md)
