@@ -40,6 +40,7 @@
 - Added seven single-pivot tests and thirteen four-bar tests, including link-closure invariants, branch separation, unreachable configurations, over-travel and independent central-difference checks.
 - Implemented the initial planar four-bar solver with explicit circle-intersection assembly branch, coupler-mounted axle, shock attachment on crank/coupler/rocker, analytic loop-constraint derivatives, closure residuals and toggle/unreachable diagnostics.
 - Added an interactive mechanism switch, editable four-bar pivot spacing/link lengths/attachment coordinates, shock attachment selection, assembly-branch selection, live linkage diagram, rear-axle trajectory, sweep slider, instantaneous-centre readout and motion-ratio curves.
+- Added direct-manipulation SVG handles for the rocker pivot, crank joint, rocker joint, rear axle and both shock eyes; the numeric geometry fields remain available as a precise alternative.
 - Added GitHub Actions CI for typecheck, unit tests and production build.
 - Updated the V1 specification and README to match the actual committed state.
 
@@ -51,7 +52,9 @@
 - The expanded suite, including exact toggle-singularity and invalid-sample-count tests, passed CI on commit `ff310f7b79cd5bdf40d7e4288921fb77fad17c0d`.
 - The configurable crank/coupler/rocker shock attachment, its independent derivative tests, editable geometry controls and UI linkage diagram passed CI on commit `4924720681e05653f2c1375a30a68ccde110cee2`.
 - Instant-centre line intersection and parallel-axis diagnostics passed regression tests on commit `01c81fb4942ca0b124a216994ffa3ebfaf996878`.
-- The live vertical-leverage/path-motion-ratio chart and instant-centre readout passed CI on commit `2a7884289774c5b84054f281419be78031ac596d`; all four workflow steps (`npm install`, `npm run typecheck`, `npm test`, `npm run build`) passed.
+- The live vertical-leverage/path-motion-ratio chart and instant-centre readout passed CI on commit `2a7884289774c5b84054f281419be78031ac596d`.
+- The direct-manipulation geometry editor passed TypeScript checks, all 22 unit tests and the production build on commit `56bf3c40df76ec9a7d71cc075086483b87c65ad7`.
+- Pointer interaction has been typechecked and bundled but has not yet received a Playwright or physical-device interaction test.
 - Production build completed with Vite 7.3.8.
 - Initial CI attempts exposed an unused helper and a result-type mismatch; both were corrected before the green solver run.
 - The demonstration coordinates are illustrative only and are not a manufacturer/OEM model.
@@ -59,7 +62,7 @@
 ## Known constraints and next steps
 
 1. Improve branch-continuity and near-toggle diagnostics for user-defined sweeps.
-2. Upgrade the current numeric geometry panel into a constrained graphical linkage editor.
+2. Add browser-level and touch-device tests for the direct-manipulation geometry editor, then strengthen geometric constraints and error feedback.
 3. Add detailed progression analysis, additional kinematic plots and exportable data tables.
 4. Add versioned local project persistence and import/export.
 5. Keep geometry provenance, uncertainty and validation status visible.
