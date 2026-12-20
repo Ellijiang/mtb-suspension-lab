@@ -6,6 +6,13 @@ import type {
 } from './types'
 
 export type AssemblyBranch = 1 | -1
+export type FourBarMovingLink = 'crank' | 'coupler' | 'rocker'
+
+export interface FourBarAttachment {
+  readonly link: FourBarMovingLink
+  /** Local coordinates on the selected moving link, millimetres. */
+  readonly local: Point2
+}
 
 export interface FourBarModel {
   readonly id: string
@@ -25,8 +32,8 @@ export interface FourBarModel {
   readonly assemblyBranch: AssemblyBranch
   /** Rear axle point in coupler-local coordinates: x along crank-to-rocker, y perpendicular, mm. */
   readonly axleOnCoupler: Point2
-  /** Moving shock eye in the same coupler-local coordinate system, mm. */
-  readonly shockMountOnCoupler: Point2
+  /** Moving shock eye attached to the crank, coupler or rocker. */
+  readonly shockMount: FourBarAttachment
   /** Fixed shock eye in the front-triangle frame, mm. */
   readonly fixedShockEye: Point2
   readonly shockStrokeMm: number
@@ -37,6 +44,7 @@ export interface FourBarSample extends KinematicSample {
   readonly crankEnd: Point2
   readonly rockerEnd: Point2
   readonly couplerAngleRad: number
+  readonly rockerAngleRad: number
   readonly closureResidualMm: number
 }
 
@@ -63,6 +71,10 @@ const dot = (a: Point2, b: Point2): number => a.x * b.x + a.y * b.y
 const cross = (a: Point2, b: Point2): number => a.x * b.y - a.y * b.x
 const length = (a: Point2): number => Math.hypot(a.x, a.y)
 const perpendicular = (point: Point2): Point2 => ({ x: -point.y, y: point.x })
+const rotate = (point: Point2, angle: number): Point2 => ({
+  x: point.x * Math.cos(angle) - point.y * Math.sin(angle),
+  y: point.x * Math.sin(angle) + point.y * Math.cos(angle),
+})
 
 /**
  * Solves a planar four-bar linkage with two fixed frame pivots.
@@ -92,7 +104,7 @@ export function solveFourBar(model: FourBarModel): FourBarResult {
     model.crankLengthMm, model.couplerLengthMm, model.rockerLengthMm,
     model.startAngleRad, model.endAngleRad,
     model.axleOnCoupler.x, model.axleOnCoupler.y,
-    model.shockMountOnCoupler.x, model.shockMountOnCoupler.y,
+    model.shockMount.local.x, model.shockMount.local.y,
     model.fixedShockEye.x, model.fixedShockEye.y,
     model.shockStrokeMm,
   ]
@@ -171,10 +183,22 @@ export function solveFourBar(model: FourBarModel): FourBarResult {
       scale(couplerAxis, model.axleOnCoupler.x),
       scale(couplerNormal, model.axleOnCoupler.y),
     ))
-    const shockEye = add(crankEnd, add(
-      scale(couplerAxis, model.shockMountOnCoupler.x),
-      scale(couplerNormal, model.shockMountOnCoupler.y),
-    ))
+    const rockerVector = subtract(rockerEnd, model.rockerPivot)
+    const couplerAngleRad = Math.atan2(couplerAxis.y, couplerAxis.x)
+    const rockerAngleRad = Math.atan2(rockerVector.y, rockerVector.x)
+    const shockMountOrigin =
+      model.shockMount.link === 'crank'
+        ? model.crankPivot
+        : model.shockMount.link === 'coupler'
+          ? crankEnd
+          : model.rockerPivot
+    const shockMountAngle =
+      model.shockMount.link === 'crank'
+        ? angleRad
+        : model.shockMount.link === 'coupler'
+          ? couplerAngleRad
+          : rockerAngleRad
+    const shockEye = add(shockMountOrigin, rotate(model.shockMount.local, shockMountAngle))
     const shockVector = subtract(shockEye, model.fixedShockEye)
     const shockLengthMm = length(shockVector)
     if (shockLengthMm <= 1e-9) {
@@ -219,10 +243,21 @@ export function solveFourBar(model: FourBarModel): FourBarResult {
       scale(axisDerivative, model.axleOnCoupler.x),
       scale(normalDerivative, model.axleOnCoupler.y),
     ))
-    const shockEyeDerivative = add(crankDerivative, add(
-      scale(axisDerivative, model.shockMountOnCoupler.x),
-      scale(normalDerivative, model.shockMountOnCoupler.y),
-    ))
+    const couplerAngularRate = cross(couplerVector, couplerDerivative) / model.couplerLengthMm ** 2
+    const rockerAngularRate = cross(rockerVector, rockerDerivative) / model.rockerLengthMm ** 2
+    const shockAngularRate =
+      model.shockMount.link === 'crank'
+        ? 1
+        : model.shockMount.link === 'coupler'
+          ? couplerAngularRate
+          : rockerAngularRate
+    const shockOriginVelocity =
+      model.shockMount.link === 'coupler' ? crankDerivative : { x: 0, y: 0 }
+    const rotatedShockOffset = rotate(model.shockMount.local, shockMountAngle)
+    const shockEyeDerivative = add(
+      shockOriginVelocity,
+      scale(perpendicular(rotatedShockOffset), shockAngularRate),
+    )
 
     const closureResidualMm = Math.max(
       Math.abs(length(couplerVector) - model.couplerLengthMm),
@@ -236,7 +271,8 @@ export function solveFourBar(model: FourBarModel): FourBarResult {
       shockLengthMm,
       dAxleDTheta: axleDerivative,
       dShockEyeDTheta: shockEyeDerivative,
-      couplerAngleRad: Math.atan2(couplerAxis.y, couplerAxis.x),
+      couplerAngleRad,
+      rockerAngleRad,
       closureResidualMm,
     }
   }
@@ -259,6 +295,7 @@ export function solveFourBar(model: FourBarModel): FourBarResult {
     crankEnd: Point2
     rockerEnd: Point2
     couplerAngleRad: number
+    rockerAngleRad: number
     closureResidualMm: number
   }> = []
 
@@ -284,6 +321,7 @@ export function solveFourBar(model: FourBarModel): FourBarResult {
       crankEnd: pose.crankEnd,
       rockerEnd: pose.rockerEnd,
       couplerAngleRad: pose.couplerAngleRad,
+      rockerAngleRad: pose.rockerAngleRad,
       closureResidualMm: pose.closureResidualMm,
     })
     if (pose.closureResidualMm > 1e-7) {
