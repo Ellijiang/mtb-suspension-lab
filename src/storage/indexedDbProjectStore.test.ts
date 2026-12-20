@@ -81,6 +81,13 @@ describe('Project document schema', () => {
       model: fourBarModel,
     })).toBe(false)
   })
+
+  it('rejects non-positive mechanical dimensions', () => {
+    expect(isProjectDocument({
+      ...project('bad-length', '2026-12-21T01:00:00.000Z'),
+      model: { ...fourBarModel, couplerLengthMm: 0 },
+    })).toBe(false)
+  })
 })
 
 describe('IndexedDbProjectStore', () => {
