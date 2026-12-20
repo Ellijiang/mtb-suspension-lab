@@ -37,8 +37,9 @@ Work sequence:
 3. Implement and independently verify the single-pivot solver.
 4. Implement an initial planar four-bar solver using circle closure, explicit assembly-branch selection, crank/coupler/rocker shock attachments and analytically differentiated loop constraints.
 5. Expose both mechanisms in the Kinematics Lab with editable four-bar parameters, live axle-path and motion-metric updates.
-6. Add typecheck/test/build automation, mathematical documentation and a verified implementation-status record.
-7. Preserve 0.6.0 as a read-only reference; do not silently migrate unverified bike geometry.
+6. Add versioned project documents and IndexedDB Save/Load for the active workspace.
+7. Add typecheck/unit/browser-test/build automation, mathematical documentation and a verified implementation-status record.
+8. Preserve 0.6.0 as a read-only reference; do not silently migrate unverified bike geometry.
 
 **0.7.0 acceptance gates:**
 
@@ -51,11 +52,13 @@ Work sequence:
 - Vertical leverage and path motion-ratio curves are plotted against wheel travel.
 - Unreachable/toggle/over-stroke geometry returns structured diagnostics; it does not produce plausible-looking fabricated metrics.
 - UI values are derived from the same engine output tested in isolation.
+- Active single-pivot and four-bar workspaces can be saved and restored from local IndexedDB using a versioned schema.
 - Automated CI runs typecheck, unit tests, production build and Chromium browser interaction tests.
 - No OEM bike model is labelled validated unless its geometry is sourced and independently checked.
 
 ### 0.8.0 — Geometry & Bike Data
 
+- Multi-project library, project import/export and schema migration.
 - Frame geometry model and coordinate transforms.
 - Bike profiles separated from validated linkage models.
 - Multiple frame sizes and discrete frame/linkage configurations.
