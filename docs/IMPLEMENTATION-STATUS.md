@@ -13,6 +13,7 @@
 | Independent single-pivot engine | Initial implementation committed | `src/engine/kinematics/singlePivot.ts` |
 | Single-pivot unit tests | 7 tests authored; CI passed on the tested source snapshot | `src/engine/kinematics/singlePivot.test.ts` |
 | Initial planar four-bar solver | Implemented and CI-verified | `src/engine/kinematics/fourBar.ts`; explicit branch, analytic derivatives, shock attachment to all moving links and instant-centre diagnostics |
+| Playwright browser tests | 4 Chromium tests passing | `e2e/kinematics.spec.ts` |
 | IndexedDB persistence | Not implemented | Planned follow-up |
 | OEM validated bike kinematics | Not available | Existing profiles are references, not reconstructed coordinate models |
 | Setup Advisor | Historical 0.6.0 slice only | No 0.7.0 expansion planned |
@@ -47,14 +48,16 @@
 ### Verification state
 
 - Source files and configuration have been committed to the development branch.
-- Twenty-two unit tests are present across two test files: seven single-pivot tests and fifteen four-bar tests.
+- Twenty-two unit tests are present across two test files: seven single-pivot tests and fifteen four-bar tests. Four Playwright browser tests also pass in Chromium.
 - The four-bar engine and regression suite passed GitHub Actions on commit `33ba140b5eb1bca959e1cab29280409b13adc9ce`.
 - The expanded suite, including exact toggle-singularity and invalid-sample-count tests, passed CI on commit `ff310f7b79cd5bdf40d7e4288921fb77fad17c0d`.
 - The configurable crank/coupler/rocker shock attachment, its independent derivative tests, editable geometry controls and UI linkage diagram passed CI on commit `4924720681e05653f2c1375a30a68ccde110cee2`.
 - Instant-centre line intersection and parallel-axis diagnostics passed regression tests on commit `01c81fb4942ca0b124a216994ffa3ebfaf996878`.
 - The live vertical-leverage/path-motion-ratio chart and instant-centre readout passed CI on commit `2a7884289774c5b84054f281419be78031ac596d`.
 - The direct-manipulation geometry editor passed TypeScript checks, all 22 unit tests and the production build on commit `56bf3c40df76ec9a7d71cc075086483b87c65ad7`.
-- Pointer interaction has been typechecked and bundled but has not yet received a Playwright or physical-device interaction test.
+- The Playwright suite verified the actual drag interaction after scrolling the handle into view; the complete workflow passed on commit `78e8a5c1a94a0ae73d465d9547646e234d03f527`.
+- Four Playwright Chromium browser tests passed on commit `78e8a5c1a94a0ae73d465d9547646e234d03f527`, covering mechanism switching, numeric edits, direct mouse dragging of the rocker pivot, and invalid geometry diagnostics.
+- Physical-device touch behavior and mobile Safari have not yet been validated.
 - Production build completed with Vite 7.3.8.
 - Initial CI attempts exposed an unused helper and a result-type mismatch; both were corrected before the green solver run.
 - The demonstration coordinates are illustrative only and are not a manufacturer/OEM model.
@@ -62,7 +65,7 @@
 ## Known constraints and next steps
 
 1. Improve branch-continuity and near-toggle diagnostics for user-defined sweeps.
-2. Add browser-level and touch-device tests for the direct-manipulation geometry editor, then strengthen geometric constraints and error feedback.
+2. Expand browser-level coverage to all draggable handles and add touch-device tests; strengthen geometric constraints and error feedback.
 3. Add detailed progression analysis, additional kinematic plots and exportable data tables.
 4. Add versioned local project persistence and import/export.
 5. Keep geometry provenance, uncertainty and validation status visible.
