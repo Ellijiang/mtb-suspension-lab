@@ -20,6 +20,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isFiniteNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value)
 
+const isPositiveNumber = (value: unknown): value is number =>
+  isFiniteNumber(value) && value > 0
+
+const isValidSampleCount = (value: unknown): value is number =>
+  Number.isInteger(value) && typeof value === 'number' && value >= 3 && value <= 2001
+
 const isPoint = (value: unknown): value is { x: number; y: number } =>
   isRecord(value) && isFiniteNumber(value.x) && isFiniteNumber(value.y)
 
@@ -34,9 +40,9 @@ function isSinglePivotModel(value: unknown): value is SinglePivotModel {
     isPoint(value.axleAtTopOut) &&
     isPoint(value.shockMountAtTopOut) &&
     isPoint(value.fixedShockEye) &&
-    isFiniteNumber(value.shockStrokeMm) &&
+    isPositiveNumber(value.shockStrokeMm) &&
     isFiniteNumber(value.sweepEndRad) &&
-    Number.isInteger(value.sampleCount)
+    isValidSampleCount(value.sampleCount)
 }
 
 function isFourBarModel(value: unknown): value is FourBarModel {
@@ -46,9 +52,9 @@ function isFourBarModel(value: unknown): value is FourBarModel {
     typeof value.name === 'string' &&
     isPoint(value.crankPivot) &&
     isPoint(value.rockerPivot) &&
-    isFiniteNumber(value.crankLengthMm) &&
-    isFiniteNumber(value.couplerLengthMm) &&
-    isFiniteNumber(value.rockerLengthMm) &&
+    isPositiveNumber(value.crankLengthMm) &&
+    isPositiveNumber(value.couplerLengthMm) &&
+    isPositiveNumber(value.rockerLengthMm) &&
     isFiniteNumber(value.startAngleRad) &&
     isFiniteNumber(value.endAngleRad) &&
     (value.assemblyBranch === 1 || value.assemblyBranch === -1) &&
@@ -57,8 +63,8 @@ function isFourBarModel(value: unknown): value is FourBarModel {
     ['crank', 'coupler', 'rocker'].includes(String(shockMount.link)) &&
     isPoint(shockMount.local) &&
     isPoint(value.fixedShockEye) &&
-    isFiniteNumber(value.shockStrokeMm) &&
-    Number.isInteger(value.sampleCount)
+    isPositiveNumber(value.shockStrokeMm) &&
+    isValidSampleCount(value.sampleCount)
 }
 
 export function isProjectDocument(value: unknown): value is ProjectDocument {
