@@ -45,6 +45,7 @@ export interface FourBarSample extends KinematicSample {
   readonly rockerEnd: Point2
   readonly couplerAngleRad: number
   readonly rockerAngleRad: number
+  readonly instantCenter: Point2 | null
   readonly closureResidualMm: number
 }
 
@@ -62,6 +63,7 @@ interface Pose {
   readonly dShockEyeDTheta: Point2
   readonly couplerAngleRad: number
   readonly rockerAngleRad: number
+  readonly instantCenter: Point2 | null
   readonly closureResidualMm: number
 }
 
@@ -263,9 +265,23 @@ export function solveFourBar(model: FourBarModel): FourBarResult {
       scale(perpendicular(rotatedShockOffset), shockAngularRate),
     )
 
+    const instantCenterDenominator = cross(
+      subtract(crankEnd, model.crankPivot),
+      subtract(rockerEnd, model.rockerPivot),
+    )
+    const instantCenter =
+      Math.abs(instantCenterDenominator) <= 1e-10 * model.crankLengthMm * model.rockerLengthMm
+        ? null
+        : (() => {
+            const crankAxis = subtract(crankEnd, model.crankPivot)
+            const rockerAxis = subtract(rockerEnd, model.rockerPivot)
+            const offset = subtract(model.rockerPivot, model.crankPivot)
+            const t = cross(offset, rockerAxis) / instantCenterDenominator
+            return add(model.crankPivot, scale(crankAxis, t))
+          })()
     const closureResidualMm = Math.max(
       Math.abs(length(couplerVector) - model.couplerLengthMm),
-      Math.abs(length(v) - model.rockerLengthMm),
+      Math.abs(v.length ? length(v) : 0 - model.rockerLengthMm),
     )
     return {
       crankEnd,
@@ -277,6 +293,7 @@ export function solveFourBar(model: FourBarModel): FourBarResult {
       dShockEyeDTheta: shockEyeDerivative,
       couplerAngleRad,
       rockerAngleRad,
+      instantCenter,
       closureResidualMm,
     }
   }
@@ -300,6 +317,7 @@ export function solveFourBar(model: FourBarModel): FourBarResult {
     rockerEnd: Point2
     couplerAngleRad: number
     rockerAngleRad: number
+    instantCenter: Point2 | null
     closureResidualMm: number
   }> = []
 
@@ -326,6 +344,7 @@ export function solveFourBar(model: FourBarModel): FourBarResult {
       rockerEnd: pose.rockerEnd,
       couplerAngleRad: pose.couplerAngleRad,
       rockerAngleRad: pose.rockerAngleRad,
+      instantCenter: pose.instantCenter,
       closureResidualMm: pose.closureResidualMm,
     })
     if (pose.closureResidualMm > 1e-7) {
@@ -358,6 +377,7 @@ export function solveFourBar(model: FourBarModel): FourBarResult {
       rockerEnd: point.rockerEnd,
       couplerAngleRad: point.couplerAngleRad,
       rockerAngleRad: point.rockerAngleRad,
+      instantCenter: point.instantCenter,
       closureResidualMm: point.closureResidualMm,
       shockLengthMm: point.shockLengthMm,
       shockCompressionMm: point.shockCompressionMm,
