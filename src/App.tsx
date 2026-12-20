@@ -1,9 +1,15 @@
 import { useMemo, useState } from 'react'
+import { solveFourBar } from './engine/kinematics/fourBar'
+import type { FourBarModel, FourBarSample } from './engine/kinematics/fourBar'
 import { solveSinglePivot } from './engine/kinematics/singlePivot'
 import type { SinglePivotModel } from './engine/kinematics/types'
+import type { KinematicsResult, Point2 } from './engine/kinematics/types'
 
-const demoModel: SinglePivotModel = {
-  id: 'generic-demo',
+type Mechanism = 'single-pivot' | 'four-bar'
+type Segment = { from: Point2; to: Point2; kind: 'frame' | 'link' | 'shock' }
+
+const singlePivotModel: SinglePivotModel = {
+  id: 'generic-single-pivot-demo',
   name: 'Generic single-pivot example',
   pivot: { x: 0, y: 0 },
   axleAtTopOut: { x: 420, y: 20 },
@@ -14,21 +20,56 @@ const demoModel: SinglePivotModel = {
   sampleCount: 101,
 }
 
+const fourBarModel: FourBarModel = {
+  id: 'generic-four-bar-demo',
+  name: 'Generic planar four-bar example',
+  crankPivot: { x: 0, y: 0 },
+  rockerPivot: { x: 120, y: 0 },
+  crankLengthMm: 45,
+  couplerLengthMm: 150,
+  rockerLengthMm: 100,
+  startAngleRad: Math.PI / 3,
+  endAngleRad: Math.PI / 3 + 0.2,
+  assemblyBranch: -1,
+  axleOnCoupler: { x: 80, y: 20 },
+  shockMountOnCoupler: { x: 70, y: 45 },
+  fixedShockEye: { x: 80, y: 110 },
+  shockStrokeMm: 80,
+  sampleCount: 101,
+}
+
 const fmt = (value: number | null | undefined, digits = 1) =>
-  value == null ? '—' : value.toFixed(digits)
+  value == null || !Number.isFinite(value) ? '—' : value.toFixed(digits)
+
+const rotate = (point: Point2, angle: number): Point2 => ({
+  x: point.x * Math.cos(angle) - point.y * Math.sin(angle),
+  y: point.x * Math.sin(angle) + point.y * Math.cos(angle),
+})
 
 function App() {
+  const [mechanism, setMechanism] = useState<Mechanism>('single-pivot')
   const [sweepDegrees, setSweepDegrees] = useState(17.2)
-  const result = useMemo(
-    () => solveSinglePivot({ ...demoModel, sweepEndRad: (sweepDegrees * Math.PI) / 180 }),
-    [sweepDegrees],
-  )
+
+  const result = useMemo<KinematicsResult>(() => {
+    if (mechanism === 'single-pivot') {
+      return solveSinglePivot({
+        ...singlePivotModel,
+        sweepEndRad: (sweepDegrees * Math.PI) / 180,
+      })
+    }
+    return solveFourBar({
+      ...fourBarModel,
+      endAngleRad: fourBarModel.startAngleRad + (sweepDegrees * Math.PI) / 180,
+    })
+  }, [mechanism, sweepDegrees])
+
   const last = result.samples.at(-1)
   const points = result.samples.map((sample) => sample.axle)
-  const minX = Math.min(...points.map((point) => point.x))
-  const maxX = Math.max(...points.map((point) => point.x))
-  const minY = Math.min(...points.map((point) => point.y))
-  const maxY = Math.max(...points.map((point) => point.y))
+  const safePoints = points.length > 0 ? points : [{ x: 0, y: 0 }]
+  const minX = Math.min(...safePoints.map((point) => point.x))
+  const maxX = Math.max(...safePoints.map((point) => point.x))
+  const minY = Math.min(...safePoints.map((point) => point.y))
+  const maxY = Math.max(...safePoints.map((point) => point.y))
   const width = Math.max(maxX - minX, 1)
   const height = Math.max(maxY - minY, 1)
   const path = points.map((point, index) => {
@@ -36,6 +77,64 @@ function App() {
     const y = 154 - ((point.y - minY) / height) * 112
     return `${index === 0 ? 'M' : 'L'} ${x.toFixed(2)} ${y.toFixed(2)}`
   }).join(' ')
+
+  const fourBarLast = mechanism === 'four-bar'
+    ? result.samples.at(-1) as FourBarSample | undefined
+    : undefined
+  const movingShockEye: Point2 | undefined = mechanism === 'four-bar' && fourBarLast
+    ? {
+        x: fourBarLast.crankEnd.x + rotate(fourBarModel.shockMountOnCoupler, fourBarLast.couplerAngleRad).x,
+        y: fourBarLast.crankEnd.y + rotate(fourBarModel.shockMountOnCoupler, fourBarLast.couplerAngleRad).y,
+      }
+    : mechanism === 'single-pivot' && last
+      ? {
+          x: singlePivotModel.pivot.x + rotate(
+            {
+              x: singlePivotModel.shockMountAtTopOut.x - singlePivotModel.pivot.x,
+              y: singlePivotModel.shockMountAtTopOut.y - singlePivotModel.pivot.y,
+            },
+            (sweepDegrees * Math.PI) / 180,
+          ).x,
+          y: singlePivotModel.pivot.y + rotate(
+            {
+              x: singlePivotModel.shockMountAtTopOut.x - singlePivotModel.pivot.x,
+              y: singlePivotModel.shockMountAtTopOut.y - singlePivotModel.pivot.y,
+            },
+            (sweepDegrees * Math.PI) / 180,
+          ).y,
+        }
+      : undefined
+
+  const diagramSegments: Segment[] = mechanism === 'four-bar' && fourBarLast
+    ? [
+        { from: fourBarModel.crankPivot, to: fourBarModel.rockerPivot, kind: 'frame' },
+        { from: fourBarModel.crankPivot, to: fourBarLast.crankEnd, kind: 'link' },
+        { from: fourBarLast.crankEnd, to: fourBarLast.rockerEnd, kind: 'link' },
+        { from: fourBarLast.rockerEnd, to: fourBarModel.rockerPivot, kind: 'link' },
+        { from: fourBarModel.fixedShockEye, to: movingShockEye!, kind: 'shock' },
+        { from: fourBarLast.crankEnd, to: fourBarLast.axle, kind: 'link' },
+      ]
+    : last && movingShockEye
+      ? [
+          { from: singlePivotModel.pivot, to: last.axle, kind: 'link' },
+          { from: singlePivotModel.pivot, to: movingShockEye, kind: 'link' },
+          { from: singlePivotModel.fixedShockEye, to: movingShockEye, kind: 'shock' },
+        ]
+      : []
+
+  const diagramPoints = diagramSegments.flatMap((segment) => [segment.from, segment.to])
+  const diagramMinX = Math.min(...diagramPoints.map((point) => point.x), -1)
+  const diagramMaxX = Math.max(...diagramPoints.map((point) => point.x), 1)
+  const diagramMinY = Math.min(...diagramPoints.map((point) => point.y), -1)
+  const diagramMaxY = Math.max(...diagramPoints.map((point) => point.y), 1)
+  const diagramScale = Math.min(280 / Math.max(diagramMaxX - diagramMinX, 1), 112 / Math.max(diagramMaxY - diagramMinY, 1))
+  const project = (point: Point2) => ({
+    x: 168 + (point.x - (diagramMinX + diagramMaxX) / 2) * diagramScale,
+    y: 76 - (point.y - (diagramMinY + diagramMaxY) / 2) * diagramScale,
+  })
+
+  const mechanismName = mechanism === 'single-pivot' ? 'Single pivot' : 'Planar four-bar'
+  const shockStroke = mechanism === 'single-pivot' ? singlePivotModel.shockStrokeMm : fourBarModel.shockStrokeMm
 
   return (
     <main className="app-shell">
@@ -61,45 +160,67 @@ function App() {
       </nav>
 
       <section className="workspace-heading">
-        <div><p className="eyebrow">KINEMATICS / SINGLE PIVOT</p><h2>Linkage overview</h2></div>
+        <div><p className="eyebrow">KINEMATICS / {mechanismName.toUpperCase()}</p><h2>Linkage overview</h2></div>
         <span className="model-tag">GENERIC MODEL · NOT OEM DATA</span>
       </section>
 
+      <div className="mechanism-switch" role="group" aria-label="Select linkage mechanism">
+        <button className={mechanism === 'single-pivot' ? 'selected' : ''} onClick={() => setMechanism('single-pivot')}>Single pivot</button>
+        <button className={mechanism === 'four-bar' ? 'selected' : ''} onClick={() => setMechanism('four-bar')}>Four-bar linkage</button>
+      </div>
+
       <section className="workspace">
         <article className="panel motion-panel">
-          <div className="panel-heading"><div><span className="step">01</span><h3>Axle path</h3></div><span className="unit">FRAME-RELATIVE · MM</span></div>
+          <div className="panel-heading"><div><span className="step">01</span><h3>Linkage geometry</h3></div><span className="unit">END OF SWEEP · MM</span></div>
+          <div className="linkage-diagram">
+            <svg viewBox="0 0 336 152" role="img" aria-label={`${mechanismName} linkage geometry at the end of the selected sweep`}>
+              {diagramSegments.map((segment, index) => {
+                const from = project(segment.from)
+                const to = project(segment.to)
+                return <line key={index} className={`diagram-${segment.kind}`} x1={from.x} y1={from.y} x2={to.x} y2={to.y} />
+              })}
+              {diagramPoints.map((point, index) => {
+                const p = project(point)
+                return <circle key={index} className="diagram-joint" cx={p.x} cy={p.y} r="3.2" />
+              })}
+              {last && <circle className="diagram-axle" cx={project(last.axle).x} cy={project(last.axle).y} r="5" />}
+            </svg>
+            <div className="chart-legend"><span><i className="legend-line" /> Linkage</span><span><i className="legend-shock" /> Shock</span><span>Side view · planar</span></div>
+          </div>
+          <div className="panel-divider" />
+          <div className="panel-heading"><div><span className="step">02</span><h3>Rear axle path</h3></div><span className="unit">FRAME-RELATIVE · MM</span></div>
           <div className="chart-wrap">
             <svg viewBox="0 0 336 184" role="img" aria-label="Rear axle path over the selected suspension sweep">
               <path className="axis" d="M 20 154 H 320 M 28 12 V 162" />
               <path className="gridline" d="M 28 66 H 320 M 28 110 H 320" />
               <path className="trajectory" d={path} />
-              <circle className="start-point" cx="28" cy="154" r="4" />
-              <circle className="end-point" cx={28 + ((last?.axle.x ?? minX) - minX) / width * 280} cy={154 - ((last?.axle.y ?? minY) - minY) / height * 112} r="4.5" />
+              {points.length > 0 && <circle className="start-point" cx="28" cy="154" r="4" />}
+              {last && <circle className="end-point" cx={28 + ((last.axle.x - minX) / width) * 280} cy={154 - ((last.axle.y - minY) / height) * 112} r="4.5" />}
             </svg>
-            <div className="chart-legend"><span><i className="legend-line" /> Rear axle trajectory</span><span>Top-out → compressed</span></div>
           </div>
           <div className="sweep-control">
             <label htmlFor="travel-sweep"><span>Suspension sweep</span><strong>{sweepDegrees.toFixed(1)}°</strong></label>
             <input id="travel-sweep" type="range" min="5" max="25" step="0.1" value={sweepDegrees} onChange={(event) => setSweepDegrees(Number(event.target.value))} />
             <div className="range-caption"><span>5°</span><span>25°</span></div>
           </div>
-          <p className="panel-note">Idealized planar motion around one fixed pivot. This is a generic demonstration model, not a manufacturer frame reconstruction.</p>
+          <p className="panel-note">Idealized planar mechanism with rigid links and fixed frame pivots. This generic demonstration is not a manufacturer frame reconstruction.</p>
         </article>
 
         <article className="panel metrics-panel">
-          <div className="panel-heading"><div><span className="step">02</span><h3>Motion metrics</h3></div><span className="unit">END OF SWEEP</span></div>
+          <div className="panel-heading"><div><span className="step">03</span><h3>Motion metrics</h3></div><span className="unit">END OF SWEEP</span></div>
           <div className="metric-grid">
             <div className="metric"><span>Shock compression</span><strong>{fmt(last?.shockCompressionMm)} <small>mm</small></strong></div>
             <div className="metric"><span>Vertical wheel travel</span><strong>{fmt(last?.verticalWheelTravelMm)} <small>mm</small></strong></div>
             <div className="metric"><span>Vertical leverage ratio</span><strong>{fmt(last?.verticalLeverageRatio, 2)} <small>: 1</small></strong></div>
             <div className="metric"><span>Path motion ratio</span><strong>{fmt(last?.pathMotionRatio, 2)} <small>: 1</small></strong></div>
           </div>
-          <div className="metric-footer"><span>Shock stroke limit</span><strong>75.0 mm</strong><span>Axle path length</span><strong>{fmt(last?.axlePathMm)} mm</strong></div>
+          <div className="metric-footer"><span>Shock stroke limit</span><strong>{fmt(shockStroke)} mm</strong><span>Axle path length</span><strong>{fmt(last?.axlePathMm)} mm</strong></div>
+          <div className="metric-footer secondary"><span>Solver samples</span><strong>{result.samples.length}</strong><span>Assembly</span><strong>{mechanism === 'four-bar' ? (fourBarModel.assemblyBranch === 1 ? 'Branch +1' : 'Branch −1') : 'Single pivot'}</strong></div>
         </article>
       </section>
 
       <section className="assumption-strip">
-        <div><span className="assumption-icon">i</span><div><strong>Model assumptions</strong><p>2D side view · rigid swingarm · fixed front triangle · push-shock convention · top-out reference</p></div></div>
+        <div><span className="assumption-icon">i</span><div><strong>Model assumptions</strong><p>{mechanism === 'four-bar' ? '2D side view · rigid crank/coupler/rocker · explicit assembly branch · push-shock convention' : '2D side view · rigid swingarm · fixed main pivot · push-shock convention · top-out reference'}</p></div></div>
         <span className={result.valid ? 'valid-state' : 'invalid-state'}>{result.valid ? 'MODEL VALID' : 'CHECK MODEL'}</span>
       </section>
 
