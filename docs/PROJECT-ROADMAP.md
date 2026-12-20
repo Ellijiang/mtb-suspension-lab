@@ -34,10 +34,10 @@ Work sequence:
 
 1. Create the React + TypeScript + Vite application shell.
 2. Define canonical units, coordinate conventions, typed domain models and validation errors.
-3. Implement and test the first independent single-pivot kinematics solver.
-4. Establish the solver contract and test-oracle strategy for planar four-bar mechanisms.
-5. Build a restrained responsive application shell and a first Kinematics Lab workspace that visualizes real solver output.
-6. Add lint/typecheck/test/build automation and a clear implementation-status record.
+3. Implement and independently verify the single-pivot solver.
+4. Implement an initial planar four-bar solver using circle closure, explicit assembly-branch selection and analytically differentiated loop constraints.
+5. Expose both mechanisms in the Kinematics Lab with live axle-path and motion-metric updates.
+6. Add typecheck/test/build automation, mathematical documentation and a verified implementation-status record.
 7. Preserve 0.6.0 as a read-only reference; do not silently migrate unverified bike geometry.
 
 **0.7.0 acceptance gates:**
@@ -45,8 +45,9 @@ Work sequence:
 - The app starts and builds from a clean install using documented commands.
 - Engineering calculations run in Node tests without React or browser APIs.
 - All public calculation outputs use millimetres, radians internally, and explicit sign/reference conventions.
-- Single-pivot position, shock compression, vertical leverage and path motion ratio have analytic or independently checked expected values.
-- Invalid/over-stroke geometry returns structured diagnostics; it does not produce plausible-looking fabricated metrics.
+- Single-pivot and initial four-bar position, shock compression, vertical leverage and path motion ratio have analytic or independently checked expected values.
+- Four-bar link closure is checked at every sample and assembly branch is explicit.
+- Unreachable/toggle/over-stroke geometry returns structured diagnostics; it does not produce plausible-looking fabricated metrics.
 - UI values are derived from the same engine output tested in isolation.
 - Automated CI runs typecheck, unit tests and production build.
 - No OEM bike model is labelled validated unless its geometry is sourced and independently checked.
@@ -61,11 +62,11 @@ Work sequence:
 
 ### 0.9.0 — Kinematics Lab
 
-- Full planar four-bar solver and branch/toggle diagnostics.
-- Linkage editor with constraints and clear invalid-state feedback.
-- Axle path, shock displacement, vertical leverage, path motion ratio, instant centre and progression analysis.
+- Interactive linkage editor with constrained pivot/link geometry and clear invalid-state feedback.
+- Richer four-bar modelling, including selectable shock attachment body and additional point attachments.
+- Axle path, shock displacement, vertical leverage, path motion ratio, instant-centre and progression analysis.
 - Reproducible analysis snapshots and export.
-- Independent numeric verification and solver regression fixtures.
+- Expanded branch-continuity, singularity and independent numeric regression fixtures.
 
 ### 1.0.0 — Stable Core Release
 
