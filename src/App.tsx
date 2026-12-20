@@ -177,6 +177,11 @@ function App() {
 
   const mechanismName = mechanism === 'single-pivot' ? 'Single pivot' : 'Planar four-bar'
   const shockStroke = mechanism === 'single-pivot' ? singlePivotModel.shockStrokeMm : activeFourBarModel.shockStrokeMm
+  const instantCentreText = mechanism === 'four-bar'
+    ? fourBarLast?.instantCenter
+      ? `${fmt(fourBarLast.instantCenter.x)}, ${fmt(fourBarLast.instantCenter.y)} mm`
+      : 'At infinity / undefined'
+    : `${fmt(singlePivotModel.pivot.x)}, ${fmt(singlePivotModel.pivot.y)} mm`
 
   return (
     <main className="app-shell">
@@ -283,6 +288,7 @@ function App() {
           </div>
           <div className="metric-footer"><span>Shock stroke limit</span><strong>{fmt(shockStroke)} mm</strong><span>Axle path length</span><strong>{fmt(last?.axlePathMm)} mm</strong></div>
           <div className="metric-footer secondary"><span>Solver samples</span><strong>{result.samples.length}</strong><span>Assembly</span><strong>{mechanism === 'four-bar' ? (activeFourBarModel.assemblyBranch === 1 ? 'Branch +1' : 'Branch −1') : 'Single pivot'}</strong></div>
+          <div className="metric-footer secondary"><span>Instant centre (X, Y)</span><strong>{instantCentreText}</strong></div>
         </article>
       </section>
 
