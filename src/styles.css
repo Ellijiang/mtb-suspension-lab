@@ -101,3 +101,6 @@ h1 em{font-style:normal;color:#84958a}
 .branch-control button{border:1px solid #e0e6e2;border-radius:3px;background:#fff;padding:6px 11px;color:#87928b;font:10px 'DM Mono',monospace;cursor:pointer}
 .branch-control button.selected{background:#edf2ee;border-color:#cbd8ce;color:#405c49}
 @media(max-width:760px){.geometry-grid{gap:9px}.geometry-grid input{padding:9px 8px}}
+
+.geometry-grid select{width:100%;min-width:0;border:1px solid #e5eae6;border-radius:3px;background:#fbfcfb;padding:8px 9px;color:#47574d;font:11px 'DM Sans',sans-serif;outline:none}
+.geometry-grid select:focus{border-color:#8ea696;box-shadow:0 0 0 2px #eaf0eb}
