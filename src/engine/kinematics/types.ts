@@ -39,6 +39,7 @@ export type DiagnosticCode =
   | 'shock-over-travel'
   | 'shock-not-compressing'
   | 'undefined-derivative'
+  | 'undefined-instant-centre'
   | 'unreachable-configuration'
   | 'toggle-singularity'
   | 'invalid-link-length'
