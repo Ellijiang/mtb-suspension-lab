@@ -157,4 +157,23 @@ describe('solveFourBar', () => {
       expect(result.samples[i].axlePathMm).toBeGreaterThanOrEqual(result.samples[i - 1].axlePathMm)
     }
   })
+
+  it('flags an exact circle-tangency toggle as singular', () => {
+    const toggleModel: FourBarModel = {
+      ...model,
+      rockerPivot: { x: 95, y: 0 },
+      startAngleRad: 0,
+      endAngleRad: 0,
+    }
+    const result = solveFourBar(toggleModel)
+    expect(result.valid).toBe(false)
+    expect(result.samples).toHaveLength(0)
+    expect(result.diagnostics[0].code).toBe('toggle-singularity')
+  })
+
+  it('rejects invalid sample counts', () => {
+    const result = solveFourBar({ ...model, sampleCount: 2 })
+    expect(result.valid).toBe(false)
+    expect(result.diagnostics[0].code).toBe('invalid-sample-count')
+  })
 })
