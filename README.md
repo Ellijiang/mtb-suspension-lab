@@ -20,6 +20,7 @@ The Kinematics Lab currently includes:
 - Structured diagnostics for unreachable geometry, invalid dimensions, toggle singularities, undefined ratios and shock over-travel.
 - Interactive mechanism selection and sweep control using the same tested solver modules.
 - Direct-manipulation four-bar editing by dragging pivots, linkage joints, axle and shock eyes, alongside numeric parameter inputs.
+- Local IndexedDB Save/Load for the active project, with a versioned project schema and validation.
 
 See:
 - [Project roadmap](docs/PROJECT-ROADMAP.md)
