@@ -240,7 +240,7 @@ function App() {
 
   useEffect(() => {
     if (!dragTarget) return
-    const handleWindowPointerMove = (event: PointerEvent) => {
+    const handleWindowPointerMove = (event: { clientX: number; clientY: number }) => {
       const context = dragContextRef.current
       const rect = diagramRef.current?.getBoundingClientRect()
       if (!context || !rect || rect.width <= 0 || rect.height <= 0) return
@@ -306,11 +306,15 @@ function App() {
     }
     const handleWindowPointerUp = () => endDiagramDrag()
     window.addEventListener('pointermove', handleWindowPointerMove)
+    window.addEventListener('mousemove', handleWindowPointerMove)
     window.addEventListener('pointerup', handleWindowPointerUp)
+    window.addEventListener('mouseup', handleWindowPointerUp)
     window.addEventListener('pointercancel', handleWindowPointerUp)
     return () => {
       window.removeEventListener('pointermove', handleWindowPointerMove)
+      window.removeEventListener('mousemove', handleWindowPointerMove)
       window.removeEventListener('pointerup', handleWindowPointerUp)
+      window.removeEventListener('mouseup', handleWindowPointerUp)
       window.removeEventListener('pointercancel', handleWindowPointerUp)
     }
   }, [dragTarget, sweepDegrees])
