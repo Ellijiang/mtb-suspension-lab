@@ -217,4 +217,31 @@ describe('solveFourBar', () => {
       expect(sample.verticalLeverageRatio).toBeCloseTo(axleYRate / compressionRate, 5)
     }
   })
+
+  it('places the instantaneous centre on both crank and rocker axes', () => {
+    const result = solveFourBar(model)
+    const sample = result.samples[47]
+    expect(sample.instantCenter).not.toBeNull()
+    const instant = sample.instantCenter!
+    const crankAxis = {
+      x: sample.crankEnd.x - model.crankPivot.x,
+      y: sample.crankEnd.y - model.crankPivot.y,
+    }
+    const rockerAxis = {
+      x: sample.rockerEnd.x - model.rockerPivot.x,
+      y: sample.rockerEnd.y - model.rockerPivot.y,
+    }
+    const fromCrankPivot = {
+      x: instant.x - model.crankPivot.x,
+      y: instant.y - model.crankPivot.y,
+    }
+    const fromRockerPivot = {
+      x: instant.x - model.rockerPivot.x,
+      y: instant.y - model.rockerPivot.y,
+    }
+    const crankCross = fromCrankPivot.x * crankAxis.y - fromCrankPivot.y * crankAxis.x
+    const rockerCross = fromRockerPivot.x * rockerAxis.y - fromRockerPivot.y * rockerAxis.x
+    expect(crankCross).toBeCloseTo(0, 7)
+    expect(rockerCross).toBeCloseTo(0, 7)
+  })
 })
