@@ -11,7 +11,7 @@
 | 0.6.0 Chromium preview checks | 41/41 reported passed | Historical research notes; localStorage shim caveat applies |
 | React + TypeScript + Vite scaffold | Committed on 0.7.0 branch | `package.json`, `vite.config.ts`, `src/main.tsx`, `src/App.tsx` |
 | Independent single-pivot engine | Initial implementation committed | `src/engine/kinematics/singlePivot.ts` |
-| Single-pivot unit tests | 6 tests authored; execution pending CI | `src/engine/kinematics/singlePivot.test.ts` |
+| Single-pivot unit tests | 7 tests authored; execution pending CI | `src/engine/kinematics/singlePivot.test.ts` |
 | Four-bar solver | Not implemented | Planned follow-up |
 | IndexedDB persistence | Not implemented | Planned follow-up |
 | OEM validated bike kinematics | Not available | Existing profiles are references, not reconstructed coordinate models |
@@ -45,8 +45,9 @@
 ### Verification state
 
 - Source files and configuration have been committed to the development branch.
-- The six unit tests are authored but have **not yet been confirmed as executed** in CI.
-- No clean-install build result is claimed until the workflow reports success.
+- Seven unit tests are authored, including an independent central-difference oracle for the analytic vertical leverage derivative.
+- The first CI attempts stopped during `actions/setup-node` because npm caching was configured before a lockfile existed; the cache option has been removed. The actual typecheck, test and build steps have not yet been confirmed as executed.
+- No clean-install build result is claimed until the corrected workflow reports success.
 - The demonstration coordinates are illustrative only and are not a manufacturer/OEM model.
 
 ## Known constraints and next steps
