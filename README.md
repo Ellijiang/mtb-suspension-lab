@@ -51,6 +51,7 @@ Quality checks:
 npm run typecheck
 npm test
 npm run build
+npm run test:e2e
 ```
 
-The standalone 0.6.0 HTML is not the source architecture for 0.7.0.
+The standalone 0.6.0 HTML is not the source architecture for 0.7.0. Browser-level interaction tests currently run in Chromium; physical touch-device and mobile Safari validation remain outstanding.
