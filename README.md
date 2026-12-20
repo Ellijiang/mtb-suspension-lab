@@ -51,6 +51,7 @@ Quality checks:
 npm run typecheck
 npm test
 npm run build
+npx playwright install chromium  # first time only
 npm run test:e2e
 ```
 
