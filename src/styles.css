@@ -64,3 +64,11 @@ h1 em{font-style:normal;color:#84958a}
 .footer{display:flex;justify-content:space-between;padding:34px 0 28px;color:#a6aea9;font-size:8px}
 @media(max-width:760px){.app-shell{padding:0 20px}.topbar{height:64px}.topbar-meta{font-size:0}.version{font-size:8px}.intro{padding:48px 0 35px}.workspace{grid-template-columns:1fr}.workspace-heading{padding-top:34px;align-items:start;gap:12px;flex-direction:column}.module-nav{gap:22px}.panel{padding:19px}.footer{gap:12px;flex-wrap:wrap}.assumption-strip{align-items:flex-start;gap:14px;flex-direction:column}}
 @media(prefers-reduced-motion:no-preference){.panel{transition:border-color .2s ease}.panel:hover{border-color:#d4ddd6}}
+
+.sweep-control{margin-top:19px;padding-top:15px;border-top:1px solid #eef0ee}
+.sweep-control label{display:flex;justify-content:space-between;align-items:center;color:#8d9891;font-size:10px}
+.sweep-control label strong{font:500 11px 'DM Mono',monospace;color:#53695a}
+.sweep-control input{display:block;width:100%;margin:13px 0 5px;accent-color:#63816e;cursor:pointer}
+.range-caption{display:flex;justify-content:space-between;color:#a2aaa5;font:8px 'DM Mono',monospace}
+.diagnostic-note{margin-top:12px;padding:12px 16px;border:1px solid #ead8d2;background:#fbf5f2;border-radius:4px;color:#9b6256;font-size:11px;line-height:1.6}
+.diagnostic-note p{margin:0}
