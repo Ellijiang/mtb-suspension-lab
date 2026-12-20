@@ -357,6 +357,7 @@ export function solveFourBar(model: FourBarModel): FourBarResult {
       crankEnd: point.crankEnd,
       rockerEnd: point.rockerEnd,
       couplerAngleRad: point.couplerAngleRad,
+      rockerAngleRad: point.rockerAngleRad,
       closureResidualMm: point.closureResidualMm,
       shockLengthMm: point.shockLengthMm,
       shockCompressionMm: point.shockCompressionMm,
