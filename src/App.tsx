@@ -223,21 +223,26 @@ function App() {
       ]
     : diagramPoints.map((point) => ({ point, target: null, role: 'Linkage joint' }))
 
-  const handleDiagramPointerDown = (event: ReactPointerEvent<SVGCircleElement>, target: DragTarget | null) => {
+  const beginDiagramDrag = (target: DragTarget | null) => {
     if (!target || mechanism !== 'four-bar' || !fourBarLast) return
-    event.stopPropagation()
     dragContextRef.current = { model: activeFourBarModel, sample: fourBarLast, target, projection: diagramProjection }
     setDragTarget(target)
     setDragProjection(diagramProjection)
   }
 
-  const handleDiagramMouseDown = (event: ReactMouseEvent<SVGCircleElement>, target: DragTarget | null) => {
-    if (!target || mechanism !== 'four-bar' || !fourBarLast) return
+  const handleDiagramPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
+    const target = (event.target as SVGElement).getAttribute('data-drag-target') as DragTarget | null
+    if (!target) return
+    event.stopPropagation()
+    beginDiagramDrag(target)
+  }
+
+  const handleDiagramMouseDown = (event: ReactMouseEvent<SVGSVGElement>) => {
+    const target = (event.target as SVGElement).getAttribute('data-drag-target') as DragTarget | null
+    if (!target) return
     event.preventDefault()
     event.stopPropagation()
-    dragContextRef.current = { model: activeFourBarModel, sample: fourBarLast, target, projection: diagramProjection }
-    setDragTarget(target)
-    setDragProjection(diagramProjection)
+    beginDiagramDrag(target)
   }
 
   const endDiagramDrag = () => {
@@ -393,8 +398,7 @@ function App() {
                     cy={p.y}
                     r={handle.target ? 5 : 3.2}
                     aria-label={handle.role}
-                    onPointerDown={(event) => handleDiagramPointerDown(event, handle.target)}
-                    onMouseDown={(event) => handleDiagramMouseDown(event, handle.target)}
+                    data-drag-target={handle.target ?? undefined}
                   />
                 )
               })}
