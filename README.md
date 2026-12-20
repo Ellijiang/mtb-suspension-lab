@@ -9,17 +9,27 @@ A local-first mountain-bike geometry and suspension engineering workspace.
 
 ## 0.7.0 development
 
-The new application is built with React, TypeScript and Vite. The engineering core is independent of React and browser APIs. The first committed slice is an analytic planar single-pivot solver with shock compression, frame-relative vertical leverage and path motion ratio outputs.
+The application uses React, TypeScript and Vite. Its engineering core is independent of React and browser APIs.
+
+The Kinematics Lab currently includes:
+- Analytic planar single-pivot sweep.
+- Initial analytic planar four-bar sweep with explicit circle-intersection assembly branch.
+- Rear-axle trajectory, shock eye-to-eye compression, vertical leverage and path motion ratio.
+- Structured diagnostics for unreachable geometry, invalid dimensions, toggle singularities, undefined ratios and shock over-travel.
+- Interactive mechanism selection and sweep control using the same tested solver modules.
 
 See:
 - [Project roadmap](docs/PROJECT-ROADMAP.md)
 - [Verified implementation status](docs/IMPLEMENTATION-STATUS.md)
+- [Kinematics mathematical model](docs/KINEMATICS-MATHEMATICAL-MODEL.md)
 - [V1 technical specification](docs/MTB-Suspension-Lab-V1-Technical-Spec.md)
 - [Research and engineering notes](docs/RESEARCH-AND-ENGINEERING-NOTES.md)
 
 ## Engineering boundaries
 
-The current demo uses generic coordinates. It is not a COMMENCAL or other manufacturer OEM model. Selecting or naming a bike must never imply that its pivot coordinates have been reconstructed or validated.
+The current interface uses generic demonstration coordinates. It is not a COMMENCAL or other manufacturer OEM model. Selecting or naming a bike must never imply that its pivot coordinates have been reconstructed or validated.
+
+The current four-bar solver is a planar rigid-link model with a selected assembly branch and coupler-mounted shock eye. It does not yet provide a full linkage editor, arbitrary shock attachment body, frame flex, 3D kinematics or drivetrain analysis.
 
 The 0.6.0 preview's limited FOX setup-advisor data is historical. Setup recommendations, pressure/rebound workflows and sag guidance are deferred from the 0.7.0 mainline. Kinematic shock length and compression remain core mechanical outputs.
 
