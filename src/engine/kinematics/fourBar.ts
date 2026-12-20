@@ -126,6 +126,9 @@ export function solveFourBar(model: FourBarModel): FourBarResult {
   if (model.assemblyBranch !== 1 && model.assemblyBranch !== -1) {
     return fail('invalid-model', 'Assembly branch must be either +1 or -1.')
   }
+  if (!['crank', 'coupler', 'rocker'].includes(model.shockMount.link)) {
+    return fail('invalid-model', 'Shock mount link must be crank, coupler or rocker.')
+  }
   if (length(subtract(model.rockerPivot, model.crankPivot)) <= 1e-9) {
     return fail('invalid-model', 'The two fixed frame pivots must be distinct.')
   }
