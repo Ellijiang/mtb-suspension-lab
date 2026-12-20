@@ -225,7 +225,6 @@ function App() {
 
   const handleDiagramPointerDown = (event: ReactPointerEvent<SVGCircleElement>, target: DragTarget | null) => {
     if (!target || mechanism !== 'four-bar' || !fourBarLast) return
-    event.preventDefault()
     event.stopPropagation()
     dragContextRef.current = { model: activeFourBarModel, sample: fourBarLast, target, projection: diagramProjection }
     setDragTarget(target)
