@@ -62,11 +62,6 @@ const scale = (a: Point2, k: number): Point2 => ({ x: a.x * k, y: a.y * k })
 const dot = (a: Point2, b: Point2): number => a.x * b.x + a.y * b.y
 const cross = (a: Point2, b: Point2): number => a.x * b.y - a.y * b.x
 const length = (a: Point2): number => Math.hypot(a.x, a.y)
-const rotate = (point: Point2, angle: number): Point2 => {
-  const c = Math.cos(angle)
-  const s = Math.sin(angle)
-  return { x: point.x * c - point.y * s, y: point.x * s + point.y * c }
-}
 const perpendicular = (point: Point2): Point2 => ({ x: -point.y, y: point.x })
 
 /**
