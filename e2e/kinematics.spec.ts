@@ -39,7 +39,8 @@ test('allows direct manipulation of the rocker pivot', async ({ page }) => {
   const y = bounds!.y + bounds!.height / 2
   await page.mouse.move(x, y)
   await page.mouse.down()
-  await page.mouse.move(x + 12, y, { steps: 4 })
+  await expect(page.locator('main')).toHaveAttribute('data-drag-target', 'rockerPivot')
+  await page.mouse.move(x + 20, y, { steps: 5 })
   await page.mouse.up()
 
   await expect.poll(async () => Number(await pivotSpacing.inputValue())).not.toBe(before)
