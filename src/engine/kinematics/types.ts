@@ -39,6 +39,9 @@ export type DiagnosticCode =
   | 'shock-over-travel'
   | 'shock-not-compressing'
   | 'undefined-derivative'
+  | 'unreachable-configuration'
+  | 'toggle-singularity'
+  | 'invalid-link-length'
 
 export interface KinematicsDiagnostic {
   readonly code: DiagnosticCode
