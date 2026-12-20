@@ -33,6 +33,17 @@ export interface FourBarModel {
   readonly sampleCount: number
 }
 
+export interface FourBarSample extends KinematicSample {
+  readonly crankEnd: Point2
+  readonly rockerEnd: Point2
+  readonly couplerAngleRad: number
+  readonly closureResidualMm: number
+}
+
+export interface FourBarResult extends Omit<KinematicsResult, 'samples'> {
+  readonly samples: readonly FourBarSample[]
+}
+
 interface Pose {
   readonly crankEnd: Point2
   readonly rockerEnd: Point2
@@ -68,7 +79,7 @@ const perpendicular = (point: Point2): Point2 => ({ x: -point.y, y: point.x })
  *
  * All lengths/coordinates are millimetres; angles are radians.
  */
-export function solveFourBar(model: FourBarModel): KinematicsResult {
+export function solveFourBar(model: FourBarModel): FourBarResult {
   const fail = (
     code: KinematicsDiagnostic['code'],
     message: string,
@@ -112,13 +123,7 @@ export function solveFourBar(model: FourBarModel): KinematicsResult {
     return fail('invalid-model', 'The two fixed frame pivots must be distinct.')
   }
 
-  const crankVector = subtract(model.crankPivot, model.crankPivot)
-  void crankVector
   const initialAngle = model.startAngleRad
-  const initialCrankEnd = add(model.crankPivot, {
-    x: model.crankLengthMm * Math.cos(initialAngle),
-    y: model.crankLengthMm * Math.sin(initialAngle),
-  })
 
   const solvePose = (angleRad: number, sampleIndex: number): Pose | KinematicsDiagnostic => {
     const crankEnd = add(model.crankPivot, {
@@ -256,6 +261,10 @@ export function solveFourBar(model: FourBarModel): KinematicsResult {
     dAxleYdAngle: number
     dShockCompressionDangle: number
     axleSpeedMmPerRad: number
+    crankEnd: Point2
+    rockerEnd: Point2
+    couplerAngleRad: number
+    closureResidualMm: number
   }> = []
 
   for (let i = 0; i < model.sampleCount; i += 1) {
@@ -277,6 +286,10 @@ export function solveFourBar(model: FourBarModel): KinematicsResult {
       dAxleYdAngle: pose.dAxleDTheta.y,
       dShockCompressionDangle: dShockCompressionDTheta,
       axleSpeedMmPerRad: length(pose.dAxleDTheta),
+      crankEnd: pose.crankEnd,
+      rockerEnd: pose.rockerEnd,
+      couplerAngleRad: pose.couplerAngleRad,
+      closureResidualMm: pose.closureResidualMm,
     })
     if (pose.closureResidualMm > 1e-7) {
       diagnostics.push({
@@ -289,7 +302,7 @@ export function solveFourBar(model: FourBarModel): KinematicsResult {
   }
 
   let cumulativePath = 0
-  const samples: KinematicSample[] = raw.map((point, index) => {
+  const samples: FourBarSample[] = raw.map((point, index) => {
     if (index > 0) cumulativePath += length(subtract(point.axle, raw[index - 1].axle))
     const derivative = point.dShockCompressionDangle
     const derivativeIsDefined = Math.abs(derivative) > 1e-8
@@ -304,6 +317,10 @@ export function solveFourBar(model: FourBarModel): KinematicsResult {
     return {
       angleRad: point.angleRad,
       axle: point.axle,
+      crankEnd: point.crankEnd,
+      rockerEnd: point.rockerEnd,
+      couplerAngleRad: point.couplerAngleRad,
+      closureResidualMm: point.closureResidualMm,
       shockLengthMm: point.shockLengthMm,
       shockCompressionMm: point.shockCompressionMm,
       verticalWheelTravelMm: point.verticalWheelTravelMm,
