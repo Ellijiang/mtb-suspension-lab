@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 test('opens the Kinematics Lab and switches between mechanisms', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: /Understand how/ })).toBeVisible()
-  await expect(page.getByText('Single pivot', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Single pivot' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Four-bar linkage' }).click()
   await expect(page.getByText('Four-bar geometry')).toBeVisible()
