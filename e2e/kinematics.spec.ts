@@ -33,6 +33,7 @@ test('allows direct manipulation of the rocker pivot', async ({ page }) => {
   const before = Number(await pivotSpacing.inputValue())
   const handle = page.locator('circle[aria-label="Fixed rocker pivot"]')
   await expect(handle).toHaveAttribute('data-drag-target', 'rockerPivot')
+  await handle.scrollIntoViewIfNeeded()
   const bounds = await handle.boundingBox()
   expect(bounds).not.toBeNull()
 
