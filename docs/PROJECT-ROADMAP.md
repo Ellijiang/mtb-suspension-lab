@@ -47,6 +47,8 @@ Work sequence:
 - All public calculation outputs use millimetres, radians internally, and explicit sign/reference conventions.
 - Single-pivot and initial four-bar position, shock compression, vertical leverage and path motion ratio have analytic or independently checked expected values.
 - Four-bar link closure is checked at every sample, assembly branch is explicit and the shock moving eye can be attached to any of the three moving links.
+- Instantaneous-centre coordinates and parallel-axis singular diagnostics are exposed.
+- Vertical leverage and path motion-ratio curves are plotted against wheel travel.
 - Unreachable/toggle/over-stroke geometry returns structured diagnostics; it does not produce plausible-looking fabricated metrics.
 - UI values are derived from the same engine output tested in isolation.
 - Automated CI runs typecheck, unit tests and production build.
