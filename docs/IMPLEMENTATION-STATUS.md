@@ -12,7 +12,7 @@
 | React + TypeScript + Vite scaffold | Committed on 0.7.0 branch | `package.json`, `vite.config.ts`, `src/main.tsx`, `src/App.tsx` |
 | Independent single-pivot engine | Initial implementation committed | `src/engine/kinematics/singlePivot.ts` |
 | Single-pivot unit tests | 7 tests authored; CI passed on the tested source snapshot | `src/engine/kinematics/singlePivot.test.ts` |
-| Initial planar four-bar solver | Implemented and CI-verified | `src/engine/kinematics/fourBar.ts`; explicit assembly branch, analytic loop-constraint derivatives and singularity diagnostics |
+| Initial planar four-bar solver | Implemented and CI-verified | `src/engine/kinematics/fourBar.ts`; explicit branch, analytic loop derivatives, singularity diagnostics and shock attachment to crank/coupler/rocker |
 | IndexedDB persistence | Not implemented | Planned follow-up |
 | OEM validated bike kinematics | Not available | Existing profiles are references, not reconstructed coordinate models |
 | Setup Advisor | Historical 0.6.0 slice only | No 0.7.0 expansion planned |
@@ -38,31 +38,30 @@
   - Analytic local vertical leverage and path motion ratios.
   - Structured invalid-model, invalid-stroke, undefined-derivative and over-travel diagnostics.
 - Added seven single-pivot tests and ten four-bar tests, including link-closure invariants, branch separation, unreachable configurations, over-travel and independent central-difference checks.
-- Implemented the initial planar four-bar solver with explicit circle-intersection assembly branch, coupler-mounted axle and shock eye, analytic loop-constraint derivatives, closure residuals and toggle/unreachable diagnostics.
-- Added an interactive mechanism switch, four-bar linkage diagram, rear-axle trajectory, sweep slider and live solver-derived metrics.
+- Implemented the initial planar four-bar solver with explicit circle-intersection assembly branch, coupler-mounted axle, shock attachment on crank/coupler/rocker, analytic loop-constraint derivatives, closure residuals and toggle/unreachable diagnostics.
+- Added an interactive mechanism switch, editable four-bar pivot spacing/link lengths/attachment coordinates, assembly-branch selection, live linkage diagram, rear-axle trajectory, sweep slider and solver-derived metrics.
 - Added GitHub Actions CI for typecheck, unit tests and production build.
 - Updated the V1 specification and README to match the actual committed state.
 
 ### Verification state
 
 - Source files and configuration have been committed to the development branch.
-- Seventeen unit tests are present across two test files: seven single-pivot tests and ten four-bar tests.
-- The four-bar engine and initial regression suite passed GitHub Actions on commit `33ba140b5eb1bca959e1cab29280409b13adc9ce`.
-- The interactive single-pivot/four-bar UI and linkage diagram passed CI on commit `4b4e2f81cf74c69954e12cd6e332e0e004d9a773`.
-- The expanded four-bar suite, including exact toggle-singularity and invalid-sample-count tests, passed CI on commit `ff310f7b79cd5bdf40d7e4288921fb77fad17c0d`; `npm install`, `npm run typecheck`, `npm test` and `npm run build` all passed.
+- Twenty unit tests are present across two test files: seven single-pivot tests and thirteen four-bar tests.
+- The four-bar engine and regression suite passed GitHub Actions on commit `33ba140b5eb1bca959e1cab29280409b13adc9ce`.
+- The expanded suite, including exact toggle-singularity and invalid-sample-count tests, passed CI on commit `ff310f7b79cd5bdf40d7e4288921fb77fad17c0d`.
+- The configurable crank/coupler/rocker shock attachment, its independent derivative tests, editable geometry controls and UI linkage diagram passed CI on commit `4924720681e05653f2c1375a30a68ccde110cee2`; all four workflow steps (`npm install`, `npm run typecheck`, `npm test`, `npm run build`) passed.
 - Production build completed with Vite 7.3.8.
 - Initial CI attempts exposed an unused helper and a result-type mismatch; both were corrected before the green solver run.
 - The demonstration coordinates are illustrative only and are not a manufacturer/OEM model.
 
 ## Known constraints and next steps
 
-1. Extend the four-bar model to support shock attachment to crank, coupler or rocker.
-2. Improve branch-continuity and near-toggle diagnostics for user-defined sweeps.
-3. Build editable linkage geometry with parameter constraints and validation feedback.
-4. Add progression curves, instant-centre analysis and exportable data tables.
-5. Add versioned local project persistence and import/export.
-6. Keep geometry provenance, uncertainty and validation status visible.
-7. Do not expand FOX setup advice or sag recommendations in this milestone.
+1. Improve branch-continuity and near-toggle diagnostics for user-defined sweeps.
+2. Upgrade the current numeric geometry panel into a constrained graphical linkage editor.
+3. Add progression curves, instant-centre analysis and exportable data tables.
+4. Add versioned local project persistence and import/export.
+5. Keep geometry provenance, uncertainty and validation status visible.
+6. Do not expand FOX setup advice or sag recommendations in this milestone.
 
 ## Numerical contract
 
