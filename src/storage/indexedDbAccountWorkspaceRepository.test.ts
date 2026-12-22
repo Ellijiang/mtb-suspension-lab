@@ -215,8 +215,17 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
     expect(deleteOperation).toMatchObject({ entityType: 'analysis-run', action: 'delete' })
     await repository.acknowledgeAnalysisRunDelete(accountA, deleteOperation.operationId)
 
-    expect(await repository.getAnalysisRun(accountA, run.id)).toBeNull()
-    expect(await repository.getSyncMetadata(accountA, 'analysis-run', run.id)).toBeNull()
+    expect(await repository.getAnalysisRun(accountA, run.id)).not.toBeNull()
+    expect(await repository.getSyncMetadata(accountA, 'analysis-run', run.id)).toMatchObject({
+      state: 'conflict',
+      lastError: { code: 'remote-record-missing' },
+    })
+    expect(await repository.listConflicts(accountA)).toMatchObject([{
+      entityType: 'analysis-run',
+      entityId: run.id,
+      localPayload: run,
+      remotePayload: null,
+    }])
     expect(await repository.getBikeProfile(accountA, source.id)).not.toBeNull()
   })
 
@@ -368,7 +377,7 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
     expect(await repository.listOutbox(accountA)).toEqual([])
   })
 
-  it('updates newer remote profile revisions and removes records deleted remotely', async () => {
+  it('updates newer remote revisions but preserves omitted immutable snapshots as conflicts', async () => {
     const firstBike = profile('pull-updated-bike', 'Original Remote Bike')
     const run = makeRun('pull-deleted-run', firstBike)
     await repository.reconcileRemoteSnapshot(
@@ -392,7 +401,8 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
 
     expect(summary).toMatchObject({
       updatedProfiles: 1,
-      removedAnalysisRuns: 1,
+      removedAnalysisRuns: 0,
+      preservedLocalChanges: 1,
       importedProfiles: 0,
       importedAnalysisRuns: 0,
     })
@@ -403,6 +413,41 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
     })
     expect(await repository.getAnalysisRun(accountA, run.id)).toBeNull()
     expect(await repository.getSyncMetadata(accountA, 'analysis-run', run.id)).toBeNull()
+  })
+
+  it('preserves an omitted previously synced Bike Profile as an explicit remote-missing conflict', async () => {
+    const bike = profile('pull-missing-bike', 'Keep this bike')
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: bike, revision: 4, savedAt: '2026-12-23T01:00:00.000Z' }],
+      [],
+      '2026-12-23T01:01:00.000Z',
+    )
+
+    const summary = await repository.reconcileRemoteSnapshot(
+      accountA,
+      [],
+      [],
+      '2026-12-24T01:00:00.000Z',
+    )
+
+    expect(summary).toMatchObject({
+      removedProfiles: 0,
+      preservedLocalChanges: 1,
+    })
+    expect((await repository.getBikeProfile(accountA, bike.id))?.profile).toEqual(bike)
+    expect(await repository.getSyncMetadata(accountA, 'bike-profile', bike.id)).toMatchObject({
+      state: 'conflict',
+      remoteRevision: 4,
+      lastError: { code: 'remote-record-missing' },
+    })
+    expect(await repository.listConflicts(accountA)).toMatchObject([{
+      entityType: 'bike-profile',
+      entityId: bike.id,
+      localPayload: bike,
+      remotePayload: null,
+      resolutionState: 'unresolved',
+    }])
   })
 
   it('never overwrites a local pending profile edit during remote reconciliation', async () => {
