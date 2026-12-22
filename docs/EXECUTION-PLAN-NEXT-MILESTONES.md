@@ -32,7 +32,7 @@
 - Suspension Setup：Single Pivot 与当前 Four-bar coupler-axle 几何录入，支持配置到现有求解器。
 - AnalysisRun v1 不可变快照、独立 JSON Schema、IndexedDB 历史和 JSON 导出。
 - Supabase 本地数据库 migration、36 项 pgTAP 权限断言、双 Auth 用户 + PostgREST HTTP 验证。
-- Supabase PostgREST client、Bike Profile revision-CAS repository、AnalysisRun create-only repository；尚未连接 UI。
+- Supabase PostgREST client、结构化 Auth session provider、Bike Profile revision-CAS repository、AnalysisRun create-only repository；尚未连接 UI。
 - CI：TypeScript、89 项单元测试、生产构建、10 项 Chromium E2E、本地 Supabase migration/pgTAP 和双账号 Auth/API 测试均通过。
 
 ### 当前明确缺口
