@@ -1,6 +1,6 @@
 # MTB Suspension Lab — Project Roadmap
 
-**Updated:** 2026-12-21  
+**Updated:** 2026-12-22  
 **Current development line:** 0.7.0 Engineering Foundation  
 **Current public preview:** 0.6.0 standalone HTML
 
@@ -8,13 +8,15 @@
 
 Build a local-first, responsive mountain-bike geometry and suspension engineering workspace. The product uses a predominantly light, restrained engineering interface. Beginners should be able to explore without first mastering engineering terminology; advanced users must be able to inspect assumptions, units, model topology, data provenance and numerical diagnostics.
 
+The product should grow from a reliable engineering workspace into a personal bike-geometry garage and an interactive suspension simulation environment. Users should be able to define and maintain their own bicycle records privately, reuse them in analysis, and export them at any time. A public community/forum where users publish and share bike profiles is a later-stage possibility, not part of the initial personal-library scope.
+
 The five long-term product areas remain:
 
-1. Home — projects and guided entry.
-2. Geometry Lab — frame geometry and configurations.
+1. Home — projects, personal bike library and guided entry.
+2. Geometry Lab — frame geometry, bicycle profiles and configurations.
 3. Kinematics Lab — linkage construction, simulation and kinematic analysis.
-4. Suspension Lab — spring, sag, wheel-force and wheel-rate analysis.
-5. Learn & Explore — interactive learning and experiments.
+4. Suspension Lab — spring, sag, wheel-force, wheel-rate and suspension-response analysis.
+5. Learn & Explore — interactive learning, demonstrations and experiments.
 
 ## Release plan
 
@@ -56,49 +58,148 @@ Work sequence:
 - Automated CI runs typecheck, unit tests, production build and Chromium browser interaction tests.
 - No OEM bike model is labelled validated unless its geometry is sourced and independently checked.
 
-### 0.8.0 — Geometry & Bike Data
+### 0.7.x — Engineering reliability and interaction finish
 
-- Multi-project library, project import/export and schema migration.
-- Frame geometry model and coordinate transforms.
-- Bike profiles separated from validated linkage models.
-- Multiple frame sizes and discrete frame/linkage configurations.
-- Source registry, confidence level, measurement method and uncertainty per geometry record.
-- Import/export schema versioning.
+Complete this focused hardening slice before expanding into the next product area:
 
-### 0.9.0 — Kinematics Lab
+- Improve four-bar assembly-branch continuity across full sweeps and handle near-toggle configurations robustly.
+- Improve geometric constraints, invalid-state feedback and numerical edge-case diagnostics.
+- Verify every draggable geometry handle and add touch-friendly interaction.
+- Test real responsive behavior on mobile Safari and desktop browsers.
+- Keep solver regressions and UI interaction tests in CI.
+- Do not expand setup recommendations in this slice.
 
-- Interactive linkage editor with constrained pivot/link geometry and clear invalid-state feedback.
-- Richer four-bar modelling with additional point attachments, constrained graphical editing and robust branch-continuity workflows.
-- Axle path, shock displacement, vertical leverage, path motion ratio, instant-centre and progression analysis.
-- Reproducible analysis snapshots and export.
-- Expanded branch-continuity, singularity and independent numeric regression fixtures.
+### 0.8.0 — Personal Bike Garage, Geometry & Data
+
+**Goal:** let each user create, organize, reuse and export their own bicycle geometry records.
+
+**Personal bike creation and editing**
+
+- Provide a guided template/wizard for creating a bike profile, plus an advanced manual-entry path.
+- Support common geometry structures, including frame reference geometry, front fork/wheel data, rear axle, main pivot and supported linkage pivots/attachments.
+- Start with the supported planar mechanisms (single-pivot and initial four-bar); clearly mark unsupported or incomplete mechanisms rather than accepting geometry the solver cannot interpret.
+- Separate bicycle identity/profile data (brand, model, year, frame size and configuration) from measured geometric coordinates and from a validated kinematic model.
+- Allow users to create, rename, duplicate, edit, archive and delete multiple private bike records.
+- Allow a saved bike to be selected as the source model for a Kinematics Lab analysis.
+- Provide portable JSON import/export with schema versioning and validation. Consider CSV for tabular measurements where it adds real value.
+- Preserve units, coordinate conventions, measurement notes, source references, uncertainty and per-field confidence through save/export/import.
+
+**Private storage and account ownership**
+
+- The product requirement is a private personal library: a user's bikes are not public by default and are not visible to other users.
+- Keep the storage layer portable and repository-based so local persistence and future authenticated account storage can use the same project/bike schema.
+- The current application has local IndexedDB persistence, not user accounts or cloud synchronization. Do not describe local device storage as account-backed cloud storage.
+- Research and choose the authentication, backend and database approach before promising multi-device account sync. The first usable private-library workflow should not be blocked by a public forum.
+- Make export available regardless of whether the record is stored locally or in a user account.
+
+**Geometry and provenance**
+
+- Add a frame geometry model and explicit coordinate transforms.
+- Support multiple frame sizes and discrete frame/linkage configurations.
+- Keep bike catalogue profiles separate from validated linkage geometry.
+- Build a source registry and record measurement method, source date, confidence level and uncertainty for each important geometry record.
+- Distinguish manufacturer-published values, independently measured values, user-entered values and inferred/estimated values.
+- Never label inferred coordinates as verified OEM data.
+
+### 0.9.0 — Kinematics & Interactive Suspension Demonstration
+
+**Goal:** turn static kinematic plots into an understandable, inspectable two-dimensional suspension demonstration.
+
+**2D demonstration experience**
+
+- Add a dedicated Demonstration/Simulation entry point for supported suspension models.
+- Show the bicycle in a side-view 2D scene, including wheels, frame, fork, rear linkage and shock.
+- Provide selectable, documented terrain/obstacle profiles (for example a rounded bump, step-like obstacle and repeated bumps) and a controllable playback timeline.
+- Animate wheel contact and suspension movement over the input profile, with pause, play, reset, slow motion and frame-by-frame inspection.
+- Show front and rear suspension movement together where the model supports it, with readable travel/shock-stroke indicators and synchronized plots.
+- Allow users to adjust relevant front and rear suspension parameters during or between runs and compare the resulting response.
+- Link the demonstration to the same bike geometry and kinematics data used elsewhere in the application; do not create a disconnected decorative animation.
+
+**Model fidelity and engineering honesty**
+
+- Separate a kinematic playback mode from a physics-based dynamic response mode.
+- Kinematic playback can demonstrate linkage position and shock displacement for a prescribed wheel/terrain input, but must not pretend that spring or damping adjustments change a physically calculated response if those forces are not modelled.
+- For dynamic response, research and implement a documented model that can account, at an appropriate level of complexity, for bike/rider mass distribution, front/rear suspension geometry, spring or air-spring force curves, damping force-velocity behavior, tire compliance, obstacle profile and travel speed.
+- Decide whether to begin with a reduced-order model (such as coupled front/rear vertical and pitch response) before attempting a full multibody simulation.
+- Expose model assumptions, input ranges, limitations and numerical warnings in the UI. A simplified model must be identified as simplified.
+- Validate the model against published component curves, measured data or reproducible reference cases where available.
+- Do not fabricate physical behavior merely to make an animation look convincing.
+
+**Advanced kinematics**
+
+- Continue the constrained linkage editor with clear invalid-state feedback.
+- Improve branch-continuity and singularity handling.
+- Add richer axle-path, shock-displacement, vertical-leverage, path-motion-ratio, instant-centre and progression analysis.
+- Add reproducible analysis snapshots and exportable data tables.
+
+### Cross-cutting product quality — throughout 0.8.0 and 0.9.0
+
+**Professional and intuitive UI**
+
+- Establish a consistent professional visual system for navigation, data entry, units, charts, diagnostics, empty states and help.
+- Improve information hierarchy and make common workflows discoverable without hiding advanced controls.
+- Use progressive disclosure: approachable defaults for new users, detailed numerical and engineering controls for advanced users.
+- Keep the predominantly light, restrained visual direction.
+
+**Desktop, tablet and mobile**
+
+- Design responsive layouts intentionally for desktop and touch screens rather than merely shrinking desktop panels.
+- Verify geometry editing, charts, project management and simulation controls at mobile and desktop breakpoints.
+- Ensure touch targets, gestures, scrolling and interactive charts work reliably on real devices.
+- Include mobile Safari and desktop browser checks in the release QA plan.
+
+**Chinese localization**
+
+- Make Simplified Chinese a fully supported interface language.
+- Establish a terminology glossary for suspension, geometry and engineering concepts; keep labels, help text, diagnostics, units and documentation consistent.
+- Separate UI strings from code and support future additional languages without rewriting components.
+- Review translations for technical accuracy, not just literal wording.
+
+**Real-bike data research**
+
+- Prioritize manufacturer manuals, technical drawings, patents, service documents and other primary/public sources.
+- When exact linkage coordinates are not published, investigate credible third-party measurement sources and comparable suspension-analysis software/websites to understand established workflows, data formats, modelling methods and presentation conventions.
+- Use external tools as research and benchmarking references; do not copy proprietary source code, paid datasets, protected assets or imply that another tool's output is verified OEM data.
+- Record the provenance and confidence of every imported, measured or inferred record, and keep uncertain geometry clearly marked.
+- Build a repeatable verification process before adding a bike model to any catalogue of validated geometry.
 
 ### 1.0.0 — Stable Core Release
 
 - Complete V1 workflows across Home, Geometry, Kinematics, Suspension foundations and Learn.
-- Project persistence and migration.
-- Accessibility, responsive behavior, browser compatibility and performance QA.
-- Documentation of equations, assumptions, limitations and data provenance.
+- Stable private bike library and project persistence, with dependable import/export and schema migration.
+- Complete Chinese localization and responsive desktop/mobile workflows.
+- Verified calculation, simulation assumptions and data provenance.
+- Accessibility, browser compatibility, performance and real-device QA.
+- Documentation of equations, assumptions, limitations and data sources.
+- Public release only after acceptance tests pass.
 
-### 1.1.0+ — Suspension Setup & Advanced Models
+### 1.1.0+ — Suspension Setup, Community & Advanced Models
 
-Revisit the setup-advisor product slice only after the geometry/kinematics foundation is stable:
+Revisit broader suspension setup and community capabilities only after the personal geometry and engineering foundations are stable:
 
 - Spring/air-spring force models and measured force curves.
 - Sag workflow and component-specific setup guidance.
 - Wheel force and wheel-rate analysis.
 - Damping models only where reliable force-velocity data exists.
+- Optional public community/forum: user-published bike profiles, sharing permissions, versioning, attribution, reporting/moderation and a clear distinction between user submissions and validated engineering data.
+- Additional linkage families, sliding and 3D models where justified by real use cases and validated mathematics.
 
 ## Explicitly deferred from the current 0.7.0 mainline
 
 - FOX pressure, rebound and compression setup recommendations.
 - Sag recommendation workflows and setup-advisor expansion.
-- Full damper-valving or damping-force simulation.
+- Full damper-valving or damping-force simulation until reliable force data and a validated dynamic model are available.
 - Anti-squat, anti-rise, chain growth and pedal kickback.
 - Six-bar, sliding and 3D linkage solvers.
-- Cloud accounts and synchronization.
+- Public forum/community publishing.
+- Cloud accounts and synchronization implementation until authentication/backend architecture has been researched and approved.
 
-**Important distinction:** shock eye-to-eye length and shock compression are basic kinematic outputs and remain in scope. Deferring the setup advisor does not defer calculating how a shock moves as the linkage moves.
+**Important distinctions:**
+
+- Shock eye-to-eye length and shock compression are basic kinematic outputs and remain in scope. Deferring setup advice does not defer calculating how a shock moves as the linkage moves.
+- A two-dimensional animation is not automatically a dynamic simulation. The UI must state whether it is showing prescribed kinematic motion or a force-based predicted response.
+- Private personal bike storage is an earlier product priority than public community sharing.
+- Local IndexedDB storage is not cloud account storage; any account-sync feature must be implemented and verified as such.
 
 ## Current repository truth
 
@@ -111,3 +212,4 @@ At the start of this roadmap, the remote repository contained the 0.6.0 HTML pre
 - Record test scope and environment next to every test result.
 - Preserve the old preview and its historical test record.
 - Treat source uncertainty and model uncertainty as first-class product data.
+- Research competing tools for product patterns and technical methods, but independently validate every engineering model and respect proprietary code and assets.
