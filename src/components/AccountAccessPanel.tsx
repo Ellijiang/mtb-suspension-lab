@@ -115,7 +115,7 @@ export default function AccountAccessPanel({
       setConflictRecords([])
       return () => { active = false }
     }
-    void workspace.listConflicts(account.id)
+    void workspace.listConflicts(syncAccountId)
       .then((records) => {
         if (active) setConflictRecords(records)
       })
@@ -187,7 +187,8 @@ export default function AccountAccessPanel({
   }
 
   const syncNow = async () => {
-    if (!runtime || syncBusy) return
+    const syncAccountId = account?.id
+    if (!runtime || !syncAccountId || syncBusy) return
     setSyncBusy(true)
     setError('')
     setSyncMessage('')
