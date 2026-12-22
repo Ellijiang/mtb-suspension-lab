@@ -93,7 +93,7 @@ function transactionResult<T>(
   request: IDBRequest<T>,
 ): Promise<T> {
   return new Promise((resolve, reject) => {
-    let requestResult: T
+    let requestResult: T | undefined
     let requestComplete = false
     request.onsuccess = () => {
       requestResult = request.result
@@ -103,7 +103,7 @@ function transactionResult<T>(
       reject(request.error ?? new Error('IndexedDB sync request failed.'))
     }
     transaction.oncomplete = () => {
-      if (requestComplete) resolve(requestResult)
+      if (requestComplete) resolve(requestResult as T)
       else reject(new Error('IndexedDB sync transaction completed without a request result.'))
     }
     transaction.onerror = () => reject(
@@ -153,7 +153,12 @@ export class IndexedDbSyncRepository {
   async listMetadata(accountId: string | null): Promise<readonly SyncMetadata[]> {
     const database = await this.openDatabase()
     const transaction = database.transaction(WORKSPACE_STORES.syncMetadata, 'readonly')
-    const request = transaction.objectStore(WORKSPACE_STORES.syncMetadata).getAll()
+    const store = transaction.objectStore(WORKSPACE_STORES.syncMetadata)
+    const request = accountId !== null && store.indexNames.contains('by-account-entity')
+      ? store.index('by-account-entity').getAll(
+          IDBKeyRange.bound([accountId, '', ''], [accountId, '\\uffff', '\\uffff']),
+        )
+      : store.getAll()
     const rows = await transactionResult(transaction, request)
     return (rows as unknown[])
       .map(decodeMetadata)
