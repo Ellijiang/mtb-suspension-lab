@@ -83,6 +83,13 @@ export class AccountWorkspaceDependencyError extends Error {
   }
 }
 
+export class AccountWorkspaceConflictError extends Error {
+  constructor(readonly entityType: SyncEntityType, readonly entityId: string) {
+    super('Sync conflict or blocked state must be resolved before editing: ' + entityType + '/' + entityId)
+    this.name = 'AccountWorkspaceConflictError'
+  }
+}
+
 export class AccountWorkspaceRecordNotFoundError extends Error {
   constructor(
     readonly entityType: SyncEntityType,
@@ -358,6 +365,11 @@ export class IndexedDbAccountWorkspaceRepository {
           fail(new Error('Account ownership mismatch in local sync metadata.'))
           return
         }
+        if (existingMetadata?.state === 'conflict' || existingMetadata?.state === 'blocked' ||
+          existingMetadata?.state === 'pending-delete') {
+          fail(new AccountWorkspaceConflictError('bike-profile', profile.id))
+          return
+        }
 
         const localRevision = actualRevision === null ? 1 : actualRevision + 1
         const remoteRevision = existingMetadata?.remoteRevision ?? null
@@ -482,6 +494,190 @@ export class IndexedDbAccountWorkspaceRepository {
       }
       transaction.onerror = () => reject(failure ?? transaction.error ?? new Error('Account profile save failed.'))
       transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('Account profile save was aborted.'))
+    })
+  }
+
+  /**
+   * Deletes a local account-owned profile only when its local revision matches.
+   * Remote profiles become tombstones and retain their payload until the
+   * server acknowledges a revision-checked delete. Unsynced profiles are
+   * removed locally only when no queued AnalysisRun still depends on them.
+   */
+  async deleteBikeProfile(
+    accountId: string,
+    profileId: string,
+    expectedLocalRevision: number,
+  ): Promise<{ readonly pendingRemoteDelete: boolean }> {
+    requireAccountId(accountId)
+    if (!Number.isInteger(expectedLocalRevision) || expectedLocalRevision < 1) {
+      throw new RangeError('Expected local revision must be a positive integer.')
+    }
+    const database = await this.openDatabase()
+    const cacheKey = profileCacheKey(accountId, profileId)
+    const metaId = metadataKey(accountId, 'bike-profile', profileId)
+    const now = new Date().toISOString()
+    const deleteOperationId = makeOperationId(this.idFactory)
+
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction([
+        WORKSPACE_STORES.accountBikeProfiles,
+        WORKSPACE_STORES.syncMetadata,
+        WORKSPACE_STORES.syncOutbox,
+      ], 'readwrite')
+      const profiles = transaction.objectStore(WORKSPACE_STORES.accountBikeProfiles)
+      const metadataStore = transaction.objectStore(WORKSPACE_STORES.syncMetadata)
+      const outbox = transaction.objectStore(WORKSPACE_STORES.syncOutbox)
+      const profileRequest = profiles.get(cacheKey)
+      const metadataRequest = metadataStore.get(metaId)
+      const outboxRequest = outbox.getAll()
+
+      let pending = 3
+      let profileRecord: AccountBikeProfileRecord | null = null
+      let metadata: SyncMetadata | null = null
+      let operations: StoredSyncOperation[] = []
+      let result: { readonly pendingRemoteDelete: boolean } | null = null
+      let failure: Error | null = null
+      let writesStarted = false
+
+      const fail = (error: Error) => {
+        if (failure) return
+        failure = error
+        try { transaction.abort() } catch { /* transaction may already be inactive */ }
+      }
+      const maybeWrite = () => {
+        if (pending !== 0 || writesStarted || failure) return
+        writesStarted = true
+        if (!profileRecord || !metadata) {
+          fail(new AccountWorkspaceRecordNotFoundError('bike-profile', profileId))
+          return
+        }
+        if (profileRecord.revision !== expectedLocalRevision) {
+          fail(new BikeProfileRevisionConflictError(
+            profileId,
+            expectedLocalRevision,
+            profileRecord.revision,
+          ))
+          return
+        }
+        if (metadata.state === 'conflict' || metadata.state === 'blocked') {
+          fail(new AccountWorkspaceConflictError('bike-profile', profileId))
+          return
+        }
+
+        const hasPendingAnalysisDependency = operations.some((item) =>
+          item.operation.accountId === accountId &&
+          item.operation.entityType === 'analysis-run' &&
+          item.operation.action === 'create' &&
+          item.operation.payload.source.profileId === profileId,
+        )
+
+        if (metadata.remoteRevision === null && hasPendingAnalysisDependency) {
+          fail(new AccountWorkspaceDependencyError(
+            'analysis-run',
+            profileId,
+            'This Bike Profile has AnalysisRuns waiting to upload. Synchronize the profile and dependent snapshots before deleting it.',
+          ))
+          return
+        }
+
+        if (metadata.remoteRevision === null) {
+          profiles.delete(cacheKey)
+          metadataStore.delete(metaId)
+          for (const item of operations) {
+            if (isMatchingOperation(item.operation, accountId, 'bike-profile', profileId)) {
+              outbox.delete(item.id)
+            }
+          }
+          result = { pendingRemoteDelete: false }
+          return
+        }
+
+        const deleteOperation: SyncOutboxOperation = validateOperation({
+          documentType: 'mtb-suspension-lab/sync-operation',
+          schemaVersion: 1,
+          operationId: deleteOperationId,
+          accountId,
+          enqueuedAt: now,
+          attemptCount: 0,
+          nextAttemptAt: null,
+          lastError: null,
+          entityType: 'bike-profile',
+          action: 'delete',
+          entityId: profileId,
+          baseRemoteRevision: metadata.remoteRevision,
+        })
+        const tombstone = makeSyncMetadata({
+          ...metadata,
+          state: 'pending-delete',
+          updatedAt: now,
+          lastError: null,
+        })
+        metadataStore.put({ id: metaId, metadata: tombstone } satisfies StoredSyncMetadata)
+        for (const item of operations) {
+          if (isMatchingOperation(item.operation, accountId, 'bike-profile', profileId)) {
+            outbox.delete(item.id)
+          }
+        }
+        outbox.add({ id: deleteOperationId, operation: deleteOperation } satisfies StoredSyncOperation)
+        result = { pendingRemoteDelete: true }
+      }
+
+      const complete = () => {
+        pending -= 1
+        maybeWrite()
+      }
+      profileRequest.onsuccess = () => {
+        if (profileRequest.result !== undefined) {
+          try {
+            const decoded = decodeAccountBikeProfile(profileRequest.result, accountId)
+            profileRecord = {
+              id: cacheKey,
+              accountId,
+              entityId: profileId,
+              profile: decoded.profile,
+              revision: decoded.revision,
+              savedAt: decoded.savedAt,
+            }
+          } catch (error) {
+            fail(error instanceof Error ? error : new Error(String(error)))
+          }
+        }
+        complete()
+      }
+      metadataRequest.onsuccess = () => {
+        if (metadataRequest.result !== undefined) {
+          const stored = metadataRequest.result as StoredSyncMetadata
+          const checked = validateSyncMetadata(stored.metadata)
+          if (stored.id !== metaId || !checked.valid || !checked.value) {
+            fail(new Error('Bike Profile sync metadata failed validation before deletion.'))
+          } else {
+            metadata = checked.value
+          }
+        }
+        complete()
+      }
+      outboxRequest.onsuccess = () => {
+        for (const value of outboxRequest.result as unknown[]) {
+          if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
+          const wrapper = value as Record<string, unknown>
+          const checked = validateSyncOutboxOperation(wrapper.operation)
+          if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value) {
+            fail(new Error('Stored sync outbox contains a malformed operation.'))
+            break
+          }
+          operations.push({ id: wrapper.id, operation: checked.value })
+        }
+        complete()
+      }
+      profileRequest.onerror = () => fail(profileRequest.error ?? new Error('Unable to load Bike Profile before delete.'))
+      metadataRequest.onerror = () => fail(metadataRequest.error ?? new Error('Unable to load Bike Profile sync metadata.'))
+      outboxRequest.onerror = () => fail(outboxRequest.error ?? new Error('Unable to load sync outbox before delete.'))
+      transaction.oncomplete = () => {
+        if (result) resolve(result)
+        else reject(failure ?? new Error('Bike Profile delete completed without a result.'))
+      }
+      transaction.onerror = () => reject(failure ?? transaction.error ?? new Error('Bike Profile delete transaction failed.'))
+      transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('Bike Profile delete transaction aborted.'))
     })
   }
 
