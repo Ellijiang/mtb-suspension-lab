@@ -103,7 +103,7 @@ stateSelections 使用稳定 systemId，例如 geometry-flip-chip 和 shock-anch
 
 已知不支持的 schemaVersion 必须明确拒绝。不能把未来版本当作 v1 继续保存。未知拓扑可以在 v1 中作为 unsupported 草稿保存，但不能被强制转换成 Single Pivot 或 Four-bar。
 
-JSON Schema draft 2020-12 文件已提交为 `schemas/bike-profile.v1.schema.json`。当前自动化测试会解析该 schema 并核对 documentType/schemaVersion；引用关系、跨对象一致性和唯一性仍由 TypeScript runtime validator 负责。下一步应引入 JSON Schema validator 对完整 fixture 执行 schema validation，并持续检查两套规则没有漂移。
+JSON Schema draft 2020-12 文件已提交为 `schemas/bike-profile.v1.schema.json`。自动化测试会解析 schema 并核对 documentType/schemaVersion；引用关系、跨对象一致性和唯一性由 TypeScript runtime validator 负责。Schema 是文件结构契约，runtime validator 是领域一致性契约，两者职责不同。
 
 ## 5. Legacy ProjectDocument v1 迁移
 
@@ -134,7 +134,7 @@ migrateProjectV1ToStandaloneStudy() 执行以下操作：
 
 Validator 会检查输入模型与所选 topology/尺码/配置/坐标系的关系、shock stroke 与选定组件是否一致、solver adapter 是否匹配，以及结果 model id 和有限数值。BikeProfile 后续修改不应改变已经生成的分析快照。
 
-当前尚未完成 AnalysisRun 专属 JSON Schema、导入/导出、IndexedDB repository 和 UI 历史记录页。
+AnalysisRun v1 已拥有独立 JSON Schema（`schemas/analysis-run.v1.schema.json`）、经过 runtime validator 校验的 JSON import/export、create-only IndexedDB repository、Bike Garage 内的历史记录/导出界面。保存时要求精确 40 位十六进制 Git commit SHA；未带源码版本的开发构建会拒绝生成可声称可复现的分析记录。
 
 ## 7. 首批自动化验收
 
@@ -145,8 +145,10 @@ Validator 会检查输入模型与所选 topology/尺码/配置/坐标系的关�
 - `indexedDbBikeProfileRepository.test.ts`：多档案读写、revision 冲突、并发创建、删除冲突和无效数据拦截。
 - `bikeProfileJson.test.ts`：JSON 往返、扩展字段保留、非法 JSON 和未知版本拒绝。
 - `standaloneStudy.test.ts`：两种旧机构迁移、输入完整性、拒绝未知版本和迁移后快照一致性。
-- `analysisRun.test.ts`：独立快照、两个求解器、结果完整性、版本/机构匹配和来源 revision。
+- `analysisRun.test.ts`：独立快照、两个求解器、结果完整性、版本/机构匹配、来源 revision 和 exact commit SHA。
+- `analysisRunJson.test.ts`：AnalysisRun JSON round-trip、错误/未知版本拒绝和独立 JSON Schema 契约。
+- `indexedDbAnalysisRunRepository.test.ts`：不可覆盖保存、读取、列表、筛选和删除。
 
-CI Run #139 对 solver adapter/repository 之前的切片报告 63 unit tests + 5 E2E 全通过；AnalysisRun 及后续增强仍以自己的 CI 结果为准。
+GitHub Actions Run #203（ID `51101997425`）在 commit `a948c35e436619bd582c644e58a512a460fa91fc` 全部通过：81 unit tests + 10 Chromium E2E；包含完整 Bike Garage → suspension setup → solver → AnalysisRun save/export 浏览器流程。
 
 测试夹具明确标记为 synthetic；不是任何厂商车型数据。
