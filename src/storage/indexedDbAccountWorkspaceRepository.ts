@@ -149,6 +149,10 @@ function metadataAccountRange(accountId: string): IDBKeyRange {
   )
 }
 
+function accountEntityRange(accountId: string): IDBKeyRange {
+  return IDBKeyRange.bound([accountId, ''], [accountId, INDEX_UPPER_BOUND])
+}
+
 function requireAccountId(accountId: string): void {
   if (typeof accountId !== 'string' || accountId.trim().length === 0) {
     throw new TypeError('An authenticated non-empty account ID is required.')
@@ -569,7 +573,7 @@ export class IndexedDbAccountWorkspaceRepository {
       const outbox = transaction.objectStore(WORKSPACE_STORES.syncOutbox)
       const profileRequest = profiles.get(cacheKey)
       const metadataRequest = metadataStore.get(metaId)
-      const outboxRequest = outbox.getAll()
+      const outboxRequest = outbox.index('by-account-enqueued').getAll(outboxAccountRange(accountId))
 
       let pending = 3
       let profileRecord: AccountBikeProfileRecord | null = null
@@ -728,7 +732,7 @@ export class IndexedDbAccountWorkspaceRepository {
 
       const analysisRequest = analysisStore.get(analysisKey)
       const metadataRequest = metadataStore.get(metaId)
-      const outboxRequest = outbox.getAll()
+      const outboxRequest = outbox.index('by-account-enqueued').getAll(outboxAccountRange(accountId))
       const profileRequest = profileKey
         ? transaction.objectStore(WORKSPACE_STORES.accountBikeProfiles).get(profileKey)
         : null
@@ -860,10 +864,13 @@ export class IndexedDbAccountWorkspaceRepository {
       if (profileRequest) {
         profileRequest.onsuccess = () => {
           if (profileRequest.result !== undefined) {
-            const row = profileRequest.result as Record<string, unknown>
-            sourceProfileExists = row.accountId === accountId &&
-              row.entityId === run.source.profileId &&
-              row.id === profileKey
+            try {
+              const sourceProfile = decodeAccountBikeProfileRecord(profileRequest.result, accountId)
+              sourceProfileExists = sourceProfile.entityId === run.source.profileId &&
+                profileKey === profileCacheKey(accountId, sourceProfile.entityId)
+            } catch (error) {
+              fail(error instanceof Error ? error : new Error(String(error)))
+            }
           }
           complete()
         }
@@ -881,6 +888,9 @@ export class IndexedDbAccountWorkspaceRepository {
               'bike-profile',
               run.source.profileId as string,
             ) && checked.valid && !!checked.value &&
+              checked.value.accountId === accountId &&
+              checked.value.entityType === 'bike-profile' &&
+              checked.value.entityId === run.source.profileId &&
               checked.value.state !== 'pending-delete' &&
               checked.value.state !== 'conflict' &&
               checked.value.state !== 'blocked'
@@ -931,7 +941,7 @@ export class IndexedDbAccountWorkspaceRepository {
       const outbox = transaction.objectStore(WORKSPACE_STORES.syncOutbox)
       const analysisRequest = analyses.get(cacheKey)
       const metadataRequest = metadataStore.get(metaId)
-      const outboxRequest = outbox.getAll()
+      const outboxRequest = outbox.index('by-account-enqueued').getAll(outboxAccountRange(accountId))
 
       let pending = 3
       let analysisRecord: AccountAnalysisRunRecord | null = null
@@ -1097,8 +1107,10 @@ export class IndexedDbAccountWorkspaceRepository {
         WORKSPACE_STORES.accountBikeProfiles,
         WORKSPACE_STORES.syncMetadata,
       ], 'readonly')
-      const profilesRequest = transaction.objectStore(WORKSPACE_STORES.accountBikeProfiles).getAll()
-      const metadataRequest = transaction.objectStore(WORKSPACE_STORES.syncMetadata).getAll()
+      const profilesRequest = transaction.objectStore(WORKSPACE_STORES.accountBikeProfiles)
+        .index('by-account-domain-id').getAll(accountEntityRange(accountId))
+      const metadataRequest = transaction.objectStore(WORKSPACE_STORES.syncMetadata)
+        .index('by-account-entity').getAll(metadataAccountRange(accountId))
       let pending = 2
       let profileValues: unknown[] = []
       let metadataValues: unknown[] = []
@@ -1203,7 +1215,8 @@ export class IndexedDbAccountWorkspaceRepository {
         WORKSPACE_STORES.accountAnalysisRuns,
         WORKSPACE_STORES.syncMetadata,
       ], 'readonly')
-      const runsRequest = transaction.objectStore(WORKSPACE_STORES.accountAnalysisRuns).getAll()
+      const runsRequest = transaction.objectStore(WORKSPACE_STORES.accountAnalysisRuns)
+        .index('by-account-domain-id').getAll(accountEntityRange(accountId))
       const metadataRequest = transaction.objectStore(WORKSPACE_STORES.syncMetadata).getAll()
       let pending = 2
       let runValues: unknown[] = []
