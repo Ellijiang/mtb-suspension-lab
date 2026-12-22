@@ -1,5 +1,5 @@
 export const WORKSPACE_DATABASE_NAME = 'mtb-suspension-lab-workspace'
-export const WORKSPACE_DATABASE_VERSION = 1
+export const WORKSPACE_DATABASE_VERSION = 2
 
 export const WORKSPACE_STORES = {
   bikeProfiles: 'bike-profiles',
@@ -7,6 +7,8 @@ export const WORKSPACE_STORES = {
   projects: 'projects',
   syncMetadata: 'sync-metadata',
   syncOutbox: 'sync-outbox',
+  accountBikeProfiles: 'account-bike-profiles',
+  accountAnalysisRuns: 'account-analysis-runs',
   metadata: 'workspace-meta',
   legacyConflicts: 'legacy-import-conflicts',
 } as const
