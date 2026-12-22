@@ -333,6 +333,140 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
       .toBe('pending-upload')
   })
 
+  it('imports remote account profiles and immutable AnalysisRun snapshots into a new device', async () => {
+    const bike = profile('pull-import-bike', 'Pulled Bike')
+    const run = makeRun('pull-import-run', bike)
+    const summary = await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: bike, revision: 7, savedAt: '2026-12-23T01:00:00.000Z' }],
+      [{ run, savedAt: '2026-12-23T01:01:00.000Z' }],
+      '2026-12-23T01:02:00.000Z',
+    )
+
+    expect(summary).toMatchObject({
+      importedProfiles: 1,
+      importedAnalysisRuns: 1,
+      updatedProfiles: 0,
+      removedProfiles: 0,
+      removedAnalysisRuns: 0,
+      preservedLocalChanges: 0,
+    })
+    expect(await repository.getBikeProfile(accountA, bike.id)).toMatchObject({
+      profile: bike,
+      revision: 1,
+      sync: {
+        accountId: accountA,
+        state: 'synced',
+        localRevision: 1,
+        remoteRevision: 7,
+      },
+    })
+    expect(await repository.getAnalysisRun(accountA, run.id)).toMatchObject({
+      run,
+      sync: { accountId: accountA, state: 'synced', localRevision: null, remoteRevision: null },
+    })
+    expect(await repository.listOutbox(accountA)).toEqual([])
+  })
+
+  it('updates newer remote profile revisions and removes records deleted remotely', async () => {
+    const firstBike = profile('pull-updated-bike', 'Original Remote Bike')
+    const run = makeRun('pull-deleted-run', firstBike)
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: firstBike, revision: 1, savedAt: '2026-12-23T01:00:00.000Z' }],
+      [{ run, savedAt: '2026-12-23T01:01:00.000Z' }],
+      '2026-12-23T01:02:00.000Z',
+    )
+
+    const changedBike = {
+      ...firstBike,
+      name: 'Updated Remote Bike',
+      updatedAt: '2026-12-24T01:00:00.000Z',
+    }
+    const summary = await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: changedBike, revision: 2, savedAt: '2026-12-24T01:00:00.000Z' }],
+      [],
+      '2026-12-24T01:01:00.000Z',
+    )
+
+    expect(summary).toMatchObject({
+      updatedProfiles: 1,
+      removedAnalysisRuns: 1,
+      importedProfiles: 0,
+      importedAnalysisRuns: 0,
+    })
+    expect(await repository.getBikeProfile(accountA, firstBike.id)).toMatchObject({
+      profile: changedBike,
+      revision: 2,
+      sync: { state: 'synced', localRevision: 2, remoteRevision: 2 },
+    })
+    expect(await repository.getAnalysisRun(accountA, run.id)).toBeNull()
+    expect(await repository.getSyncMetadata(accountA, 'analysis-run', run.id)).toBeNull()
+  })
+
+  it('never overwrites a local pending profile edit during remote reconciliation', async () => {
+    const localBike = profile('pull-dirty-bike', 'Local Pending Edit')
+    await repository.saveBikeProfile(localBike, null, accountA)
+    const operationBefore = await repository.listOutbox(accountA)
+    const remoteBike = profile(localBike.id, 'Different Remote Geometry')
+
+    const summary = await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: remoteBike, revision: 4, savedAt: '2026-12-24T01:00:00.000Z' }],
+      [],
+      '2026-12-24T01:01:00.000Z',
+    )
+
+    expect(summary).toMatchObject({ preservedLocalChanges: 1, importedProfiles: 0 })
+    expect((await repository.getBikeProfile(accountA, localBike.id))?.profile.name)
+      .toBe('Local Pending Edit')
+    expect(await repository.listOutbox(accountA)).toEqual(operationBefore)
+    expect((await repository.getSyncMetadata(accountA, 'bike-profile', localBike.id))?.state)
+      .toBe('pending-upload')
+  })
+
+  it('rejects an unchanged remote revision with changed geometry without partial cache writes', async () => {
+    const original = profile('pull-integrity-bike', 'Original')
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: original, revision: 3, savedAt: '2026-12-23T01:00:00.000Z' }],
+      [],
+      '2026-12-23T01:01:00.000Z',
+    )
+    const inconsistent = { ...original, name: 'Changed without revision' }
+
+    await expect(repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: inconsistent, revision: 3, savedAt: '2026-12-24T01:00:00.000Z' }],
+      [],
+      '2026-12-24T01:01:00.000Z',
+    )).rejects.toThrow('changed without a revision change')
+
+    expect((await repository.getBikeProfile(accountA, original.id))?.profile.name).toBe('Original')
+    expect((await repository.getSyncMetadata(accountA, 'bike-profile', original.id))?.remoteRevision)
+      .toBe(3)
+  })
+
+  it('keeps another account workspace untouched by a remote snapshot pull', async () => {
+    const bikeA = profile('pull-account-private-bike', 'Account A bike')
+    const bikeB = profile('pull-account-private-bike', 'Account B bike')
+    await repository.reconcileRemoteSnapshot(
+      accountB,
+      [{ profile: bikeB, revision: 2, savedAt: '2026-12-23T01:00:00.000Z' }],
+      [],
+    )
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: { ...bikeA, name: 'Account A remote' }, revision: 5, savedAt: '2026-12-23T02:00:00.000Z' }],
+      [],
+    )
+
+    expect((await repository.getBikeProfile(accountA, bikeA.id))?.profile.name).toBe('Account A remote')
+    expect((await repository.getBikeProfile(accountB, bikeB.id))?.profile.name).toBe('Account B bike')
+    expect((await repository.getSyncMetadata(accountB, 'bike-profile', bikeB.id))?.remoteRevision).toBe(2)
+  })
+
   it('uses retry timestamps for transient failures and blocks conflicts', async () => {
     const source = profile('bike-failure-state', 'Failure Test')
     const saved = await repository.saveBikeProfile(source, null, accountA)
