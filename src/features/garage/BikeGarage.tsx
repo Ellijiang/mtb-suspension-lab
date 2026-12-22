@@ -16,7 +16,6 @@ import {
   IndexedDbBikeProfileRepository,
 } from '../../storage/indexedDbBikeProfileRepository'
 import type { StoredBikeProfile } from '../../storage/bikeProfileRepository'
-import type { BikeProfileDocument } from '../../domain/bikeProfile'
 import SuspensionSetupEditor from './SuspensionSetupEditor'
 
 interface BikeGarageProps {
