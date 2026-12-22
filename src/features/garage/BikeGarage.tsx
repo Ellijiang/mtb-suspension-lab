@@ -166,7 +166,6 @@ function BikeGarage({ onOpenKinematics }: BikeGarageProps) {
       })
     return () => {
       disposed = true
-      void repository.close()
     }
   }, [repository])
 
