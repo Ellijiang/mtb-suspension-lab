@@ -54,9 +54,21 @@ A local-only Supabase CLI v3 / PostgreSQL 17 proof of concept is now committed u
 - AnalysisRun has no UPDATE grant or UPDATE policy.
 - pgTAP tests simulate anonymous access and two independent authenticated JWT subjects.
 
-GitHub Actions Run #214 (workflow run ID `51103944619`) passed on commit `85677820e138a31bef72b94493c583ad00e5a2a5`: the normal application pipeline passed, the local Supabase stack started, the migration applied, and **2 pgTAP files / 36 assertions passed**.
+GitHub Actions Run #214 (workflow run ID `51103944619`) passed on commit `85677820e138a31bef72b94493c583ad00e5a2a5`: the local Supabase stack started, the migration applied, and **2 pgTAP files / 36 assertions passed**.
 
-This is a local database policy proof, not a production provider approval. It does not test the hosted Supabase Data API, real signup/login, separate browser sessions, regional network quality, production backups, or restore. No hosted project is linked and no service-role secret exists in the browser.
+The next slice added a Node HTTP integration test at `supabase/tests/api/private_garage_api.test.mjs`. It creates two temporary Auth users in the local stack, signs each in to obtain separate JWTs, and exercises the actual PostgREST API. GitHub Actions **Run #230** (workflow run ID `51106834907`) passed on commit `1acdf59880b2a7629d94f5c8cba082dc3c8e8be0`:
+
+- Local Supabase CLI v3 stack startup, PostgreSQL 17 migration apply and pgTAP: passed (2 files / 36 assertions).
+- Local Auth admin user creation and password sign-in for two separate accounts: passed.
+- PostgREST per-account Bike Profile insert/read/update/delete isolation: passed.
+- Server-managed revision increment and stale compare-and-swap no-op: passed.
+- Anonymous read denial, owner_id spoof rejection and cross-account update/delete isolation: passed.
+- AnalysisRun insert for an owned bike, rejection of another user's source bike, rejection of AnalysisRun UPDATE, and history survival after source-bike deletion: passed.
+- Temporary test users are removed in a `finally` cleanup using only the ephemeral local runner's admin credentials.
+
+The same Run #230 also passed the full application pipeline: TypeScript typecheck, 81 unit tests, production build and 10 Chromium E2E tests.
+
+This is stronger than a SQL-only test: it exercises local Auth and the actual PostgREST HTTP surface. It is still a local proof of concept, not a production provider approval. It does not test a hosted Supabase project, real user sessions on separate browser devices, regional network quality, production backups or restore. No hosted project is linked and no secret key is present in the browser.
 
 ## Security design requirements
 
@@ -80,9 +92,9 @@ The first sync implementation must not silently overwrite a cloud revision with 
 
 ## Remaining proof of concept before production integration
 
-The local database-level gate has passed. These production-level gates remain:
+The local database-level and local Auth/PostgREST gates have passed. These production-level gates remain:
 
-- Run two real test accounts through the hosted Auth and Data API in separate browser sessions, using only a publishable key in the browser.
+- Repeat the two-account test against a hosted candidate using separate browser sessions, publishable keys in the browser and server-only admin credentials kept off the client.
 - Verify each account can create, list, read, update, export and delete only its own records through the actual API.
 - Attempt cross-user read/write/delete and owner/source ID tampering via direct HTTP requests, not only UI controls.
 - Verify anonymous read/write denial against the hosted API.
