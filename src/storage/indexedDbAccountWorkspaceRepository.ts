@@ -912,19 +912,6 @@ export class IndexedDbAccountWorkspaceRepository {
           return
         }
 
-        const alreadySynced = metadata.lastSyncedAt !== null
-        if (!alreadySynced) {
-          analyses.delete(cacheKey)
-          metadataStore.delete(metaId)
-          for (const item of operations) {
-            if (isMatchingOperation(item.operation, accountId, 'analysis-run', runId)) {
-              outbox.delete(item.id)
-            }
-          }
-          result = { pendingRemoteDelete: false }
-          return
-        }
-
         const deleteOperation: SyncOutboxOperation = validateOperation({
           documentType: 'mtb-suspension-lab/sync-operation',
           schemaVersion: 1,
@@ -946,7 +933,8 @@ export class IndexedDbAccountWorkspaceRepository {
         })
         metadataStore.put({ id: metaId, metadata: tombstone } satisfies StoredSyncMetadata)
         for (const item of operations) {
-          if (isMatchingOperation(item.operation, accountId, 'analysis-run', runId)) {
+          if (isMatchingOperation(item.operation, accountId, 'analysis-run', runId) &&
+            item.operation.action === 'delete') {
             outbox.delete(item.id)
           }
         }
