@@ -300,6 +300,24 @@ describe('AccountSyncEngine', () => {
     expect(remote.profiles.has(bike.id)).toBe(true)
   })
 
+  it('counts dependency-blocked AnalysisRuns while their source profile upload is retry-delayed', async () => {
+    const bike = makeProfile('engine-pending-source-bike', 'Pending Source Bike')
+    const run = makeRun(bike, 'engine-pending-dependent-run')
+    await workspace.saveBikeProfile(bike, null, accountA)
+    await workspace.createAnalysisRun(run, accountA)
+    remote.failNextProfileSave(new SupabaseTransportError('network offline', new Error('offline')))
+
+    const result = await engine.sync()
+    expect(result).toMatchObject({
+      processed: 1,
+      transientFailures: 1,
+      pending: 2,
+      moreWork: true,
+    })
+    expect(await workspace.listAllOutbox(accountA)).toHaveLength(2)
+    expect(await workspace.listOutbox(accountA)).toHaveLength(0)
+  })
+
   it('pauses without modifying the outbox when signed out or the active account changes', async () => {
     const bike = makeProfile('engine-account-switch-bike', 'Account Switch')
     await workspace.saveBikeProfile(bike, null, accountA)
