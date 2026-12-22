@@ -194,6 +194,8 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
       .rejects.toThrow('valid profile upsert for this account')
     expect(await repository.listOutbox(accountA)).toEqual([profileOperation])
 
+    const sourceCreate = (await repository.listOutbox(accountA))[0]
+    await repository.acknowledgeProfileUpsert(accountA, sourceCreate.operationId, 1)
     const run = makeRun('analysis-ack-guard', source)
     await repository.createAnalysisRun(run, accountA)
     const analysisOperation = (await repository.listOutbox(accountA))
