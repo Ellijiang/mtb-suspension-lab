@@ -463,11 +463,18 @@ export function validateKinematicAnalysisRun(
         const rearShocks = componentRecords.filter((component) => component.role === 'rear-shock')
         if (rearShocks.length !== 1) {
           issue('inputSnapshot.configuration.components', 'Exactly one rear-shock component must be captured.')
-        } else if (expectedMechanism !== null &&
-          rearShocks[0].specifications.strokeMm !== (expectedMechanism === 'single-pivot'
-            ? (snapshot.solverInput as { model: SinglePivotModel }).model.shockStrokeMm
-            : (snapshot.solverInput as { model: FourBarModel }).model.shockStrokeMm)) {
-          issue('inputSnapshot.configuration.components', 'Captured rear-shock stroke must match the solver input.')
+        } else {
+          const shockSpecifications = isRecord(rearShocks[0].specifications)
+            ? rearShocks[0].specifications
+            : null
+          if (!shockSpecifications) {
+            issue('inputSnapshot.configuration.components', 'Rear-shock specifications are missing.')
+          } else if (expectedMechanism !== null &&
+            shockSpecifications.strokeMm !== (expectedMechanism === 'single-pivot'
+              ? (snapshot.solverInput as { model: SinglePivotModel }).model.shockStrokeMm
+              : (snapshot.solverInput as { model: FourBarModel }).model.shockStrokeMm)) {
+            issue('inputSnapshot.configuration.components', 'Captured rear-shock stroke must match the solver input.')
+          }
         }
       }
     }
