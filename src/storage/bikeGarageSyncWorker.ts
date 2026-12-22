@@ -186,14 +186,13 @@ export class BikeGarageSyncWorker {
         else transientFailures += 1
       }
 
-      if (attempted >= maxOperations) {
-        stoppedBecause = 'limit'
-      }
-
       const readyRemaining = (await this.dependencies.workspace.listOutbox(accountId, {
         readyAt: this.now().toISOString(),
         limit: 1,
       })).length
+      if (attempted >= maxOperations && readyRemaining > 0) {
+        stoppedBecause = 'limit'
+      }
       return {
         accountId,
         attempted,
