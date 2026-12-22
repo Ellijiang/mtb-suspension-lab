@@ -91,4 +91,8 @@ test('creates a measured Single Pivot setup and saves an immutable analysis run'
   await page.getByRole('button', { name: 'Run & save analysis' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Analysis snapshot saved' })).toBeVisible()
   await expect(page.getByText('Saved analysis snapshots').locator('..').getByText('1')).toBeVisible()
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export JSON' }).last().click()
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toContain('.analysis.json')
 })
