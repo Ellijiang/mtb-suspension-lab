@@ -1,7 +1,7 @@
 # MTB Suspension Lab — 下一阶段执行计划
 
 **制定日期：** 2026-12-22  
-**计划状态：** P0 数据基础已开始进入代码；P0/P1 仍在执行  
+**计划状态：** P2 本地车库与分析工作流已实现并通过 CI；P3 云端账号及 P1 可靠性工作仍未完成  
 **当前执行分支：** 0.8.0-domain-foundation  
 **上游稳定基线：** 0.7.0-engineering-foundation  
 **产品方向与验收：** Elliot  
@@ -45,21 +45,23 @@
 
 当前工程验证：历史 0.7.0 基线为 32 unit + 5 E2E；Run #136 已验证新增数据层早期切片，报告 58 unit + 5 E2E 全通过。后续 solver adapter 和触控/可靠性改动须以最新 CI run 的实际结果为准。测试数量不等同于功能已经完成。
 
-### 0.8.0 domain foundation — code now present
+### 0.8.0 domain foundation — implemented local workflow
 
-The following first slice is committed on `0.8.0-domain-foundation`:
+The following source is committed on `0.8.0-domain-foundation`:
 
-- BikeProfileDocument v1 domain contract and runtime validation, including multi-size frame records, coordinate systems, suspension topology adapters, configuration states, component instances and geometry provenance.
-- Portable JSON Schema draft 2020-12 at `schemas/bike-profile.v1.schema.json`.
-- Synthetic Multi-size Single Pivot and Four-bar fixture documents.
-- Explicit mapping from a selected profile configuration into the current Single Pivot or Four-bar solver. Missing shock stroke, unsupported topology and non-top-out reference states are refused rather than guessed.
-- Validated JSON import/export and a local IndexedDB profile repository with revision-checked create/update/delete.
-- Legacy ProjectDocument v1 migration to an independent StandaloneStudy with retained source snapshot.
-- Backend ADR recommending Supabase as a proof-of-concept candidate. No production backend is provisioned.
+- BikeProfileDocument v1 domain contract, runtime validator and portable JSON Schema.
+- Multiple frame sizes, per-size coordinate systems, configurations, components, suspension topology and per-field geometry provenance.
+- A working local Bike Garage UI: create/edit multiple bikes, add frame sizes, inspect geometry, import/export JSON and revision-protected deletion.
+- Suspension Setup editor for the implemented Single Pivot and current Four-bar coupler-axle adapter. Coordinates and shock stroke entered by the user are explicitly marked unverified.
+- A profile-to-solver adapter that refuses unsupported topologies, unknown shock stroke and non-top-out references.
+- Immutable AnalysisRun v1 snapshots with complete input, source profile revision, metric definitions, exact 40-character Git SHA, outputs and diagnostics.
+- AnalysisRun JSON Schema, validated import/export, local create-only IndexedDB repository, history view and `.analysis.json` download.
+- ProjectDocument v1 migration to an independent StandaloneStudy with retained source snapshot.
+- Backend ADR recommending Supabase as the first proof-of-concept candidate; no production cloud backend is provisioned.
 
-CI Run #136 (ID `51091772734`) passed typecheck, 58 unit tests, production build and 5 Chromium E2E tests on commit `0b9089cedfa200e13bef382ffcd11f2ab6910d42`. The subsequent solver-adapter/repository slice passed CI Run #139 (ID `51092133108`) on commit `45d7366a29df6a9996ff2759107d1ab0c07d8f6c`, with 63 unit tests and 5 Chromium E2E tests passing.
+**Verified:** GitHub Actions Run #203 (ID `51101997425`) passed on commit `a948c35e436619bd582c644e58a512a460fa91fc`: TypeScript typecheck, 81 unit tests, production build with exact source revision and 10 Chromium E2E tests. E2E includes bike creation/edit/import/export, suspension model creation, actual solver execution, AnalysisRun save/export and a 390px responsive viewport check.
 
-**Still open:** user-facing Bike Garage screens, AnalysisRun schema/store, end-to-end full JSON Schema validation (the current test checks schema parse/version, while additional relational rules live in the runtime validator), cloud Auth/RLS/region latency POC, 0.7.x solver hardening and physical iOS Safari tests.
+**Still open:** account authentication/cloud storage, two-account RLS and anonymous-denial tests, conflict-aware cross-device sync, backup/restore and account export/delete, target-network latency POC, validated OEM suspension coordinates, physical iOS Safari QA, full fork/ground-frame/tyre contact modelling and dynamic whole-bike simulation. A Chromium viewport check is not a substitute for physical iPhone/iPad testing.
 
 ## 2. 总体路线与阶段门槛
 
@@ -85,7 +87,9 @@ CI Run #136 (ID `51091772734`) passed typecheck, 58 unit tests, production build
 
 **已进入代码：** BikeProfileDocument、FrameSize、BikeConfiguration、ComponentInstance、SuspensionModel、GeometryObservation，以及单 Pivot / 当前四连杆 solver adapter。关系约束由运行时 validator 检查。
 
-**仍需补强：** AnalysisRun 正式契约、全量字段数据字典审查、真实型号数据映射与更全面的扩展字段兼容策略。
+**已落入代码：** AnalysisRun v1 不可变契约及独立 JSON Schema；保存时要求精确 40 位 Git SHA。
+
+**仍需补强：** 完整字段数据字典审查、真实型号数据映射和 schema/runtime-validator 自动一致性测试。
 
 必须持续遵守以下领域对象及关系：
 
@@ -112,7 +116,7 @@ CI Run #136 (ID `51091772734`) passed typecheck, 58 unit tests, production build
 
 **已落入代码：** Bike Profile v1 JSON Schema、运行时校验器、JSON import/export、旧 ProjectDocument v1 的独立 StandaloneStudy 迁移。
 
-**仍需完成：** 使用 JSON Schema validator 对完整 fixture 做 schema validation；校验 JSON Schema 与 runtime validator 的规则一致性；完善导入预览和用户界面错误定位。
+**仍需完成：** 引入正式 JSON Schema validator 对完整 fixture 做 schema validation；校验 JSON Schema 与 runtime validator 的规则一致性；完善导入预览和用户界面字段级错误定位。
 
 交付：
 - 可读、带 document type 和 schema version 的 Bike Profile JSON。
@@ -172,11 +176,11 @@ CI Run #136 (ID `51091772734`) passed typecheck, 58 unit tests, production build
 
 ---
 
-## 5. P2 / 0.8.0-A — 自行车数据模型与个人车库核心（数据层已启动）
+## 5. P2 / 0.8.0-A — 自行车数据模型与本地个人车库（已实现首版）
 
 **目标：** 用户可以创建、编辑、保存和重用自己的自行车档案。
 
-目前已提交 Profile schema、validator、JSON 交换、solver adapter 和 revision-aware IndexedDB repository；尚未提交用户可见的 Garage UI、引导建车流程、列表/编辑/复制/归档界面。
+目前已提交 Profile schema、validator、JSON 交换、solver adapter、revision-aware IndexedDB repository 和用户可见的 Bike Garage UI。Suspension Setup 与 AnalysisRun 本地历史/导出也已连通。首版是 local-only；账号云端层仍属于 P3，不会被标成已交付。
 
 ### P2.1 创建方式
 
