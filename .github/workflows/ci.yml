@@ -56,14 +56,16 @@ jobs:
           }
           const apiUrl = values.API_URL
           const publishableKey = values.PUBLISHABLE_KEY ?? values.ANON_KEY
-          const secretKey = values.SECRET_KEY ?? values.SERVICE_ROLE_KEY
-          if (!apiUrl || !publishableKey || !secretKey) {
-            throw new Error('Local Supabase env output missing API_URL, PUBLISHABLE_KEY/ANON_KEY or SECRET_KEY/SERVICE_ROLE_KEY. Available variable names: ' + Object.keys(values).join(', '))
+          const serviceRoleJwt = values.SERVICE_ROLE_KEY
+          const adminApiKey = values.SECRET_KEY ?? serviceRoleJwt
+          if (!apiUrl || !publishableKey || !adminApiKey || !serviceRoleJwt) {
+            throw new Error('Local Supabase env output missing API_URL, PUBLISHABLE_KEY/ANON_KEY or admin key/JWT. Available variable names: ' + Object.keys(values).join(', '))
           }
           appendFileSync(process.env.GITHUB_ENV, [
             'API_URL=' + apiUrl,
             'PUBLISHABLE_KEY=' + publishableKey,
-            'SECRET_KEY=' + secretKey,
+            'ADMIN_API_KEY=' + adminApiKey,
+            'ADMIN_JWT=' + serviceRoleJwt,
             '',
           ].join(String.fromCharCode(10)))
           NODE
