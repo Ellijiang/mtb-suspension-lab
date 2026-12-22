@@ -8,6 +8,53 @@ export interface SupabaseSessionProvider {
   getSession(): Promise<SupabaseSessionSnapshot | null>
 }
 
+
+export interface SupabaseAuthClientLike {
+  getSession(): Promise<{
+    readonly data: {
+      readonly session: {
+        readonly access_token: string
+        readonly user: { readonly id: string }
+      } | null
+    }
+    readonly error: unknown | null
+  }>
+}
+
+/**
+ * Structural adapter for the official Supabase Auth client.
+ * In browser usage, auth.getSession() uses the SDK's persisted session and
+ * refresh lifecycle; no refresh token or privileged key is exposed here.
+ */
+export class SupabaseAuthSessionProvider implements SupabaseSessionProvider {
+  constructor(private readonly auth: SupabaseAuthClientLike) {}
+
+  async getSession(): Promise<SupabaseSessionSnapshot | null> {
+    const result = await this.auth.getSession()
+    if (result.error) {
+      throw result.error instanceof Error
+        ? result.error
+        : new Error('Unable to retrieve the current Supabase Auth session.')
+    }
+
+    const session = result.data.session
+    if (!session) return null
+    if (
+      typeof session.access_token !== 'string' ||
+      !session.access_token.trim() ||
+      typeof session.user?.id !== 'string' ||
+      !session.user.id.trim()
+    ) {
+      throw new TypeError('Supabase Auth returned an incomplete session.')
+    }
+
+    return {
+      accessToken: session.access_token,
+      userId: session.user.id,
+    }
+  }
+}
+
 export interface SupabaseRestClientOptions {
   readonly url: string
   readonly publishableKey: string
