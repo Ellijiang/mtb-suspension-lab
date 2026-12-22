@@ -1,7 +1,31 @@
 # Implementation Status
 
-**As of:** 2026-12-21  
-**Active branch:** `0.7.0-engineering-foundation`
+**As of:** 2026-12-22  
+**Active development branch:** `0.8.0-domain-foundation`  
+**Stable baseline branch:** `0.7.0-engineering-foundation`  
+**Public release:** `0.6.0` standalone HTML preview; no 0.8.0 release has been published.
+
+## 0.8.0 domain foundation — current work
+
+### Implemented in source
+
+- Added `BikeProfileDocument v1` with identity, coordinate systems, frame sizes, suspension models/topologies, configurations, installed components and geometry provenance.
+- Added a runtime validator with path-specific issues, reference checks, explicit unit/coordinate conventions, solver capability gating and preservation of unknown extension fields.
+- Added a JSON Schema draft 2020-12 document at `schemas/bike-profile.v1.schema.json`.
+- Added synthetic fixtures for a two-size Single Pivot example and a Four-bar coupler-axle example. These are test data only, not manufacturer specifications.
+- Added an explicit bridge from Bike Profile configurations to the current Single Pivot/Four-bar solvers. The adapter requires one rear shock with a known positive stroke and refuses unsupported topology or non-top-out references.
+- Added validated Bike Profile JSON import/export.
+- Added an IndexedDB repository for multiple private local bike profiles. It uses compare-and-swap revisions for create/update/delete so stale local edits cannot silently overwrite newer records.
+- Added ProjectDocument v1 migration to a standalone study document. The migration preserves a complete legacy snapshot and does not fabricate a Bike Profile.
+- Added initial automated tests for schema constraints, multi-size/configuration relationships, solver mapping, migration, import/export and revision conflicts.
+
+### Verification
+
+- GitHub Actions Run #136 (workflow run ID `51091772734`) passed typecheck, unit tests, production build and all five Chromium E2E tests on commit `0b9089cedfa200e13bef382ffcd11f2ab6910d42`. That run reported 58 unit tests and 5 E2E tests.
+- Additional solver-adapter code and regression tests were committed after Run #136. Run #139 (workflow run ID `51092133108`) is the verification gate for the newer commit `45d7366a29df6a9996ff2759107d1ab0c07d8f6c`; do not treat this newer slice as verified until that run completes.
+- The current local IndexedDB repository is private to the browser profile only. It is not account-backed cloud storage.
+- The Bike Garage UI, account authentication, cloud sync, two-account RLS tests, AnalysisRun persistence, full dynamic ride simulation and real-device iOS Safari QA are not implemented yet.
+- `main` remains unchanged; no PR or merge has been opened.
 
 ## Verified baseline
 
