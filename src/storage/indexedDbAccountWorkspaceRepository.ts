@@ -18,11 +18,13 @@ import {
   syncEntityKey,
   validateSyncMetadata,
   validateSyncOutboxOperation,
+  validateSyncConflictRecord,
 } from '../domain/sync'
 import type {
   SyncErrorSnapshot,
   SyncMetadata,
   SyncOutboxOperation,
+  SyncConflictRecord,
   SyncState,
   SyncEntityType,
 } from '../domain/sync'
@@ -53,6 +55,11 @@ interface StoredSyncMetadata {
 interface StoredSyncOperation {
   readonly id: string
   readonly operation: SyncOutboxOperation
+}
+
+interface StoredSyncConflict {
+  readonly id: string
+  readonly conflict: SyncConflictRecord
 }
 
 export interface AccountStoredBikeProfile {
@@ -1284,6 +1291,174 @@ export class IndexedDbAccountWorkspaceRepository {
       }
       runsRequest.onerror = () => reject(runsRequest.error ?? new Error('Unable to list account AnalysisRuns.'))
       metadataRequest.onerror = () => reject(metadataRequest.error ?? new Error('Unable to list account AnalysisRun metadata.'))
+    })
+  }
+
+  async recordConflict(
+    accountId: string,
+    operationId: string,
+    conflict: SyncConflictRecord,
+  ): Promise<void> {
+    requireAccountId(accountId)
+    const checkedConflict = validateSyncConflictRecord(conflict)
+    if (
+      !checkedConflict.valid ||
+      !checkedConflict.value ||
+      checkedConflict.value.accountId !== accountId
+    ) {
+      throw new TypeError('Invalid sync conflict record: ' + checkedConflict.issues.map((item) =>
+        item.path + ' ' + item.message,
+      ).join('; '))
+    }
+
+    const database = await this.openDatabase()
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction([
+        WORKSPACE_STORES.syncOutbox,
+        WORKSPACE_STORES.syncMetadata,
+        WORKSPACE_STORES.syncConflicts,
+      ], 'readwrite')
+      const outbox = transaction.objectStore(WORKSPACE_STORES.syncOutbox)
+      const metadataStore = transaction.objectStore(WORKSPACE_STORES.syncMetadata)
+      const conflicts = transaction.objectStore(WORKSPACE_STORES.syncConflicts)
+      const operationRequest = outbox.get(operationId)
+      let failure: Error | null = null
+
+      operationRequest.onsuccess = () => {
+        if (operationRequest.result === undefined) {
+          failure = new Error('Cannot record a sync conflict for a missing outbox operation.')
+          transaction.abort()
+          return
+        }
+        const wrapper = operationRequest.result as StoredSyncOperation
+        const opValidation = validateSyncOutboxOperation(wrapper.operation)
+        if (
+          wrapper.id !== operationId ||
+          !opValidation.valid ||
+          !opValidation.value ||
+          opValidation.value.operationId !== operationId ||
+          !isMatchingOperation(
+            opValidation.value,
+            accountId,
+            checkedConflict.value!.entityType,
+            checkedConflict.value!.entityId,
+          ) ||
+          conflict.operationId !== operationId
+        ) {
+          failure = new Error('Conflict snapshot does not match the account outbox operation.')
+          transaction.abort()
+          return
+        }
+
+        const operation = opValidation.value
+        if (operation.action === 'upsert' || operation.action === 'create') {
+          if (JSON.stringify(operation.payload) !== JSON.stringify(conflict.localPayload)) {
+            failure = new Error('Conflict local payload must equal the queued immutable snapshot.')
+            transaction.abort()
+            return
+          }
+        }
+
+        const metadataId = metadataKey(accountId, operation.entityType, operation.entityId)
+        const metadataRequest = metadataStore.get(metadataId)
+        metadataRequest.onsuccess = () => {
+          if (metadataRequest.result === undefined) {
+            failure = new Error('Sync metadata is missing for the conflicted entity.')
+            transaction.abort()
+            return
+          }
+          const stored = metadataRequest.result as StoredSyncMetadata
+          const metaValidation = validateSyncMetadata(stored.metadata)
+          if (
+            stored.id !== metadataId ||
+            !metaValidation.valid ||
+            !metaValidation.value ||
+            !metadataMatches(metaValidation.value, accountId, operation.entityType, operation.entityId)
+          ) {
+            failure = new Error('Sync metadata failed validation before conflict recording.')
+            transaction.abort()
+            return
+          }
+
+          const reason = checkedConflict.value!.reason
+          const updatedMetadata = makeSyncMetadata({
+            ...metaValidation.value,
+            state: 'conflict',
+            updatedAt: conflict.detectedAt,
+            lastError: { code: 'sync-conflict', message: reason },
+          })
+          const updatedOperation: SyncOutboxOperation = {
+            ...operation,
+            nextAttemptAt: null,
+            lastError: { code: 'sync-conflict', message: reason },
+          }
+          const updatedOperationValidation = validateSyncOutboxOperation(updatedOperation)
+          if (!updatedOperationValidation.valid || !updatedOperationValidation.value) {
+            failure = new Error('Conflicted outbox operation failed validation.')
+            transaction.abort()
+            return
+          }
+          metadataStore.put({ id: metadataId, metadata: updatedMetadata } satisfies StoredSyncMetadata)
+          outbox.put({ id: operationId, operation: updatedOperationValidation.value } satisfies StoredSyncOperation)
+          conflicts.put({ id: conflict.conflictId, conflict: checkedConflict.value } satisfies StoredSyncConflict)
+        }
+        metadataRequest.onerror = () => {
+          failure = metadataRequest.error instanceof Error
+            ? metadataRequest.error
+            : new Error('Unable to read sync metadata while recording conflict.')
+          transaction.abort()
+        }
+      }
+
+      operationRequest.onerror = () => {
+        failure = operationRequest.error instanceof Error
+          ? operationRequest.error
+          : new Error('Unable to read sync outbox operation while recording conflict.')
+        transaction.abort()
+      }
+      transaction.oncomplete = () => resolve()
+      transaction.onerror = () => reject(failure ?? transaction.error ?? new Error('Sync conflict transaction failed.'))
+      transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('Sync conflict transaction aborted.'))
+    })
+  }
+
+  async listConflicts(accountId: string): Promise<readonly SyncConflictRecord[]> {
+    requireAccountId(accountId)
+    const database = await this.openDatabase()
+    return new Promise((resolve, reject) => {
+      const request = database.transaction(WORKSPACE_STORES.syncConflicts, 'readonly')
+        .objectStore(WORKSPACE_STORES.syncConflicts)
+        .index('by-account-detected')
+        .getAll(IDBKeyRange.bound(
+          [accountId, ''],
+          [accountId, INDEX_UPPER_BOUND],
+        ))
+      request.onsuccess = () => {
+        try {
+          const conflicts = (request.result as unknown[]).map((value) => {
+            if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+              throw new Error('Stored sync conflict row is malformed.')
+            }
+            const wrapper = value as Record<string, unknown>
+            const checked = validateSyncConflictRecord(wrapper.conflict)
+            if (
+              typeof wrapper.id !== 'string' ||
+              !checked.valid ||
+              !checked.value ||
+              wrapper.id !== checked.value.conflictId ||
+              checked.value.accountId !== accountId
+            ) {
+              throw new Error('Stored sync conflict failed validation.')
+            }
+            return checked.value
+          })
+          conflicts.sort((a, b) => a.detectedAt.localeCompare(b.detectedAt))
+          resolve(conflicts)
+        } catch (error) {
+          reject(error)
+        }
+      }
+      request.onerror = () => reject(request.error ?? new Error('Unable to list sync conflicts.'))
     })
   }
 
