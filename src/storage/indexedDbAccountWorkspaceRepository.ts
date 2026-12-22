@@ -136,6 +136,19 @@ function metadataKey(accountId: string, entityType: SyncEntityType, entityId: st
   })
 }
 
+const INDEX_UPPER_BOUND = String.fromCharCode(0xffff)
+
+function outboxAccountRange(accountId: string): IDBKeyRange {
+  return IDBKeyRange.bound([accountId, ''], [accountId, INDEX_UPPER_BOUND])
+}
+
+function metadataAccountRange(accountId: string): IDBKeyRange {
+  return IDBKeyRange.bound(
+    [accountId, '', ''],
+    [accountId, INDEX_UPPER_BOUND, INDEX_UPPER_BOUND],
+  )
+}
+
 function requireAccountId(accountId: string): void {
   if (typeof accountId !== 'string' || accountId.trim().length === 0) {
     throw new TypeError('An authenticated non-empty account ID is required.')
@@ -362,7 +375,7 @@ export class IndexedDbAccountWorkspaceRepository {
 
       const profileRequest = profiles.get(profileKey)
       const metadataRequest = metadataStore.get(metaId)
-      const outboxRequest = outbox.getAll()
+      const outboxRequest = outbox.index('by-account-enqueued').getAll(outboxAccountRange(accountId))
 
       let pending = 3
       let existingProfile: AccountBikeProfileRecord | null = null
@@ -499,7 +512,8 @@ export class IndexedDbAccountWorkspaceRepository {
           if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
           const wrapper = value as Record<string, unknown>
           const opValidation = validateSyncOutboxOperation(wrapper.operation)
-          if (typeof wrapper.id !== 'string' || !opValidation.valid || !opValidation.value) {
+          if (typeof wrapper.id !== 'string' || !opValidation.valid || !opValidation.value ||
+            opValidation.value.operationId !== wrapper.id || opValidation.value.accountId !== accountId) {
             fail(new Error('Stored sync outbox contains a malformed operation.'))
             break
           }
@@ -660,7 +674,8 @@ export class IndexedDbAccountWorkspaceRepository {
           if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
           const wrapper = value as Record<string, unknown>
           const checked = validateSyncOutboxOperation(wrapper.operation)
-          if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value) {
+          if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value ||
+            checked.value.operationId !== wrapper.id || checked.value.accountId !== accountId) {
             fail(new Error('Stored sync outbox contains a malformed operation.'))
             break
           }
@@ -1282,8 +1297,10 @@ export class IndexedDbAccountWorkspaceRepository {
         WORKSPACE_STORES.syncOutbox,
         WORKSPACE_STORES.syncMetadata,
       ], 'readonly')
-      const request = transaction.objectStore(WORKSPACE_STORES.syncOutbox).getAll()
-      const metadataRequest = transaction.objectStore(WORKSPACE_STORES.syncMetadata).getAll()
+      const request = transaction.objectStore(WORKSPACE_STORES.syncOutbox)
+        .index('by-account-enqueued').getAll(outboxAccountRange(accountId))
+      const metadataRequest = transaction.objectStore(WORKSPACE_STORES.syncMetadata)
+        .index('by-account-entity').getAll(metadataAccountRange(accountId))
       let pending = 2
       let outboxValues: unknown[] = []
       let metadataValues: unknown[] = []
@@ -1299,7 +1316,8 @@ export class IndexedDbAccountWorkspaceRepository {
             if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
             const wrapper = value as Record<string, unknown>
             const checked = validateSyncMetadata(wrapper.metadata)
-            if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value) {
+            if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value ||
+              checked.value.accountId !== accountId) {
               throw new Error('Stored sync metadata failed validation while reading the outbox.')
             }
             metadataById.set(wrapper.id, checked.value)
@@ -1310,7 +1328,8 @@ export class IndexedDbAccountWorkspaceRepository {
             .map((value) => {
               const wrapper = value as Record<string, unknown>
               const checked = validateSyncOutboxOperation(wrapper.operation)
-              if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value) {
+              if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value ||
+                checked.value.operationId !== wrapper.id || checked.value.accountId !== accountId) {
                 throw new Error('Stored sync outbox operation failed validation.')
               }
               return { id: wrapper.id, operation: checked.value }
@@ -1405,7 +1424,7 @@ export class IndexedDbAccountWorkspaceRepository {
       const outbox = transaction.objectStore(WORKSPACE_STORES.syncOutbox)
       const metadataStore = transaction.objectStore(WORKSPACE_STORES.syncMetadata)
       const operationRequest = outbox.get(operationId)
-      const allOperationsRequest = outbox.getAll()
+      const allOperationsRequest = outbox.index('by-account-enqueued').getAll(outboxAccountRange(accountId))
       let pending = 2
       let targetOperation: SyncOutboxOperation | null = null
       let storedOperations: StoredSyncOperation[] = []
