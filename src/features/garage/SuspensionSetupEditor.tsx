@@ -307,19 +307,20 @@ function SuspensionSetupEditor({ record, onSaveProfile }: SuspensionSetupEditorP
       return
     }
 
-    const created = createKinematicAnalysisRun(record.profile, record.revision, configurationId, {
-      id: makeId('analysis'),
-      name: record.profile.name + ' · ' + new Date().toLocaleString(),
-      solverRevision,
-      sweepDegrees: sweep,
-      sampleCount: 101,
-    })
-    if (!created.ok) {
-      setError(created.issues.join('\n'))
-      return
-    }
     setBusy(true)
     try {
+      const created = createKinematicAnalysisRun(record.profile, record.revision, configurationId, {
+        id: makeId('analysis'),
+        name: record.profile.name + ' · ' + new Date().toLocaleString(),
+        solverRevision,
+        sweepDegrees: sweep,
+        sampleCount: 101,
+      })
+      if (!created.ok) {
+        setError(created.issues.join('\\n'))
+        return
+      }
+
       await analysisRepository.create(created.run)
       const history = await analysisRepository.list(record.profile.id)
       setAnalysisHistory(history)
