@@ -278,9 +278,6 @@ export class AccountSyncCoordinator {
       const pendingRemaining = (await this.options.workspace.listAllOutbox(
         this.options.accountId,
       )).length
-      const pendingRemaining = (await this.options.workspace.listAllOutbox(
-        this.options.accountId,
-      )).length
 
       return {
         accountId: this.options.accountId,
