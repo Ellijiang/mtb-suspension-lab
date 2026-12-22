@@ -1350,9 +1350,27 @@ export class IndexedDbAccountWorkspaceRepository {
               }
               return { id: wrapper.id, operation: checked.value }
             })
+            .sort((a, b) =>
+              operationPriority(a.operation) - operationPriority(b.operation) ||
+              a.operation.enqueuedAt.localeCompare(b.operation.enqueuedAt) ||
+              a.operation.operationId.localeCompare(b.operation.operationId),
+            )
+
+          // Select the oldest operation for each entity before filtering retry
+          // times. A delayed create/update must block later writes/deletes for
+          // the same entity; otherwise a newer revision could bypass the
+          // operation whose remote acknowledgement it depends on.
+          const seenEntities = new Set<string>()
+          const firstPerEntity = ordered.filter(({ operation }) => {
+            const key = metadataKey(accountId, operation.entityType, operation.entityId)
+            if (seenEntities.has(key)) return false
+            seenEntities.add(key)
+            return true
+          })
+
+          const ready = firstPerEntity
             .filter(({ operation }) =>
-              operation.accountId === accountId &&
-              (operation.nextAttemptAt === null || operation.nextAttemptAt <= readyAt),
+              operation.nextAttemptAt === null || operation.nextAttemptAt <= readyAt,
             )
             .filter(({ operation }) => {
               const key = metadataKey(accountId, operation.entityType, operation.entityId)
@@ -1379,22 +1397,8 @@ export class IndexedDbAccountWorkspaceRepository {
               }
               return true
             })
-            .sort((a, b) =>
-              operationPriority(a.operation) - operationPriority(b.operation) ||
-              a.operation.enqueuedAt.localeCompare(b.operation.enqueuedAt),
-            )
-
-          // Only one operation per entity is returned at a time. In particular,
-          // profile updates must be acknowledged and rebased before the next
-          // revision is sent; a dependent AnalysisRun must wait for its source
-          // Bike Profile to exist remotely.
-          const seenEntities = new Set<string>()
-          const ready = ordered.filter(({ operation }) => {
-            const key = metadataKey(accountId, operation.entityType, operation.entityId)
-            if (seenEntities.has(key)) return false
-            seenEntities.add(key)
-            return true
-          }).slice(0, limit).map((item) => item.operation)
+            .slice(0, limit)
+            .map((item) => item.operation)
           resolve(ready)
         } catch (error) {
           reject(error)
