@@ -68,6 +68,7 @@ export default function AccountAccessPanel({
     }
 
     let active = true
+    let authEventReceived = false
     const publishSession = (session: Session | null) => {
       if (!active) return
       const next = sessionSummary(session)
@@ -79,12 +80,13 @@ export default function AccountAccessPanel({
     const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
       // Keep this callback synchronous. Supabase may emit auth events while
       // refreshing a token; asynchronous work belongs outside this callback.
+      authEventReceived = true
       publishSession(session)
     })
 
     void client.auth.getSession()
       .then(({ data, error: sessionError }) => {
-        if (!active) return
+        if (!active || authEventReceived) return
         if (sessionError) {
           setError(sessionError.message)
           publishSession(null)
