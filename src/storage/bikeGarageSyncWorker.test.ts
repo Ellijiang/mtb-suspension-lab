@@ -352,14 +352,13 @@ describe('BikeGarageSyncWorker', () => {
     const source = profile('worker-bike-lock', 'Lock Bike')
     await repository.saveBikeProfile(source, null, account)
     const remote = createRemoteRepositories()
-    let releaseGate!: () => void
-    let signalStarted!: () => void
-    const gate = new Promise<void>((resolve) => { releaseGate = resolve })
-    const startedPromise = new Promise<void>((resolve) => { signalStarted = resolve })
+    const controls: { releaseGate?: () => void; signalStarted?: () => void } = {}
+    const gate = new Promise<void>((resolve) => { controls.releaseGate = resolve })
+    const startedPromise = new Promise<void>((resolve) => { controls.signalStarted = resolve })
     // Replace the save method with a controllable in-flight operation.
     const originalSave = remote.bikeProfiles.save.bind(remote.bikeProfiles)
     remote.bikeProfiles.save = async (value, revision) => {
-      signalStarted()
+      controls.signalStarted?.()
       await gate
       return originalSave(value, revision)
     }
@@ -374,7 +373,7 @@ describe('BikeGarageSyncWorker', () => {
     while (!started) await Promise.resolve()
     const parallel = await worker.runOnce(account)
     expect(parallel.stoppedBecause).toBe('already-running')
-    releaseGate()
+    controls.releaseGate?.()
     expect((await pending).succeeded).toBe(1)
   })
 })
