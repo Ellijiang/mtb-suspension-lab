@@ -156,7 +156,7 @@ export class IndexedDbSyncRepository {
     const store = transaction.objectStore(WORKSPACE_STORES.syncMetadata)
     const request = accountId !== null && store.indexNames.contains('by-account-entity')
       ? store.index('by-account-entity').getAll(
-          IDBKeyRange.bound([accountId, '', ''], [accountId, '\\uffff', '\\uffff']),
+          IDBKeyRange.bound([accountId, '', ''], [accountId, String.fromCharCode(0xffff), String.fromCharCode(0xffff)]),
         )
       : store.getAll()
     const rows = await transactionResult(transaction, request)
