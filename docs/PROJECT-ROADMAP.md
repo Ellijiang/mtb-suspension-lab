@@ -86,11 +86,13 @@ Complete this focused hardening slice before expanding into the next product are
 
 **Private storage and account ownership**
 
-- The product requirement is a private personal library: a user's bikes are not public by default and are not visible to other users.
-- Keep the storage layer portable and repository-based so local persistence and future authenticated account storage can use the same project/bike schema.
-- The current application has local IndexedDB persistence, not user accounts or cloud synchronization. Do not describe local device storage as account-backed cloud storage.
-- Research and choose the authentication, backend and database approach before promising multi-device account sync. The first usable private-library workflow should not be blocked by a public forum.
-- Make export available regardless of whether the record is stored locally or in a user account.
+- The first usable Personal Bike Garage is intended to be private and account-backed: a signed-in user can access their own bike records across devices. This is part of the 0.8.0 target, not a public-forum feature.
+- Evaluate and choose the authentication, backend and database approach early in 0.8.0, before committing to the persistence implementation.
+- Enforce owner isolation at the backend/database layer; test cross-user reads, writes, deletes, export and unauthenticated access. Hiding UI controls is not a security boundary.
+- Keep IndexedDB as a local cache/offline workspace and use a repository abstraction so local and cloud storage share the same BikeProfile schema.
+- Treat sync conflicts, retry behavior, backups and account deletion/export as explicit requirements.
+- Make full JSON export available regardless of whether the record is stored locally or in the user's account.
+- If cloud sync is not yet available in a development build, label the storage clearly as local-only. Do not describe local device storage as account-backed cloud storage.
 
 **Geometry and provenance**
 
@@ -166,7 +168,7 @@ Complete this focused hardening slice before expanding into the next product are
 ### 1.0.0 — Stable Core Release
 
 - Complete V1 workflows across Home, Geometry, Kinematics, Suspension foundations and Learn.
-- Stable private bike library and project persistence, with dependable import/export and schema migration.
+- Stable private account-backed bike library, local offline cache and project persistence, with dependable import/export and schema migration.
 - Complete Chinese localization and responsive desktop/mobile workflows.
 - Verified calculation, simulation assumptions and data provenance.
 - Accessibility, browser compatibility, performance and real-device QA.
