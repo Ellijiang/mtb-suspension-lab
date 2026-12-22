@@ -89,12 +89,20 @@ test('creates a measured Single Pivot setup and saves an immutable analysis run'
   await expect(page.getByText(/M · Rear suspension/)).toBeVisible()
 
   await page.getByRole('button', { name: 'Run & save analysis' }).click()
-  await expect.poll(async () => {
-    const success = await page.locator('.garage-inline-success').textContent()
-    if (success?.includes('Analysis snapshot saved')) return 'success'
-    const error = await page.locator('.garage-error').textContent()
-    return error ? 'error: ' + error : 'pending'
-  }).toBe('success')
+  try {
+    await expect.poll(async () => {
+      const success = await page.locator('.garage-inline-success').textContent()
+      if (success?.includes('Analysis snapshot saved')) return 'success'
+      const error = await page.locator('.garage-error').textContent()
+      const stage = await page.locator('.garage-inline-success').textContent()
+      return error ? 'error: ' + error : stage || 'pending'
+    }).toBe('success')
+  } catch (reason) {
+    console.log('Bike Garage analysis message:', await page.locator('.garage-inline-success').textContent())
+    console.log('Bike Garage analysis error:', await page.locator('.garage-error').textContent())
+    console.log('Bike Garage analysis section:', (await page.locator('.suspension-setup').innerText()).slice(-2200))
+    throw reason
+  }
   await expect(page.getByText('Saved analysis snapshots').locator('..').getByText('1')).toBeVisible()
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export JSON' }).last().click()
