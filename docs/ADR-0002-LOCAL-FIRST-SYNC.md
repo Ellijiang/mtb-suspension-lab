@@ -1,6 +1,6 @@
 # ADR-0002 — Local-first synchronization for private Bike Garage
 
-**Status:** Proposed architecture; not implemented.  
+**Status:** Proposed sync architecture; the Auth/PostgREST session and repository adapter foundation is implemented, but sync itself is not.  
 **Date:** 2026-12-23  
 **Scope:** 0.8.0 account-backed Bike Garage and AnalysisRun history.  
 **Depends on:** ADR-0001 and the local Supabase database/Auth/PostgREST proof of concept.
@@ -105,7 +105,7 @@ A conflict must preserve both versions until the user decides. Unknown fields an
 
 ## Session and request lifecycle
 
-The current PostgREST client accepts a SupabaseSessionProvider. Production integration must supply a provider backed by the official Supabase Auth client/session lifecycle, including token refresh and sign-out events. The custom HTTP client must receive a current access token for every operation. It must never store, import or accept a service-role/secret key.
+The current PostgREST client accepts a SupabaseSessionProvider. A structural SupabaseAuthSessionProvider adapter is now implemented: it maps the official Auth client's getSession result to the repository session contract and propagates refresh/session errors. Production integration must supply a real Supabase Auth client and handle sign-out events. The official SDK's getSession path refreshes sessions when necessary; the custom HTTP client receives a current access token for every operation. It must never store, import or accept a service-role/secret key. The Auth provider adapter is unit-tested, but no login UI or Supabase Auth SDK instance is currently wired into the application.
 
 The Supabase JavaScript client currently documents automatic refresh through autoRefreshToken and session refresh through getSession / refreshSession. A hand-written adapter must not assume access tokens remain valid indefinitely.
 
