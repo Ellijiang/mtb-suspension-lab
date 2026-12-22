@@ -155,7 +155,7 @@ describe('shared IndexedDB workspace', () => {
 
     const database = await openWorkspaceDatabase(name)
     try {
-      expect(database.version).toBe(4)
+      expect(database.version).toBe(WORKSPACE_DATABASE_VERSION)
       expect(await readAll(database, WORKSPACE_STORES.bikeProfiles)).toEqual([{
         id: 'retained-v2-bike',
         revision: 2,
@@ -263,7 +263,7 @@ describe('shared IndexedDB workspace', () => {
 
     const database = await openWorkspaceDatabase(name)
     try {
-      expect(database.version).toBe(4)
+      expect(database.version).toBe(WORKSPACE_DATABASE_VERSION)
       const metadataStore = database.transaction(WORKSPACE_STORES.syncMetadata, 'readonly')
         .objectStore(WORKSPACE_STORES.syncMetadata)
       const outboxStore = database.transaction(WORKSPACE_STORES.syncOutbox, 'readonly')
