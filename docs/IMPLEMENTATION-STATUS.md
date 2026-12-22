@@ -9,23 +9,32 @@
 
 ### Implemented in source
 
-- Added `BikeProfileDocument v1` with identity, coordinate systems, frame sizes, suspension models/topologies, configurations, installed components and geometry provenance.
-- Added a runtime validator with path-specific issues, reference checks, explicit unit/coordinate conventions, solver capability gating and preservation of unknown extension fields.
-- Added a JSON Schema draft 2020-12 document at `schemas/bike-profile.v1.schema.json`.
-- Added synthetic fixtures for a two-size Single Pivot example and a Four-bar coupler-axle example. These are test data only, not manufacturer specifications.
-- Added an explicit bridge from Bike Profile configurations to the current Single Pivot/Four-bar solvers. The adapter requires one rear shock with a known positive stroke and refuses unsupported topology or non-top-out references.
-- Added validated Bike Profile JSON import/export.
-- Added an IndexedDB repository for multiple private local bike profiles. It uses compare-and-swap revisions for create/update/delete so stale local edits cannot silently overwrite newer records.
-- Added ProjectDocument v1 migration to a standalone study document. The migration preserves a complete legacy snapshot and does not fabricate a Bike Profile.
-- Added initial automated tests for schema constraints, multi-size/configuration relationships, solver mapping, migration, import/export and revision conflicts.
+- **Bike Profile v1 domain contract**: identity, multiple frame sizes, coordinate systems, frame geometry, suspension topologies, configurations, components and per-field geometry provenance.
+- **Versioned schemas**: Bike Profile JSON Schema at `schemas/bike-profile.v1.schema.json` and immutable AnalysisRun schema at `schemas/analysis-run.v1.schema.json`; both use JSON Schema draft 2020-12.
+- **Runtime validation**: path-specific errors, cross-object references, units and coordinate-system consistency, unique configuration state selections, unsupported topology gating and extension-field preservation.
+- **Bike Garage UI**: create/rename/edit multiple bike profiles, add frame sizes, view geometry fields, import/export Bike Profile JSON and delete with revision protection. Profiles are clearly labelled local-only.
+- **Suspension setup**: enter Single Pivot or the currently supported four-bar coupler-axle geometry, choose frame size, add a rear-shock stroke and save the model/configuration. Manually entered geometry and shock data are marked unverified.
+- **Solver bridge**: selected Bike Profile configurations map into the existing Single Pivot and Four-bar solvers. Missing shock stroke, unsupported topology and non-top-out reference states are refused rather than guessed.
+- **AnalysisRun v1**: create an immutable analysis snapshot containing the selected bike revision, frame size, configuration, suspension geometry, observations, solver inputs, solver adapter/source SHA, metric definitions, samples and diagnostics.
+- **Analysis history and exchange**: local IndexedDB create-only AnalysisRun repository, profile-filtered history, validated JSON import/export and downloadable `.analysis.json` files.
+- **Legacy migration**: ProjectDocument v1 becomes a standalone study with a full retained legacy snapshot; it is not mislabelled as a complete Bike Profile.
+- **CI provenance**: both the production build and Playwright Vite server receive the exact Git commit SHA. An AnalysisRun cannot be created if a build does not provide a valid 40-character hexadecimal SHA.
 
 ### Verification
 
-- GitHub Actions Run #136 (workflow run ID `51091772734`) passed typecheck, unit tests, production build and all five Chromium E2E tests on commit `0b9089cedfa200e13bef382ffcd11f2ab6910d42`. That run reported 58 unit tests and 5 E2E tests.
-- The solver-adapter code, revision-aware IndexedDB repository, import/export path and regression tests passed GitHub Actions Run #139 (workflow run ID `51092133108`) on commit `45d7366a29df6a9996ff2759107d1ab0c07d8f6c`: typecheck, 63 unit tests, production build and all 5 Chromium E2E tests completed successfully.
-- The current local IndexedDB repository is private to the browser profile only. It is not account-backed cloud storage.
-- The Bike Garage UI, account authentication, cloud sync, two-account RLS tests, AnalysisRun persistence, full dynamic ride simulation and real-device iOS Safari QA are not implemented yet.
-- `main` remains unchanged; no PR or merge has been opened.
+- GitHub Actions **Run #203** (workflow run ID `51101997425`) passed on commit `a948c35e436619bd582c644e58a512a460fa91fc`.
+- All verification stages passed: TypeScript typecheck, **81 unit tests across 11 test files**, production build with exact source revision and **10 Chromium Playwright E2E tests**.
+- Browser coverage includes profile creation/editing, frame-size management, Bike Profile import/export, Single Pivot setup, solver execution, immutable AnalysisRun save, AnalysisRun JSON export, the existing Four-bar editor flows and a 390px mobile viewport overflow check.
+- The mobile test is a Chromium responsive-viewport check; it is not physical iPhone/iPad Safari or touch-hardware acceptance.
+
+### Explicitly not implemented / not yet verified
+
+- No account authentication, account-backed cloud storage, cross-device sync or production Supabase/Appwrite deployment. IndexedDB is local to the browser profile.
+- No two-account RLS/permission test, account export/delete/restore flow or target-network latency proof-of-concept.
+- No manufacturer-verified OEM pivot-coordinate model. Synthetic fixtures and user-entered suspension geometry are not manufacturer data.
+- No complete front-fork model, world/ground-frame whole-bike simulation, tyre contact solver or force-based dynamic ride simulation.
+- No real-device iOS Safari/iPadOS touch validation or full desktop browser matrix.
+- `main` remains unchanged; no PR, merge or 0.8.0 public release has been created.
 
 ## Verified baseline
 
