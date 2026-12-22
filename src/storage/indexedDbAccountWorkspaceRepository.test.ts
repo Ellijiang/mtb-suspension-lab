@@ -210,6 +210,30 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
     expect(await repository.getAnalysisRun(accountA, run.id)).not.toBeNull()
   })
 
+  it('does not let a newer profile revision bypass an earlier retry-delayed operation', async () => {
+    const source = profile('bike-outbox-order', 'Revision 1')
+    const first = await repository.saveBikeProfile(source, null, accountA)
+    const firstOperation = (await repository.listOutbox(accountA))[0]
+    await repository.markOperationFailure(
+      accountA,
+      firstOperation.operationId,
+      'transient',
+      { code: 'network-timeout', message: 'Temporary offline.' },
+      '2099-01-01T00:00:00.000Z',
+    )
+
+    await repository.saveBikeProfile(
+      { ...source, name: 'Revision 2', updatedAt: '2026-12-23T00:02:00.000Z' },
+      first.revision,
+      accountA,
+    )
+
+    expect(await repository.listOutbox(accountA, { readyAt: '2026-12-23T23:59:59.000Z' }))
+      .toEqual([])
+    expect((await repository.listOutbox(accountA, { readyAt: '2100-01-01T00:00:00.000Z' }))
+      .map((item) => item.operationId)).toEqual([firstOperation.operationId])
+  })
+
   it('uses retry timestamps for transient failures and blocks conflicts', async () => {
     const source = profile('bike-failure-state', 'Failure Test')
     const saved = await repository.saveBikeProfile(source, null, accountA)
