@@ -376,7 +376,7 @@ describe('AccountSyncCoordinator', () => {
     const bike = makeProfile('single-flight-bike')
     await repository.saveBikeProfile(bike, null, accountA)
 
-    let release = () => undefined
+    let release: () => void = () => {}
     profiles.waitBeforeSave = new Promise<void>((resolve) => {
       release = resolve
     })
