@@ -310,3 +310,10 @@ h1 em{font-style:normal;color:#84958a}
   .garage-storage-switch button{padding:7px 6px;font-size:7px}
   .account-access-popover{position:fixed;top:76px;right:15px;max-height:calc(100vh - 95px);overflow:auto}
 }
+
+.account-conflicts{margin-top:12px;padding:10px;border:1px solid #eadfce;border-radius:3px;background:#fbf8f2}
+.account-conflicts>strong{display:block;color:#7b6444;font:600 10px Manrope,sans-serif}
+.account-conflicts>p{margin:6px 0 9px;color:#8d806b;font-size:8px;line-height:1.6}
+.account-conflict-item{display:grid;gap:4px;padding:8px 0;border-top:1px solid #eee5d8}
+.account-conflict-item span{color:#716048;font-size:9px;font-weight:600}
+.account-conflict-item small,.account-conflicts>small{color:#948772;font-size:8px;line-height:1.5}
