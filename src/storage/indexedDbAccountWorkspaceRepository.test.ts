@@ -71,15 +71,13 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
       first.revision,
       accountA,
     )
-    const secondOperation = (await repository.listOutbox(accountA))[0]
     expect(second.revision).toBe(2)
-    expect(secondOperation.operationId).not.toBe(firstOperation.operationId)
-    expect(secondOperation.localRevision).toBe(1)
+    expect((await repository.listOutbox(accountA))[0].operationId).toBe(firstOperation.operationId)
 
     await repository.acknowledgeProfileUpsert(accountA, firstOperation.operationId, 1)
-    const rebased = (await repository.listOutbox(accountA))[0]
-    expect(rebased.operationId).toBe(secondOperation.operationId)
-    expect(rebased).toMatchObject({ action: 'upsert', localRevision: 2, baseRemoteRevision: 1 })
+    const secondOperation = (await repository.listOutbox(accountA))[0]
+    expect(secondOperation.operationId).not.toBe(firstOperation.operationId)
+    expect(secondOperation).toMatchObject({ action: 'upsert', localRevision: 2, baseRemoteRevision: 1 })
 
     await repository.acknowledgeProfileUpsert(accountA, secondOperation.operationId, 2)
     expect(await repository.getSyncMetadata(accountA, 'bike-profile', source.id)).toMatchObject({
