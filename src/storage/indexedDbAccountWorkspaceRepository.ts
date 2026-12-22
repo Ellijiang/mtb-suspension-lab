@@ -1123,7 +1123,8 @@ export class IndexedDbAccountWorkspaceRepository {
             if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
             const wrapper = value as Record<string, unknown>
             const checked = validateSyncMetadata(wrapper.metadata)
-            if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value) {
+            if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value ||
+              checked.value.accountId !== accountId) {
               throw new Error('Stored sync metadata failed validation while listing account Bike Profiles.')
             }
             metadataById.set(wrapper.id, checked.value)
@@ -1217,7 +1218,8 @@ export class IndexedDbAccountWorkspaceRepository {
       ], 'readonly')
       const runsRequest = transaction.objectStore(WORKSPACE_STORES.accountAnalysisRuns)
         .index('by-account-domain-id').getAll(accountEntityRange(accountId))
-      const metadataRequest = transaction.objectStore(WORKSPACE_STORES.syncMetadata).getAll()
+      const metadataRequest = transaction.objectStore(WORKSPACE_STORES.syncMetadata)
+        .index('by-account-entity').getAll(metadataAccountRange(accountId))
       let pending = 2
       let runValues: unknown[] = []
       let metadataValues: unknown[] = []
@@ -1230,7 +1232,8 @@ export class IndexedDbAccountWorkspaceRepository {
             if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
             const wrapper = value as Record<string, unknown>
             const checked = validateSyncMetadata(wrapper.metadata)
-            if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value) {
+            if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value ||
+              checked.value.accountId !== accountId) {
               throw new Error('Stored sync metadata failed validation while listing account AnalysisRuns.')
             }
             metadataById.set(wrapper.id, checked.value)
