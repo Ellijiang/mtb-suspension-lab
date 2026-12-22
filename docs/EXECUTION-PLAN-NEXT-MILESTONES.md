@@ -33,7 +33,7 @@
 - AnalysisRun v1 不可变快照、独立 JSON Schema、IndexedDB 历史和 JSON 导出。
 - Supabase 本地数据库 migration、36 项 pgTAP 权限断言、双 Auth 用户 + PostgREST HTTP 验证。
 - Supabase PostgREST client、结构化 Auth session provider、Bike Profile revision-CAS repository、AnalysisRun create-only repository；尚未连接 UI。
-- 最新完全通过的 CI Run #266（ID `51112242600`）：TypeScript、95 项单元测试（14 files）、生产构建、10 项 Chromium E2E、本地 Supabase migration、36 项 pgTAP 断言和双账号 Auth/PostgREST API 测试均通过。Ajv 完整 JSON Schema 验证为刚加入的独立切片，待 Run #276 确认。
+- 最新完全通过的 CI Run #284（ID `51118428911`），commit `9fbef04b62b8034a5b9bf16d1dd6828cd6e30d41`：TypeScript、109 项单元测试（16 files）、生产构建、10 项 Chromium E2E、本地 Supabase migration、36 项 pgTAP 断言和双账号 Auth/PostgREST API 测试均通过；Ajv draft 2020-12 完整 Schema 验证与 sync domain contract tests 均已纳入该次测试。
 
 ### 当前明确缺口
 
@@ -47,7 +47,7 @@
 - 没有已验证的 COMMENCAL OEM linkage pivot 坐标模型。
 - 真实 iPhone Safari、iPadOS Safari 触控和完整桌面浏览器矩阵尚未验收。
 
-**当前 CI 基线：** 最新完全通过的 Run #266（ID `51112242600`），代码 commit `8ae64f2136a4c81687f5bbb3e678dde509e3565c`：typecheck、95 unit tests（14 files）、production build、10 Chromium E2E、2 pgTAP files / 36 assertions 和 1 个本地 Auth/PostgREST 双账号集成测试全部通过。Ajv draft 2020-12 完整 Schema 验证在 Run #276 单独验收中。浏览器测试的 390px 检查不等于真实 iPhone/iPad Safari 验收。
+**当前 CI 基线：** 最新完全通过的 Run #284（ID `51118428911`），commit `9fbef04b62b8034a5b9bf16d1dd6828cd6e30d41`：typecheck、109 unit tests（16 files）、production build、10 Chromium E2E、2 pgTAP files / 36 assertions、1 个本地 Auth/PostgREST 双账号集成测试全部通过。Ajv draft 2020-12 schema tests 覆盖 Single Pivot/Four-bar Bike Profile 与 AnalysisRun 分支；sync tests 覆盖账号隔离 metadata 与 outbox payload contract。浏览器测试的 390px 检查不等于真实 iPhone/iPad Safari 验收。
 
 ### 0.8.0 domain foundation — implemented local workflow
 
@@ -93,7 +93,9 @@ The following source is committed on `0.8.0-domain-foundation`:
 
 **已落入代码：** AnalysisRun v1 不可变契约及独立 JSON Schema；保存时要求精确 40 位 Git SHA。
 
-**仍需补强：** 完整字段数据字典审查、真实型号数据映射和 schema/runtime-validator 自动一致性测试。
+**已通过 CI 的外部 JSON Schema 验证：** Ajv draft 2020-12 + formats 对完整 Single Pivot/Four-bar Bike Profile 和两种 AnalysisRun 结果分支执行校验，并测试无效载荷拒绝。
+
+**仍需补强：** 完整字段数据字典审查、真实型号数据映射和长期 schema/runtime-validator 一致性回归。
 
 必须持续遵守以下领域对象及关系：
 
@@ -118,9 +120,9 @@ The following source is committed on `0.8.0-domain-foundation`:
 
 ### P0.3 JSON 文件契约
 
-**已落入代码：** Bike Profile v1 JSON Schema、运行时校验器、JSON import/export、旧 ProjectDocument v1 的独立 StandaloneStudy 迁移。
+**已落入代码并通过 CI：** Bike Profile v1 JSON Schema、AnalysisRun v1 JSON Schema、运行时校验器、JSON import/export、旧 ProjectDocument v1 的独立 StandaloneStudy 迁移。Ajv draft 2020-12 + formats 校验完整 Single Pivot/Four-bar Bike Profile 与 AnalysisRun fixture，并拒绝错误的 SHA 和结果分支。
 
-**仍需完成：** 引入正式 JSON Schema validator 对完整 fixture 做 schema validation；校验 JSON Schema 与 runtime validator 的规则一致性；完善导入预览和用户界面字段级错误定位。
+**仍需完成：** schema/runtime validator 的持续一致性回归、导入预览和用户界面字段级错误定位。
 
 交付：
 - 可读、带 document type 和 schema version 的 Bike Profile JSON。
@@ -254,9 +256,18 @@ The following source is committed on `0.8.0-domain-foundation`:
 - session 由 `SupabaseSessionProvider` 注入。真实 Auth SDK/session refresh、登录 UI、云端/本地切换和离线 outbox 仍未实现。
 - 两个仓储适配器有独立单元测试；这些测试模拟 PostgREST 响应。实际 Auth/PostgREST HTTP 安全则由单独的 CI 集成脚本验证。
 
-**最新验证：** GitHub Actions Run #253（ID `51110568054`）全绿：89 unit tests / 13 files、10 Chromium E2E、migration、2 pgTAP files / 36 assertions、1 个本地 Auth + PostgREST 双账号集成测试。完整证据及适配器边界见 `supabase/README.md` 与 `docs/IMPLEMENTATION-STATUS.md`。
+**Sync domain contract 已实现并通过 CI（不代表 sync 已落地）：**
 
-**未完成：** 这仍然是本地 Supabase CLI 环境，不是托管项目或用户账号功能。仍需在托管候选项目中复测 Auth/Data API 权限，比较目标网络表现、部署地区、成本、备份和恢复流程，再决定是否用 Supabase 作为生产服务。
+- `src/domain/sync.ts` 定义按 account/entity namespace 区分的 SyncMetadata 和 SyncOutboxOperation。
+- Profile outbox 保存 payload snapshot、local revision 和 base remote revision；创建与更新沿用 null/positive remote revision 语义；删除必须携带最后已知 remote revision。
+- AnalysisRun outbox 只允许 create/delete，快照不可变且无本地/远端 revision。
+- 未认领本地档案的 accountId 必须为 null、状态只能 local-only，不能登录时悄悄归到当前账号。
+- Runtime validator 拒绝错误的文档版本、非法 payload、ID 不匹配和不可能的 revision/state 组合。
+- 当前只是领域契约与纯函数校验；没有 sync metadata/outbox IndexedDB store、原子 enqueue、重试调度、分页拉取、同步 planner 或冲突 UI。
+
+**最新验证：** GitHub Actions Run #284（ID `51118428911`）全绿：109 unit tests / 16 files、10 Chromium E2E、production build、migration、2 pgTAP files / 36 assertions、1 个本地 Auth + PostgREST 双账号集成测试。Ajv draft 2020-12 完整 schema validation 和 sync domain tests 均包含在本次 run。
+
+**未完成：** 这仍然是本地 Supabase CLI 环境，不是托管项目或用户账号功能。仍需实现持久 sync metadata/outbox、原子写入、断网恢复、分页、冲突保留/人工解决，以及在托管候选项目中复测 Auth/Data API 权限、备份恢复和杭州目标网络表现。是否把 Supabase 作为生产服务仍需根据 Supabase/Appwrite/Firebase 的 region/latency 比较再决定。
 
 ### P3.2 安全验收
 
