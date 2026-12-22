@@ -1,7 +1,7 @@
 # MTB Suspension Lab — 下一阶段执行计划
 
-**制定日期：** 2026-12-22  
-**计划状态：** P2 本地车库与分析工作流已实现并通过 CI；P3 云端账号及 P1 可靠性工作仍未完成  
+**制定日期：** 2026-12-23  
+**计划状态：** P2 本地车库/分析工作流已通过 CI；P3 本地 Supabase DB、Auth/API 双账号 POC 已通过；云端仓储适配器已实现并单测，UI 登录/同步尚未接入  
 **当前执行分支：** 0.8.0-domain-foundation  
 **上游稳定基线：** 0.7.0-engineering-foundation  
 **产品方向与验收：** Elliot  
@@ -26,24 +26,28 @@
 - React + TypeScript + Vite 工程基础。
 - 独立 Single Pivot 和初始 Planar Four-bar 求解器。
 - 后轴轨迹、避震器长度/压缩量、垂直杠杆比、路径运动比和瞬时中心。
-- 四连杆机构图、参数输入和 SVG 节点拖动。
-- IndexedDB 单工作区 Save/Load；底层 store 已具备 list/get/delete 方法。
-- 32 项单元测试、5 项 Chromium Playwright E2E。
-- CI：typecheck、unit tests、production build 和 Chromium E2E 全部通过。
+- 交互式机构图、参数输入和 SVG 节点拖动。
+- Bike Profile v1 领域模型、运行时校验、JSON Schema、JSON 导入/导出。
+- Bike Garage 本地 UI：多车建档、尺码、身份/几何资料编辑、导入/导出和删除。
+- Suspension Setup：Single Pivot 与当前 Four-bar coupler-axle 几何录入，支持配置到现有求解器。
+- AnalysisRun v1 不可变快照、独立 JSON Schema、IndexedDB 历史和 JSON 导出。
+- Supabase 本地数据库 migration、36 项 pgTAP 权限断言、双 Auth 用户 + PostgREST HTTP 验证。
+- Supabase PostgREST client、Bike Profile revision-CAS repository、AnalysisRun create-only repository；尚未连接 UI。
+- CI：TypeScript、89 项单元测试、生产构建、10 项 Chromium E2E、本地 Supabase migration/pgTAP 和双账号 Auth/API 测试均通过。
 
 ### 当前明确缺口
 
-- 目前 ProjectDocument v1 表示一个运动学工作区，不是完整自行车档案。
-- App UI 的 Save/Load 固定使用 active-project，尚无真正车库列表。
-- 尚无 BikeProfile、FrameSize、BikeConfiguration、ComponentInstance、GeometryObservation 等正式领域模型。
-- 当前没有用户认证、云端账号存储或跨设备同步。
-- 当前四连杆后轴点仍固定建模在 coupler；不能把当前 solver 宣称为任意四连杆/六连杆通用求解器。
+- 没有托管 Supabase 项目、生产登录 UI 或账号会话生命周期接入。
+- Supabase 云端仓储虽然已实现并单测，但尚未接入 Bike Garage；当前实际运行仍只使用 IndexedDB。
+- 没有离线 outbox、冲突解决、跨设备增量同步、账号导出/删除和生产备份恢复流程。
+- 没有在托管 Data API 上进行双账号安全验收，也未完成杭州目标网络 DNS/TLS/登录/CRUD p95 测量或地区决策。
+- 当前四连杆后轴点仍固定建模在 coupler；不能宣称为任意四连杆/六连杆通用求解器。
 - 没有完整前叉/前悬架模型、地面坐标整车姿态或地形接触求解。
 - 没有经过验证的车手/整车时域动态模拟。
-- 车型资料与 OEM pivot 坐标不是同一种数据成熟度；目前没有已验证的 COMMENCAL OEM linkage 坐标模型。
+- 没有已验证的 COMMENCAL OEM linkage pivot 坐标模型。
 - 真实 iPhone Safari、iPadOS Safari 触控和完整桌面浏览器矩阵尚未验收。
 
-当前工程验证：最新完整 CI 为 Run #203（ID `51101997425`），commit `a948c35e436619bd582c644e58a512a460fa91fc`，通过 TypeScript typecheck、81 unit tests（11 个 test files）、production build 和 10 Chromium E2E tests。E2E 包含 Bike Garage、Single Pivot setup、AnalysisRun save/export 和 390px responsive viewport。真实 iPhone/iPad Safari 和云端账号授权不在该 CI 覆盖范围内。测试数量不等同于功能已经完成。
+**当前 CI 基线：** Run #253（ID `51110568054`），commit `5a1303a820dd0233b7cd2bea519370f0de08e279`：typecheck、89 unit tests（13 files）、production build、10 Chromium E2E、2 pgTAP files / 36 assertions 和 1 个本地 Auth/PostgREST 双账号集成测试全部通过。浏览器测试的 390px 检查不等于真实 iPhone/iPad Safari 验收。
 
 ### 0.8.0 domain foundation — implemented local workflow
 
@@ -229,7 +233,7 @@ The following source is committed on `0.8.0-domain-foundation`:
 
 ### P3.1 后端验证顺序
 
-**当前研究结论：** Supabase 是首个 POC 候选；本地 Postgres/RLS 实验已通过，但生产选型仍未完成。Appwrite 与 Firebase 保留为对照，不因本地 POC 通过就忽略其他提供商。
+**当前研究结论：** Supabase 仍是首个生产候选，但没有完成生产选型。Appwrite 与 Firebase 保留为对照；本地 POC 通过并不自动代表应购买或部署 Supabase 托管服务。
 
 **已完成的本地 POC：**
 
@@ -240,10 +244,17 @@ The following source is committed on `0.8.0-domain-foundation`:
 - AnalysisRun 为 create-only：拥有者可 SELECT/DELETE，但没有 UPDATE grant 或 UPDATE policy。
 - AnalysisRun 写入时由 RLS policy 检查 source_profile_id 是否属于当前用户。
 - pgTAP 覆盖匿名用户、两个独立 JWT subject、owner_id/source parent 篡改、stale revision 和历史记录保留。
+- 双账号本地 Auth + PostgREST 测试会创建两个临时 Auth 用户，分别登录获取 JWT，直接通过 REST API 测试真实用户权限。
 
-GitHub Actions Run #214（ID `51103944619`）已通过：本地栈启动、migration reset/apply 成功，**2 个 pgTAP 文件 / 36 个数据库权限断言全部通过**。随后 Run #230（ID `51106834907`）进一步通过了本地 Auth + PostgREST HTTP 测试：真实创建两个临时 Auth 用户、分别登录拿到独立 JWT，并从 REST API 验证资料隔离、owner_id 伪造、revision CAS、匿名拒绝、跨账号 source profile 拒绝、AnalysisRun 不可修改和源车删除后快照保留。Run #230 同时通过完整应用 CI：81 unit + 10 Chromium E2E。
+**应用适配器已实现（但尚未接入 UI）：**
 
-GitHub Actions Run #230（ID `51106834907`）又通过了本地 Auth + PostgREST HTTP 集成：创建两个临时用户、分别登录拿到 JWT，实际走 REST API 检验资料插入/读取/更新/删除隔离、revision CAS 与旧版本 no-op、匿名拒绝、owner_id/source bike 伪造拒绝、AnalysisRun 只能创建/读/删，以及源车删除后历史快照保留。Node 集成测试 1 passed / 0 failed。Run #230 同时通过应用 81 unit + 10 Chromium E2E 和数据库 36 pgTAP assertions。
+- `SupabaseRestClient`：只使用 publishable key + 当前用户 access token；不包含 service-role 或 admin 能力。
+- `SupabaseBikeProfileRepository`：实现现有 `BikeProfileRepository`，包含创建、读取、列表、revision compare-and-swap 更新和 revision 保护删除。
+- `SupabaseAnalysisRunRepository`：实现现有 `AnalysisRunRepository`，只创建、读取、按 profile 筛选列表和删除，不提供更新。
+- session 由 `SupabaseSessionProvider` 注入。真实 Auth SDK/session refresh、登录 UI、云端/本地切换和离线 outbox 仍未实现。
+- 两个仓储适配器有独立单元测试；这些测试模拟 PostgREST 响应。实际 Auth/PostgREST HTTP 安全则由单独的 CI 集成脚本验证。
+
+**最新验证：** GitHub Actions Run #253（ID `51110568054`）全绿：89 unit tests / 13 files、10 Chromium E2E、migration、2 pgTAP files / 36 assertions、1 个本地 Auth + PostgREST 双账号集成测试。完整证据及适配器边界见 `supabase/README.md` 与 `docs/IMPLEMENTATION-STATUS.md`。
 
 **未完成：** 这仍然是本地 Supabase CLI 环境，不是托管项目或用户账号功能。仍需在托管候选项目中复测 Auth/Data API 权限，比较目标网络表现、部署地区、成本、备份和恢复流程，再决定是否用 Supabase 作为生产服务。
 
@@ -258,14 +269,22 @@ GitHub Actions Run #230（ID `51106834907`）又通过了本地 Auth + PostgREST
 6. 删除源 Bike Profile 不会删除对应 AnalysisRun 快照。
 7. 两个临时 Auth 用户通过不同 JWT 调用真实 PostgREST API，确认 Auth → API gateway → RLS 整条本地链路有效。
 
+**适配器单测已通过：**
+1. REST 请求只包含 publishable key 和当前用户 JWT。
+2. 无登录 session 时拒绝发送请求。
+3. Bike Profile create/read/list/CAS update/delete 的行数据映射和 revision 行为经过 mock REST 单测。
+4. AnalysisRun create/read/list/delete、重复 ID 拒绝和 create-only（不发 PATCH）经过 mock REST 单测。
+
 **托管服务仍需验证：**
 1. 在托管候选项目中用两个正式测试账号、独立浏览器会话和 public/publishable key 复测 Data API。
 2. 直接 HTTP 篡改 ID/owner/source profile，确认接口拒绝或返回空结果。
-3. 导出仅包含当前用户拥有的数据；验证账号删除、备份、恢复。
-4. 并发编辑在真实 API 层返回明确 revision conflict。
-5. 如果启用标定照片，验证 Storage private bucket 的独立对象授权。
-6. service-role/server secret 永不进入浏览器 bundle。
-7. 在杭州目标网络上测试 DNS、TLS、登录、CRUD、导出和 p95 延迟，覆盖中国移动 5G 与固定宽带。
+3. 将云端仓储接入 UI 后，验证登录、刷新 token、登出和会话过期。
+4. 实现并测试 IndexedDB 离线 outbox、上传/下载增量同步、revision 冲突解决和断网恢复。
+5. 导出仅包含当前用户拥有的数据；验证账号删除、备份、恢复。
+6. 并发编辑在真实 API 层返回明确 revision conflict。
+7. 如果启用标定照片，验证 Storage private bucket 的独立对象授权。
+8. service-role/server secret 永不进入浏览器 bundle。
+9. 在杭州目标网络上测试 DNS、TLS、登录、CRUD、导出和 p95 延迟，覆盖中国移动 5G 与固定宽带。
 
 ### P3.3 本地与云端行为
 
