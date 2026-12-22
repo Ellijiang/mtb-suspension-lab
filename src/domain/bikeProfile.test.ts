@@ -28,7 +28,7 @@ describe('Bike Profile document contract', () => {
   })
 
   it('rejects unsupported document versions instead of silently migrating them', () => {
-    const invalid = clone(syntheticSinglePivotProfile) as {
+    const invalid = clone(syntheticSinglePivotProfile) as unknown as {
       schemaVersion: number
       [key: string]: unknown
     }
