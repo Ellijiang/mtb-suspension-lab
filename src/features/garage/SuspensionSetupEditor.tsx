@@ -351,7 +351,6 @@ function SuspensionSetupEditor({ record, onSaveProfile }: SuspensionSetupEditorP
     return () => { cancelled = true }
   }, [analysisRepository, record.profile.id, record.revision])
 
-  useEffect(() => () => { void analysisRepository.close() }, [analysisRepository])
 
   const selectedFrames = record.profile.frameSizes
 
