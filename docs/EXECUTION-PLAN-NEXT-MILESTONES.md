@@ -33,7 +33,7 @@
 - AnalysisRun v1 不可变快照、独立 JSON Schema、IndexedDB 历史和 JSON 导出。
 - Supabase 本地数据库 migration、36 项 pgTAP 权限断言、双 Auth 用户 + PostgREST HTTP 验证。
 - Supabase PostgREST client、结构化 Auth session provider、Bike Profile revision-CAS repository、AnalysisRun create-only repository；尚未连接 UI。
-- CI：TypeScript、89 项单元测试、生产构建、10 项 Chromium E2E、本地 Supabase migration/pgTAP 和双账号 Auth/API 测试均通过。
+- 最新完全通过的 CI Run #266（ID `51112242600`）：TypeScript、95 项单元测试（14 files）、生产构建、10 项 Chromium E2E、本地 Supabase migration、36 项 pgTAP 断言和双账号 Auth/PostgREST API 测试均通过。Ajv 完整 JSON Schema 验证为刚加入的独立切片，待 Run #276 确认。
 
 ### 当前明确缺口
 
@@ -47,7 +47,7 @@
 - 没有已验证的 COMMENCAL OEM linkage pivot 坐标模型。
 - 真实 iPhone Safari、iPadOS Safari 触控和完整桌面浏览器矩阵尚未验收。
 
-**当前 CI 基线：** Run #253（ID `51110568054`），commit `5a1303a820dd0233b7cd2bea519370f0de08e279`：typecheck、89 unit tests（13 files）、production build、10 Chromium E2E、2 pgTAP files / 36 assertions 和 1 个本地 Auth/PostgREST 双账号集成测试全部通过。浏览器测试的 390px 检查不等于真实 iPhone/iPad Safari 验收。
+**当前 CI 基线：** 最新完全通过的 Run #266（ID `51112242600`），代码 commit `8ae64f2136a4c81687f5bbb3e678dde509e3565c`：typecheck、95 unit tests（14 files）、production build、10 Chromium E2E、2 pgTAP files / 36 assertions 和 1 个本地 Auth/PostgREST 双账号集成测试全部通过。Ajv draft 2020-12 完整 Schema 验证在 Run #276 单独验收中。浏览器测试的 390px 检查不等于真实 iPhone/iPad Safari 验收。
 
 ### 0.8.0 domain foundation — implemented local workflow
 
