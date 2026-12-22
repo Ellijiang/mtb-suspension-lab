@@ -11,7 +11,10 @@ const session = {
   userId: 'user-a-id',
 }
 
-const makeRun = (id = 'supabase-run-a'): KinematicAnalysisRunDocument => {
+const makeRun = (
+  id = 'supabase-run-a',
+  createdAt = '2026-12-22T10:00:00.000Z',
+): KinematicAnalysisRunDocument => {
   const result = createKinematicAnalysisRun(
     syntheticSinglePivotProfile,
     2,
@@ -22,7 +25,7 @@ const makeRun = (id = 'supabase-run-a'): KinematicAnalysisRunDocument => {
       solverRevision: 'a'.repeat(40),
       sweepDegrees: 10,
       sampleCount: 101,
-      createdAt: '2026-12-22T10:00:00.000Z',
+      createdAt,
     },
   )
   if (!result.ok) throw new Error(result.issues.join('; '))
@@ -56,11 +59,19 @@ function makeHarness() {
     }
 
     if (method === 'GET') {
-      const found = rows.filter((row) =>
-        row.owner_id === authenticatedOwnerId &&
-        (id === null || row.id === id) &&
-        (sourceProfileId === null || row.source_profile_id === sourceProfileId),
-      )
+      const found = rows.filter((row) => {
+        if (row.owner_id !== authenticatedOwnerId ||
+          (id !== null && row.id !== id) ||
+          (sourceProfileId !== null && row.source_profile_id !== sourceProfileId)) return false
+        if (cursorCreatedAt !== null && cursorId !== null) {
+          return String(row.created_at) < cursorCreatedAt ||
+            (String(row.created_at) === cursorCreatedAt && String(row.id) > cursorId)
+        }
+        return true
+      }).sort((left, right) =>
+        String(right.created_at).localeCompare(String(left.created_at)) ||
+        String(left.id).localeCompare(String(right.id)),
+      ).slice(0, limit)
       return Response.json(found, { status: 200 })
     }
 
@@ -84,6 +95,18 @@ function makeHarness() {
     repository: new SupabaseAnalysisRunRepository(client),
     calls,
     getRows: () => rows,
+    seedRuns: (runs: readonly KinematicAnalysisRunDocument[]) => {
+      rows = runs.map((run) => ({
+        id: run.id,
+        owner_id: session.userId,
+        schema_version: run.schemaVersion,
+        source_profile_id: run.source.profileId,
+        source_profile_revision: run.source.profileRevision,
+        solver_revision: run.solver.solverRevision,
+        run_json: run,
+        created_at: run.createdAt,
+      }))
+    },
   }
 }
 
@@ -142,6 +165,28 @@ describe('SupabaseAnalysisRunRepository', () => {
     await harness.repository.delete(runA.id)
     expect(await harness.repository.get(runA.id)).toBeNull()
     expect(harness.getRows()).toHaveLength(1)
+  })
+
+  it('paginates more than 500 immutable snapshots with a stable composite cursor', async () => {
+    const harness = makeHarness()
+    const snapshots = Array.from({ length: 501 }, (_, index) =>
+      makeRun('pagination-' + String(index).padStart(4, '0')),
+    )
+    harness.seedRuns(snapshots)
+
+    const history = await harness.repository.list()
+    expect(history).toHaveLength(501)
+    expect(history.map((item) => item.run.id)).toEqual(
+      snapshots.map((item) => item.id).sort(),
+    )
+
+    const pageRequests = harness.calls.filter((call) => call.method === 'GET')
+    expect(pageRequests).toHaveLength(2)
+    expect(pageRequests[0].url.searchParams.get('limit')).toBe('500')
+    expect(pageRequests[0].url.searchParams.has('or')).toBe(false)
+    expect(pageRequests[1].url.searchParams.has('offset')).toBe(false)
+    expect(pageRequests[1].url.searchParams.get('or')).toContain('created_at.lt.')
+    expect(pageRequests[1].url.searchParams.get('or')).toContain('id.gt.')
   })
 
   it('requires an authenticated user before sending AnalysisRun requests', async () => {
