@@ -121,27 +121,18 @@ describe('SupabaseAnalysisRunRepository', () => {
   it('filters history by source bike and deletes only the current user run', async () => {
     const harness = makeHarness()
     const runA = makeRun('run-filter-a')
-    const runB = {
-      ...makeRun('run-filter-b'),
+    const sourceTemplate = makeRun('run-filter-b')
+    const detachedRun: KinematicAnalysisRunDocument = {
+      ...sourceTemplate,
       source: {
-        profileId: 'another-bike',
-        profileRevision: 1,
-        profileName: 'Another bike',
-      },
-      inputSnapshot: {
-        ...makeRun('run-filter-b').inputSnapshot,
+        profileId: null,
+        profileRevision: null,
+        profileName: 'Detached study',
       },
     }
 
     await harness.repository.create(runA)
-    // The row fixture is intentionally filtered by a distinct source id. It
-    // still has a schema-valid input snapshot whose source remains independent
-    // from the relational query filter.
-    const alternateRun = {
-      ...runB,
-      source: runB.source,
-    }
-    await harness.repository.create(alternateRun)
+    await harness.repository.create(detachedRun)
 
     expect((await harness.repository.list(syntheticSinglePivotProfile.id)).map((item) => item.run.id))
       .toEqual(['run-filter-a'])
