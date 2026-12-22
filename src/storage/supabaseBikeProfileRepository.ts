@@ -40,6 +40,11 @@ function isProfileRow(value: unknown): value is SupabaseBikeProfileRow {
     Number.isFinite(Date.parse(row.updated_at))
 }
 
+/** Quote a PostgREST filter literal so punctuation in IDs cannot alter filter syntax. */
+function quotePostgrestLiteral(value: string): string {
+  return '"' + value.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"'
+}
+
 export class SupabaseBikeProfileRepository implements BikeProfileRepository {
   constructor(private readonly client: SupabaseRestClient) {}
 
@@ -183,29 +188,81 @@ export class SupabaseBikeProfileRepository implements BikeProfileRepository {
     return row ? this.decode(row) : null
   }
 
+  /**
+   * Reads stable keyset pages in updated_at DESC, id ASC order. The composite
+   * cursor prevents same-timestamp records being skipped or duplicated when
+   * new profiles are inserted while a multi-page snapshot is in progress.
+   */
   async list(sessionOverride?: SupabaseSessionSnapshot): Promise<readonly StoredBikeProfile[]> {
     const session = sessionOverride ?? await this.client.getCurrentSession()
     const pageSize = 500
     const maxRows = 50_000
     const records: StoredBikeProfile[] = []
-    for (let offset = 0; offset < maxRows; offset += pageSize) {
+    let cursor: { readonly updatedAt: string; readonly id: string } | null = null
+
+    while (records.length < maxRows) {
       const params = new URLSearchParams({
         select: 'id,owner_id,display_name,schema_version,revision,profile_json,updated_at',
         owner_id: 'eq.' + session.userId,
         order: 'updated_at.desc,id.asc',
-        limit: String(pageSize),
-        offset: String(offset),
+        limit: String(Math.min(pageSize, maxRows - records.length)),
       })
+      if (cursor !== null) {
+        const updatedAt = quotePostgrestLiteral(cursor.updatedAt)
+        const id = quotePostgrestLiteral(cursor.id)
+        params.set(
+          'or',
+          '(updated_at.lt.' + updatedAt +
+          ',and(updated_at.eq.' + updatedAt + ',id.gt.' + id + '))',
+        )
+      }
+
       const rows = await this.client.request<unknown[]>(
         'bike_profiles',
         params,
         { method: 'GET' },
         session,
       )
-      records.push(...rows.map((row) => this.decode(row)))
-      if (rows.length < pageSize) return records
+      const decoded = rows.map((row) => this.decode(row))
+      if (decoded.length === 0) return records
+      if (cursor !== null && decoded[0].savedAt > cursor.updatedAt) {
+        throw new Error('PostgREST returned a Bike Profile row before the requested page cursor.')
+      }
+      if (cursor !== null && decoded[0].savedAt === cursor.updatedAt &&
+        decoded[0].profile.id <= cursor.id) {
+        throw new Error('PostgREST returned a Bike Profile row outside the requested ID cursor.')
+      }
+      records.push(...decoded)
+      if (decoded.length < pageSize) return records
+
+      const last = decoded[decoded.length - 1]
+      cursor = { updatedAt: last.savedAt, id: last.profile.id }
     }
-    throw new RangeError('Remote Bike Profile snapshot exceeded the 50,000-record safety limit.')
+
+    // Probe beyond the safety cap to ensure the caller never mistakes a
+    // truncated account snapshot for a complete remote profile list.
+    const last = records[records.length - 1]
+    if (last) {
+      const params = new URLSearchParams({
+        select: 'id,updated_at',
+        owner_id: 'eq.' + session.userId,
+        order: 'updated_at.desc,id.asc',
+        limit: '1',
+        or: '(updated_at.lt.' + quotePostgrestLiteral(last.savedAt) +
+          ',and(updated_at.eq.' + quotePostgrestLiteral(last.savedAt) +
+          ',id.gt.' + quotePostgrestLiteral(last.profile.id) + '))',
+      })
+      const probe = await this.client.request<unknown[]>(
+        'bike_profiles',
+        params,
+        { method: 'GET' },
+        session,
+      )
+      if (probe.length > 0) {
+        throw new RangeError('Remote Bike Profile snapshot exceeded the 50,000-record safety limit.')
+      }
+    }
+    return records
   }
 
   async delete(
