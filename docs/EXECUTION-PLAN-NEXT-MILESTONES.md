@@ -466,12 +466,14 @@ The following source is committed on `0.8.0-domain-foundation`:
 
 ## 13. 下一步立即执行的工作
 
-下一轮不直接启动车库 UI，而是完成 P0 的三个核心交付：
+P2 本地车库与分析已通过 CI；P3 已有本地数据库/Auth/API 安全 POC 和独立云仓储适配器。后续按以下顺序推进，不能跳过数据安全和离线同步契约：
 
-1. **Bike Profile 数据字典与 JSON Schema**：明确实体、关系、字段、单位、坐标和数据来源。
-2. **旧 ProjectDocument v1 兼容/迁移方案**：保证已有工作区可以完整导入为独立分析项目。
-3. **Supabase vs Appwrite 最小验证计划与 POC**：列出数据表、RLS/权限策略、双账号测试、导出和离线同步检查。
+1. **完成适配器回归：** 验证 Auth session provider、PostgREST client、Bike Profile revision-CAS repository 和 create-only AnalysisRun repository；运行完整应用 + local Supabase security CI。
+2. **确定同步契约：** 依据 [ADR-0002 Local-first Sync](ADR-0002-LOCAL-FIRST-SYNC.md)，设计 account-partitioned IndexedDB、sync metadata、outbox、tombstone、分页和冲突状态；本地数据不得在登录后自动归属到当前用户。
+3. **实现会话与云端切换：** 接入官方 Supabase Auth SDK 的 session refresh 生命周期；保持 session provider 依赖注入；在 auth UI 完成前，Bike Garage 继续使用 IndexedDB。
+4. **实现离线 outbox 和冲突处理：** Profile 使用 remoteRevision CAS；AnalysisRun create-only；本地/云端版本不一致时保留两份数据并要求用户选择，不使用几何数据 last-write-wins。
+5. **托管环境验证后才启用云功能：** 对比 Supabase/Appwrite、选定部署地区、测试托管 Auth/Data API 双账号、备份/恢复、账号导出/删除，并在杭州中国移动 5G 和固定宽带测 DNS/TLS/CRUD p95。
+6. **完成真实移动设备 QA：** iPhone Safari、iPadOS Safari 触控；Chromium viewport 仅作为自动化补充。
 
-随后再开始 0.7.x 的可靠性收尾与 0.8.0 数据/账号工程切片。任何时候都不以“文档写了”代替“代码通过测试”。
+任何阶段都不能把本地 POC、mock repository 单测或 Chromium 视口测试描述成生产云同步/真实设备验收。
 
-**本计划只定义执行路线，不表示上述功能已经实现。**
