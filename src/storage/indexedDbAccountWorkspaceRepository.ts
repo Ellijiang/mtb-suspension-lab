@@ -1502,13 +1502,16 @@ export class IndexedDbAccountWorkspaceRepository {
       }
 
       operationRequest.onsuccess = () => {
-        if (operationRequest.result !== undefined) {
+        if (operationRequest.result === undefined) {
+          fail(new Error('Profile upsert acknowledgement references a missing outbox operation: ' + operationId))
+        } else {
           const wrapper = operationRequest.result as StoredSyncOperation
           const checked = validateSyncOutboxOperation(wrapper.operation)
           if (
             wrapper.id !== operationId ||
             !checked.valid ||
             !checked.value ||
+            checked.value.operationId !== wrapper.id ||
             checked.value.accountId !== accountId ||
             checked.value.entityType !== 'bike-profile' ||
             checked.value.action !== 'upsert'
@@ -1526,7 +1529,7 @@ export class IndexedDbAccountWorkspaceRepository {
           if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
           const wrapper = value as Record<string, unknown>
           const checked = validateSyncOutboxOperation(wrapper.operation)
-          if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value) {
+          if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value || checked.value.operationId !== wrapper.id) {
             fail(new Error('Stored sync outbox contains a malformed operation during acknowledgement.'))
             break
           }
@@ -1569,13 +1572,18 @@ export class IndexedDbAccountWorkspaceRepository {
       let failure: Error | null = null
 
       operationRequest.onsuccess = () => {
-        if (operationRequest.result === undefined) return
+        if (operationRequest.result === undefined) {
+          failure = new Error('AnalysisRun create acknowledgement references a missing outbox operation: ' + operationId)
+          transaction.abort()
+          return
+        }
         const wrapper = operationRequest.result as StoredSyncOperation
         const checked = validateSyncOutboxOperation(wrapper.operation)
         if (
           wrapper.id !== operationId ||
           !checked.valid ||
           !checked.value ||
+          checked.value.operationId !== wrapper.id ||
           checked.value.accountId !== accountId ||
           checked.value.entityType !== 'analysis-run' ||
           checked.value.action !== 'create'
@@ -1668,6 +1676,7 @@ export class IndexedDbAccountWorkspaceRepository {
           wrapper.id !== operationId ||
           !checked.valid ||
           !checked.value ||
+          checked.value.operationId !== wrapper.id ||
           checked.value.accountId !== accountId ||
           checked.value.entityType !== entityType ||
           checked.value.action !== 'delete'
@@ -1753,7 +1762,13 @@ export class IndexedDbAccountWorkspaceRepository {
         }
         const wrapper = operationRequest.result as StoredSyncOperation
         const validation = validateSyncOutboxOperation(wrapper.operation)
-        if (!validation.valid || !validation.value || validation.value.accountId !== accountId) {
+        if (
+          wrapper.id !== operationId ||
+          !validation.valid ||
+          !validation.value ||
+          validation.value.operationId !== wrapper.id ||
+          validation.value.accountId !== accountId
+        ) {
           failure = new Error('Outbox operation does not belong to the requested account.')
           transaction.abort()
           return
