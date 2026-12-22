@@ -9,11 +9,10 @@ import type {
   SinglePivotTopology,
   SuspensionModel,
   GeometryObservation,
-  Point2,
 } from '../../domain/bikeProfile'
+import type { Point2 } from '../../engine/kinematics/types'
 import type { StoredBikeProfile } from '../../storage/bikeProfileRepository'
 import { IndexedDbAnalysisRunRepository } from '../../storage/indexedDbAnalysisRunRepository'
-import { buildKinematicsModel } from '../../domain/buildKinematicsModel'
 import type { AnalysisRunRepository } from '../../storage/analysisRunRepository'
 
 type Mechanism = 'single-pivot' | 'four-bar'
@@ -288,7 +287,8 @@ function SuspensionSetupEditor({ record, onSaveProfile }: SuspensionSetupEditorP
       setError('Suspension sweep must be between 0° and 360°.')
       return
     }
-    const solverRevision = import.meta.env.VITE_GIT_COMMIT_SHA || 'local-development-unpinned'
+    const buildEnvironment = (import.meta as ImportMeta & { readonly env?: { readonly VITE_GIT_COMMIT_SHA?: string } }).env
+    const solverRevision = buildEnvironment?.VITE_GIT_COMMIT_SHA || 'local-development-unpinned'
     if (!/^(?:[0-9a-f]{40}|local-development-unpinned)$/i.test(solverRevision)) {
       setError('Build revision is not recognized. Rebuild with VITE_GIT_COMMIT_SHA set to the source commit SHA.')
       return
