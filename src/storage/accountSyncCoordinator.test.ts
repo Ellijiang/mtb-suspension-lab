@@ -1,0 +1,387 @@
+import 'fake-indexeddb/auto'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createKinematicAnalysisRun } from '../domain/analysisRun'
+import { syntheticSinglePivotProfile } from '../domain/fixtures/syntheticBikeProfiles'
+import type { BikeProfileDocument } from '../domain/bikeProfile'
+import type { KinematicAnalysisRunDocument } from '../domain/analysisRun'
+import {
+  AccountSyncCoordinator,
+  type SyncAnalysisRunGateway,
+  type SyncBikeProfileGateway,
+} from './accountSyncCoordinator'
+import {
+  BikeProfileRevisionConflictError,
+} from './bikeProfileRepository'
+import {
+  AnalysisRunAlreadyExistsError,
+} from './analysisRunRepository'
+import {
+  IndexedDbAccountWorkspaceRepository,
+} from './indexedDbAccountWorkspaceRepository'
+import {
+  SupabaseAccountMismatchError,
+  SupabaseSessionRequiredError,
+} from './supabaseRestClient'
+import type {
+  SupabaseSessionProvider,
+  SupabaseSessionSnapshot,
+} from './supabaseRestClient'
+import type {
+  StoredBikeProfile,
+} from './bikeProfileRepository'
+import type {
+  StoredAnalysisRun,
+} from './analysisRunRepository'
+
+const accountA = 'account-a'
+const accountB = 'account-b'
+const fixedNow = new Date('2026-12-23T12:00:00.000Z')
+const sessionA: SupabaseSessionSnapshot = {
+  accessToken: 'account-a-token',
+  userId: accountA,
+}
+
+function makeProfile(id = 'sync-bike-a', name = 'Sync Bike'): BikeProfileDocument {
+  return {
+    ...syntheticSinglePivotProfile,
+    id,
+    name,
+    updatedAt: fixedNow.toISOString(),
+  }
+}
+
+function makeRun(id: string, source: BikeProfileDocument): KinematicAnalysisRunDocument {
+  const result = createKinematicAnalysisRun(source, 1, 'config-m-low', {
+    id,
+    name: 'Sync ' + id,
+    solverRevision: 'a'.repeat(40),
+    sweepDegrees: 10,
+    sampleCount: 101,
+    createdAt: fixedNow.toISOString(),
+  })
+  if (!result.ok) throw new Error(result.issues.join('; '))
+  return result.run
+}
+
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
+class FakeBikeProfileGateway implements SyncBikeProfileGateway {
+  readonly records = new Map<string, StoredBikeProfile>()
+  failNextWith: Error | null = null
+  readonly calls: string[] = []
+
+  async save(
+    profile: BikeProfileDocument,
+    expectedRevision: number | null,
+    session: SupabaseSessionSnapshot,
+  ): Promise<StoredBikeProfile> {
+    this.calls.push('save:' + session.userId + ':' + profile.id)
+    if (session.userId !== accountA) throw new Error('Unexpected account token.')
+    if (this.failNextWith) {
+      const error = this.failNextWith
+      this.failNextWith = null
+      throw error
+    }
+    const current = this.records.get(profile.id)
+    if (expectedRevision === null) {
+      if (current) {
+        throw new BikeProfileRevisionConflictError(profile.id, null, current.revision)
+      }
+      const stored = { profile: clone(profile), revision: 1, savedAt: fixedNow.toISOString() }
+      this.records.set(profile.id, stored)
+      return clone(stored)
+    }
+    if (!current || current.revision !== expectedRevision) {
+      throw new BikeProfileRevisionConflictError(
+        profile.id,
+        expectedRevision,
+        current?.revision ?? null,
+      )
+    }
+    const stored = {
+      profile: clone(profile),
+      revision: expectedRevision + 1,
+      savedAt: fixedNow.toISOString(),
+    }
+    this.records.set(profile.id, stored)
+    return clone(stored)
+  }
+
+  async get(id: string, session: SupabaseSessionSnapshot): Promise<StoredBikeProfile | null> {
+    this.calls.push('get:' + session.userId + ':' + id)
+    const value = this.records.get(id)
+    return value ? clone(value) : null
+  }
+
+  async delete(
+    id: string,
+    expectedRevision: number,
+    session: SupabaseSessionSnapshot,
+  ): Promise<void> {
+    this.calls.push('delete:' + session.userId + ':' + id)
+    const current = this.records.get(id)
+    if (!current || current.revision !== expectedRevision) {
+      throw new BikeProfileRevisionConflictError(
+        id,
+        expectedRevision,
+        current?.revision ?? null,
+      )
+    }
+    this.records.delete(id)
+  }
+}
+
+class FakeAnalysisRunGateway implements SyncAnalysisRunGateway {
+  readonly records = new Map<string, StoredAnalysisRun>()
+  readonly calls: string[] = []
+
+  async create(
+    run: KinematicAnalysisRunDocument,
+    session: SupabaseSessionSnapshot,
+  ): Promise<StoredAnalysisRun> {
+    this.calls.push('create:' + session.userId + ':' + run.id)
+    if (this.records.has(run.id)) throw new AnalysisRunAlreadyExistsError(run.id)
+    const stored = { run: clone(run), savedAt: fixedNow.toISOString() }
+    this.records.set(run.id, stored)
+    return clone(stored)
+  }
+
+  async get(id: string, session: SupabaseSessionSnapshot): Promise<StoredAnalysisRun | null> {
+    this.calls.push('get:' + session.userId + ':' + id)
+    const value = this.records.get(id)
+    return value ? clone(value) : null
+  }
+
+  async delete(id: string, session: SupabaseSessionSnapshot): Promise<void> {
+    this.calls.push('delete:' + session.userId + ':' + id)
+    this.records.delete(id)
+  }
+}
+
+function sessionProviderFor(
+  sessions: readonly (SupabaseSessionSnapshot | null)[],
+): SupabaseSessionProvider {
+  let index = 0
+  return {
+    async getSession() {
+      const result = sessions[Math.min(index, sessions.length - 1)] ?? null
+      index += 1
+      return result
+    },
+  }
+}
+
+let repository: IndexedDbAccountWorkspaceRepository
+let profiles: FakeBikeProfileGateway
+let runs: FakeAnalysisRunGateway
+let databaseName: string
+let sequence = 0
+
+beforeEach(() => {
+  sequence += 1
+  databaseName = 'mtb-suspension-lab-sync-coordinator-test-' + sequence
+  let idSequence = 0
+  repository = new IndexedDbAccountWorkspaceRepository({
+    databaseName,
+    idFactory: (prefix) => prefix + '-sync-test-' + (++idSequence),
+  })
+  profiles = new FakeBikeProfileGateway()
+  runs = new FakeAnalysisRunGateway()
+})
+
+afterEach(async () => {
+  await repository.close()
+  await new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(databaseName)
+    request.onsuccess = () => resolve()
+    request.onerror = () => reject(request.error ?? new Error('Unable to clean sync coordinator test database.'))
+    request.onblocked = () => reject(new Error('Sync coordinator test database cleanup was blocked.'))
+  })
+})
+
+function makeCoordinator(
+  sessions: readonly (SupabaseSessionSnapshot | null)[] = [sessionA],
+  retryBaseMs = 2_000,
+) {
+  return new AccountSyncCoordinator({
+    accountId: accountA,
+    sessionProvider: sessionProviderFor(sessions),
+    bikeProfiles: profiles,
+    analysisRuns: runs,
+    workspace: repository,
+    now: () => new Date(fixedNow),
+    retryBaseMs,
+    retryMaxMs: 60_000,
+  })
+}
+
+describe('AccountSyncCoordinator', () => {
+  it('pushes profile create, AnalysisRun create/delete and profile delete in dependency order', async () => {
+    const bike = makeProfile()
+    const saved = await repository.saveBikeProfile(bike, null, accountA)
+    const run = makeRun('sync-analysis-a', bike)
+    await repository.createAnalysisRun(run, accountA)
+    await repository.deleteAnalysisRun(accountA, run.id)
+    await repository.deleteBikeProfile(accountA, bike.id, saved.revision)
+
+    const result = await makeCoordinator().run()
+
+    expect(result).toMatchObject({
+      accountId: accountA,
+      attempted: 4,
+      acknowledged: 4,
+      recoveredIdempotentWrites: 0,
+      conflicts: 0,
+      blocked: 0,
+      transientFailures: 0,
+      authenticationRequired: false,
+      readyRemaining: 0,
+    })
+    expect(profiles.records.has(bike.id)).toBe(false)
+    expect(runs.records.has(run.id)).toBe(false)
+    expect(await repository.getBikeProfile(accountA, bike.id)).toBeNull()
+    expect(await repository.getAnalysisRun(accountA, run.id)).toBeNull()
+    expect(profiles.calls.map((item) => item.split(':')[0])).toEqual(['save', 'delete'])
+    expect(runs.calls.map((item) => item.split(':')[0])).toEqual(['create', 'delete'])
+  })
+
+  it('recovers a profile create whose remote write succeeded before the local acknowledgement', async () => {
+    const bike = makeProfile('crash-recovery-bike')
+    await repository.saveBikeProfile(bike, null, accountA)
+    profiles.records.set(bike.id, {
+      profile: clone(bike),
+      revision: 1,
+      savedAt: fixedNow.toISOString(),
+    })
+
+    const result = await makeCoordinator().run()
+
+    expect(result.acknowledged).toBe(1)
+    expect(result.recoveredIdempotentWrites).toBe(1)
+    expect(result.conflicts).toBe(0)
+    expect(await repository.listOutbox(accountA)).toEqual([])
+    expect((await repository.getSyncMetadata(accountA, 'bike-profile', bike.id))?.remoteRevision)
+      .toBe(1)
+  })
+
+  it('recovers an immutable AnalysisRun create after a duplicate-ID retry when snapshots match', async () => {
+    const bike = makeProfile('recovery-source-bike')
+    const saved = await repository.saveBikeProfile(bike, null, accountA)
+    const createProfile = (await repository.listOutbox(accountA))[0]
+    await profiles.save(bike, null, sessionA)
+    await repository.acknowledgeProfileUpsert(accountA, createProfile.operationId, 1)
+
+    const run = makeRun('crash-recovery-analysis', bike)
+    await repository.createAnalysisRun(run, accountA)
+    runs.records.set(run.id, { run: clone(run), savedAt: fixedNow.toISOString() })
+
+    const result = await makeCoordinator().run()
+
+    expect(result.acknowledged).toBe(1)
+    expect(result.recoveredIdempotentWrites).toBe(1)
+    expect(await repository.listOutbox(accountA)).toEqual([])
+    expect((await repository.getSyncMetadata(accountA, 'analysis-run', run.id))?.state)
+      .toBe('synced')
+    expect(saved.revision).toBe(1)
+  })
+
+  it('preserves a local profile and marks a true remote content conflict without overwriting', async () => {
+    const local = makeProfile('conflicting-bike', 'Local edited copy')
+    await repository.saveBikeProfile(local, null, accountA)
+    const remote = makeProfile('conflicting-bike', 'Different remote copy')
+    profiles.records.set(remote.id, {
+      profile: remote,
+      revision: 4,
+      savedAt: fixedNow.toISOString(),
+    })
+
+    const result = await makeCoordinator().run()
+
+    expect(result.conflicts).toBe(1)
+    expect(result.acknowledged).toBe(0)
+    expect((await repository.getBikeProfile(accountA, local.id))?.profile.name)
+      .toBe('Local edited copy')
+    expect((await repository.getSyncMetadata(accountA, local.id === '' ? 'bike-profile' : 'bike-profile', local.id))?.state)
+      .toBe('conflict')
+    expect(profiles.records.get(remote.id)?.profile.name).toBe('Different remote copy')
+    expect(result.readyRemaining).toBe(0)
+  })
+
+  it('stores a bounded retry timestamp for transient network failures', async () => {
+    const bike = makeProfile('retry-bike')
+    await repository.saveBikeProfile(bike, null, accountA)
+    profiles.failNextWith = new Error('Temporary network failure.')
+
+    const result = await makeCoordinator().run()
+
+    expect(result.transientFailures).toBe(1)
+    expect(result.acknowledged).toBe(0)
+    expect(result.readyRemaining).toBe(0)
+    const queued = (await repository.listOutbox(accountA, {
+      readyAt: new Date(fixedNow.getTime() + 2_000).toISOString(),
+    }))[0]
+    expect(queued.nextAttemptAt).toBe('2026-12-23T12:00:02.000Z')
+    expect(queued.attemptCount).toBe(1)
+  })
+
+  it('pauses without changing the outbox when the user is signed out', async () => {
+    const bike = makeProfile('signed-out-bike')
+    await repository.saveBikeProfile(bike, null, accountA)
+
+    const result = await makeCoordinator([null]).run()
+
+    expect(result.authenticationRequired).toBe(true)
+    expect(result.attempted).toBe(0)
+    expect(await repository.listOutbox(accountA)).toHaveLength(1)
+    expect((await repository.getSyncMetadata(accountA, 'bike-profile', bike.id))?.state)
+      .toBe('pending-upload')
+  })
+
+  it('refuses an account switch before sending queued data under another account', async () => {
+    const bike = makeProfile('account-switch-bike')
+    await repository.saveBikeProfile(bike, null, accountA)
+
+    await expect(makeCoordinator([{
+      accessToken: 'account-b-token',
+      userId: accountB,
+    }]).run()).rejects.toBeInstanceOf(SupabaseAccountMismatchError)
+
+    expect(profiles.calls).toEqual([])
+    expect(await repository.listOutbox(accountA)).toHaveLength(1)
+  })
+
+  it('re-checks account identity between operations and does not send later data after a switch', async () => {
+    const first = makeProfile('account-switch-first')
+    const second = makeProfile('account-switch-second')
+    await repository.saveBikeProfile(first, null, accountA)
+    await repository.saveBikeProfile(second, null, accountA)
+
+    const coordinator = makeCoordinator([
+      sessionA,
+      { accessToken: 'account-b-token', userId: accountB },
+    ])
+    await expect(coordinator.run()).rejects.toBeInstanceOf(SupabaseAccountMismatchError)
+
+    expect(profiles.calls).toEqual(['save:account-a:account-switch-first'])
+    expect(profiles.records.has(first.id)).toBe(true)
+    expect(profiles.records.has(second.id)).toBe(false)
+    expect(await repository.listOutbox(accountA)).toHaveLength(1)
+  })
+
+  it('throws when another run is started on the same coordinator concurrently', async () => {
+    const bike = makeProfile('single-flight-bike')
+    await repository.saveBikeProfile(bike, null, accountA)
+
+    let release: (() => void) | null = null
+    profiles.failNextWith = new Promise<void>((resolve) => {
+      release = resolve
+    }) as unknown as Error
+    const coordinator = makeCoordinator()
+    const firstRun = coordinator.run()
+    await expect(coordinator.run()).rejects.toBeInstanceOf(AccountSyncAlreadyRunningError)
+    release?.()
+    await firstRun
+  })
+})
