@@ -1,6 +1,6 @@
 # Supabase local security proof of concept
 
-**Status:** Local pgTAP plus Auth/PostgREST two-account integration passed in GitHub Actions Run #230; hosted production verification remains open.  
+**Status:** Local pgTAP plus Auth/PostgREST two-account integration has passed through CI Run #284; hosted production verification remains open.  
 **Branch:** `0.8.0-domain-foundation`  
 **Scope:** private account-backed Bike Garage only. No hosted project is linked or provisioned.
 
@@ -29,7 +29,7 @@ The first provider adapter slice is implemented in `src/storage/` and is covered
 - A `SupabaseSessionProvider` interface injects the current user ID and access token. A real Supabase Auth session provider and account/login UI are not yet wired.
 - The adapters are not connected to Bike Garage yet. IndexedDB remains the active repository. There is no automatic cloud/local sync, offline outbox or conflict resolver yet.
 
-Run #253 includes adapter tests for key/JWT usage, required-session denial, profile create/read/list/revision-CAS/delete, AnalysisRun create/read/list/delete and duplicate create-only behavior. Those unit tests use a mocked PostgREST surface; the separate two-user integration test verifies the real local Auth/PostgREST behavior.
+Run #284 includes tests for key/JWT usage, Auth session-provider mapping, required-session denial, profile create/read/list/revision-CAS/delete, AnalysisRun create/read/list/delete and duplicate create-only behavior, plus Ajv full-schema validation and sync-contract tests. Those unit tests use a mocked PostgREST surface; the separate two-user integration test verifies the real local Auth/PostgREST behavior.
 
 ## Data boundary
 
@@ -116,6 +116,16 @@ Node's test runner reported **1 integration test passed / 0 failed**. This one t
 The same Run #230 passed the full application pipeline: TypeScript typecheck, 81 unit tests across 11 test files, production build and 10 Chromium E2E tests. The database job also passed both pgTAP files / 36 SQL assertions.
 
 This validates the local Supabase Auth + PostgREST surface. It still does not prove a hosted project, production account sessions on separate devices, China network connectivity, production backup/restore or account deletion workflows.
+
+## Latest combined CI verification — Run #284
+
+GitHub Actions **Run #284** (workflow run ID `51118428911`) passed both jobs on commit `9fbef04b62b8034a5b9bf16d1dd6828cd6e30d41`:
+
+- Application: TypeScript typecheck, **109 unit tests across 16 files**, production build and **10 Chromium E2E tests** passed.
+- Database: local Supabase CLI v3 stack, PostgreSQL 17 migration, **2 pgTAP files / 36 assertions** passed.
+- Auth/API: **1 local two-account Auth + PostgREST integration test passed / 0 failed**, with temporary users deleted after the test.
+
+The application test increase includes full Ajv draft 2020-12 validation for Single Pivot and Four-bar Bike Profile fixtures, both AnalysisRun result branches, invalid SHA/result rejection, plus sync metadata/outbox contract validation. These sync tests are pure domain tests; they do not imply persistent outbox or synchronization is implemented.
 
 ## Production gates — not yet passed
 
