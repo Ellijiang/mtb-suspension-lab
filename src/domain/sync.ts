@@ -64,7 +64,8 @@ export interface DeleteBikeProfileOperation extends SyncOutboxBase {
   readonly entityType: 'bike-profile'
   readonly action: 'delete'
   readonly entityId: string
-  readonly baseRemoteRevision: number
+  /** null while a queued profile create is waiting to establish its first remote revision. */
+  readonly baseRemoteRevision: number | null
 }
 
 export interface CreateAnalysisRunOperation extends SyncOutboxBase {
@@ -208,12 +209,9 @@ export function validateSyncMetadata(value: unknown): SyncValidationResult<SyncM
     if (value.accountId === null) {
       issues.push(issue('state', 'A pending remote delete requires an account owner.'))
     }
-    if (value.entityType === 'bike-profile' && value.remoteRevision === null) {
-      issues.push(issue('remoteRevision', 'A Bike Profile delete requires the last known remote revision.'))
-    }
-    if (value.entityType === 'analysis-run' && value.lastSyncedAt === null) {
-      issues.push(issue('lastSyncedAt', 'An AnalysisRun delete requires a previously synchronized snapshot.'))
-    }
+    // A null remote revision / lastSyncedAt means create is still queued. The
+    // sync planner must upload the create first; delete is not ready until the
+    // create acknowledgement rebases it onto the new remote revision.
   }
   if (value.state === 'blocked' && value.lastError === null) {
     issues.push(issue('lastError', 'A blocked operation requires a diagnostic error.'))
@@ -273,8 +271,8 @@ export function validateSyncOutboxOperation(
       issues.push(issue('payload.id', 'Profile payload ID must match entityId.'))
     }
   } else if (value.entityType === 'bike-profile' && value.action === 'delete') {
-    if (!isPositiveInteger(value.baseRemoteRevision)) {
-      issues.push(issue('baseRemoteRevision', 'Profile delete requires the last known remote revision.'))
+    if (!isNullablePositiveInteger(value.baseRemoteRevision)) {
+      issues.push(issue('baseRemoteRevision', 'Profile delete base revision must be null while awaiting create, or a positive remote revision.'))
     }
   } else if (value.entityType === 'analysis-run' && value.action === 'create') {
     const validation = validateKinematicAnalysisRun(value.payload)
