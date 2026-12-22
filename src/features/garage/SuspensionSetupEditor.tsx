@@ -1,7 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
-  ANALYSIS_RUN_DOCUMENT_TYPE,
   createKinematicAnalysisRun,
 } from '../../domain/analysisRun'
 import type {
@@ -161,7 +160,7 @@ const buildTopology = (mechanism: Mechanism, fields: SetupFields): {
       assemblyBranch: fields.assemblyBranch === '1' ? 1 : -1,
       axleOnCoupler,
       shockMount: {
-        link: fields.shockLink,
+        link: fields.shockLink as FourBarTopology['shockMount']['link'],
         local: shockLocal,
       },
       fixedShockEye,
@@ -270,7 +269,7 @@ function SuspensionSetupEditor({ record, onSaveProfile }: SuspensionSetupEditorP
           },
         ],
       }
-      const saved = await onSaveProfile(updated, record.revision)
+      await onSaveProfile(updated, record.revision)
       setMessage('Suspension model saved. All entered geometry is marked unverified until you add a source or measurement.')
       setModelName('Rear suspension')
       setFields((current) => ({ ...initialFields, assemblyBranch: current.assemblyBranch }))
@@ -332,8 +331,12 @@ function SuspensionSetupEditor({ record, onSaveProfile }: SuspensionSetupEditorP
   }, [record.profile])
 
   const [analysisCount, setAnalysisCount] = useState<number | null>(null)
-  useMemo(() => {
-    void analysisRepository.list(record.profile.id).then((runs) => setAnalysisCount(runs.length)).catch(() => undefined)
+  useEffect(() => {
+    let cancelled = false
+    void analysisRepository.list(record.profile.id)
+      .then((runs) => { if (!cancelled) setAnalysisCount(runs.length) })
+      .catch(() => { if (!cancelled) setAnalysisCount(null) })
+    return () => { cancelled = true }
   }, [analysisRepository, record.profile.id, record.revision, analysisHistory])
 
   const selectedFrames = record.profile.frameSizes
