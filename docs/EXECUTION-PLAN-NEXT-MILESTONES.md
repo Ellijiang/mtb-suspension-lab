@@ -243,7 +243,9 @@ The following source is committed on `0.8.0-domain-foundation`:
 
 GitHub Actions Run #214（ID `51103944619`）已通过：本地栈启动、migration reset/apply 成功，**2 个 pgTAP 文件 / 36 个数据库权限断言全部通过**。随后 Run #230（ID `51106834907`）进一步通过了本地 Auth + PostgREST HTTP 测试：真实创建两个临时 Auth 用户、分别登录拿到独立 JWT，并从 REST API 验证资料隔离、owner_id 伪造、revision CAS、匿名拒绝、跨账号 source profile 拒绝、AnalysisRun 不可修改和源车删除后快照保留。Run #230 同时通过完整应用 CI：81 unit + 10 Chromium E2E。
 
-**未完成：** 这仍然是本地 Supabase CLI 环境，不是托管项目、生产 provider 选型或用户账号功能。仍需在托管候选项目中复测 Auth/Data API 权限，比较目标网络表现、部署地区、成本、备份和恢复流程，再决定是否用 Supabase 作为生产服务。
+GitHub Actions Run #230（ID `51106834907`）又通过了本地 Auth + PostgREST HTTP 集成：创建两个临时用户、分别登录拿到 JWT，实际走 REST API 检验资料插入/读取/更新/删除隔离、revision CAS 与旧版本 no-op、匿名拒绝、owner_id/source bike 伪造拒绝、AnalysisRun 只能创建/读/删，以及源车删除后历史快照保留。Node 集成测试 1 passed / 0 failed。Run #230 同时通过应用 81 unit + 10 Chromium E2E 和数据库 36 pgTAP assertions。
+
+**未完成：** 这仍然是本地 Supabase CLI 环境，不是托管项目或用户账号功能。仍需在托管候选项目中复测 Auth/Data API 权限，比较目标网络表现、部署地区、成本、备份和恢复流程，再决定是否用 Supabase 作为生产服务。
 
 ### P3.2 安全验收
 
