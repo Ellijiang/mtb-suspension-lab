@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { syntheticSinglePivotProfile } from '../domain/fixtures/syntheticBikeProfiles'
 import { SupabaseAccountMismatchError } from './supabaseRestClient'
 import {
