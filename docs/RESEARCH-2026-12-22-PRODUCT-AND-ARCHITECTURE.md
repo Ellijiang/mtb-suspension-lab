@@ -700,3 +700,57 @@ M(q) qdd + C(q, qd) + G(q) = Q_spring + Q_damper + Q_tire + Q_external
 
 当前 SinglePivot 和 FourBar 是专用 solver adapters。统一 schema 应能映射这两种已验证模型，但不能让任意刚体/关节图自动继承这两种求解器的正确性。新拓扑必须有独立 mobility、闭环、分支、导数和奇异性验收。
 
+
+
+### 10.15 UI 与双端交互的初步设计原则
+
+对标工具的主要布局都围绕“机构画布 + 模型参数 + 图表/结果”组织；BikeCAD 侧重参数化车架和可见尺寸标注，syn 将几何表、机构、运动学点和 shock 分区，Kinema 强调整车前后悬架与多曲线同屏。它们提供了成熟桌面工程工作流的参考，但不意味着我们应把窄屏手机压缩成三栏。
+
+**桌面建议：**
+- 左侧：Bike / Frame Size / Configuration / Suspension Model 的树状导航。
+- 中央：可缩放、可平移的侧视 2D 画布；负责照片底图、几何标注、拖动编辑和动画。
+- 右侧：当前所选项目的属性检查器；数值输入、来源、误差和求解器支持状态。
+- 底部或可收起 Dock：曲线、分析数据、时间轴和播放控制。
+- 面板可折叠/调整宽度，用户可以选择 Explore（基础）、Analyze（数据）、Engineering（完整参数）深度。
+
+**移动端建议：**
+- 使用单主画布；模型树、属性和曲线通过底部导航/抽屉切换，不在 390px 左右的屏幕上保留压缩侧栏。
+- 当前选中节点的常用编辑参数放在 Bottom Sheet；高级点位坐标和来源细节放在二级面板。
+- 演示模式始终将播放/暂停、重置、速度和当前前后行程放在可触达区域。
+- 手势必须区分：画布平移、缩放、节点拖动、页面滚动；使用 pointer events/pointer capture 统一鼠标与触屏输入，避免把拖拽事件和原生滚动冲突。
+- 提供数值输入作为拖动之外的精确方式；误触后有撤销/恢复。
+- 对真实 iPhone Safari、iPadOS Safari 和桌面 Chrome/Firefox/WebKit 做实际检查；浏览器 viewport 模拟不能替代真机触控验收。
+
+### 10.16 简体中文术语规范初稿
+
+术语应建立集中 glossary，所有按钮、图表、诊断、帮助和导出文档都引用同一来源。以下是研究阶段初稿：
+
+| English term | 推荐简体中文 | 必须区分的概念 |
+|---|---|---|
+| Bike Profile | 自行车档案 | 不是一次运动学分析 |
+| Frame Geometry | 车架几何 | Reach/Stack 等参数 |
+| Suspension Layout / Topology | 悬架结构 / 机构拓扑 | 不等于品牌营销名称 |
+| Pivot | 转点 / 铰点 | 记录其所属刚体与局部坐标 |
+| Revolute Joint | 转动副 | 机构约束，不只是图上的圆点 |
+| Fork Travel | 前叉行程 | 与后轮行程分开 |
+| Shock Stroke | 后避震器行程 | 与后轮行程分开 |
+| Eye-to-eye Length | 避震器眼到眼长度 | 避震器两端安装眼的中心距 |
+| Shock Compression | 避震器压缩量 | 由眼到眼长度缩短定义 |
+| Rear Wheel Travel | 后轮行程 | 需注明是垂直行程还是路径位移 |
+| Axle Path | 后轴轨迹 | 车架坐标系或地面坐标系必须标注 |
+| Leverage Ratio | 杠杆比 | 应显示具体定义，避免与倒数的 Motion Ratio 混用 |
+| Motion Ratio | 运动比 | 需显示 wheel/shock 或 shock/wheel 的分子分母定义 |
+| Progression | 渐进性 | 报告计算区间和基准点 |
+| Instant Centre | 瞬时中心 | 机构相对运动学概念 |
+| Sprung Mass | 簧载质量 | 由悬架支撑的质量部分 |
+| Unsprung Mass | 簧下质量 | 轮组及相关非簧载部件的等效质量 |
+| Force–Displacement Curve | 力—位移曲线 | 用于弹簧特性 |
+| Force–Velocity Curve | 力—速度曲线 | 用于阻尼特性 |
+| Kinematic Playback | 运动学演示 | 指定运动路径，不模拟力学响应 |
+| Dynamic Ride Simulation | 动态骑行模拟 | 根据力学方程求解时域响应 |
+| Ground Coordinate System | 地面坐标系 | 与车架固定坐标系区分 |
+| Frame Coordinate System | 车架坐标系 | 后悬架相对车架运动的参考系 |
+| Top-out | 全伸展位置 | 悬架行程起点的明确参考姿态 |
+
+尤其要避免一个常见误导：一些软件把 Leverage Ratio 定义为 wheel travel / shock travel，而另一些工具/用户口头上会把它的倒数称为 Motion Ratio。我们的图表标题、公式说明、导出字段都应写清楚导数或比值的分子/分母，不能只显示一个 LR/MR 缩写。
+
