@@ -549,16 +549,18 @@ M(q) qdd + C(q, qd) + G(q) = Q_spring + Q_damper + Q_tire + Q_external
 
 ### 10.9 第一阶段实施重点重新排序
 
+用户明确要求个人车型先保存在自己的账号中，而非只存在当前设备。因此云端私有账号车库应纳入 0.8.0 的交付目标；IndexedDB 只能作为离线缓存/本地工作副本，不能作为账号存储的替代品。
+
 结合上述证据，推荐把下一轮工程优先级进一步收敛成：
 
 1. 保持并稳定当前 solver；完成 branch continuity / near-toggle 和现有交互的可靠性收尾。
 2. 先定 BikeProfile / FrameSize / BikeConfiguration / SuspensionModel / Component / GeometryObservation / AnalysisRun 的最小 schema，提供可读 JSON fixture。
 3. 保留旧 ProjectDocument v1 作为 StandaloneStudy 迁移来源，不破坏已有保存数据。
-4. 做 Bike Garage 的本地多记录工作流和 JSON import/export；同时为未来云端 repository 定义接口。不要先做社区。
-5. 构建几辆经过来源分级的数据样本，以真实流程检验 schema 和 photo tracing，不以车型数量为目标。
-6. 做 Kinematic Playback 交互原型：调用同一个 solver 输出驱动动画，先不引入弹簧/阻尼动态响应。
-7. 独立建立前叉 quarter-car 动力学原型和参数识别/参考测试，再决定 full-bike dynamic model 是否可行。
-8. 最后完成云端账号/权限 POC；只有在私有数据隔离通过测试后才接入正式用户数据。
+4. 立即做 Supabase 与 Appwrite 的最小后端 POC，验证认证、用户隔离、权限规则、数据关系、并发保存、备份与完整导出，再确定云端服务。
+5. 在 0.8.0 实现私有账号车库：用户登录后管理自己的车辆；IndexedDB 提供离线工作和缓存；JSON import/export 始终可用。未完成服务端隔离测试前，不开放真实用户数据。
+6. 构建少量经过来源分级的数据样本，以真实流程检验 schema 和 photo tracing，不以车型数量为目标。
+7. 做 Kinematic Playback 交互原型：调用同一个 solver 输出驱动动画，先不引入弹簧/阻尼动态响应。
+8. 独立建立前叉 quarter-car 动力学原型和参数识别/参考测试，再决定 full-bike dynamic model 是否可行。
 
 ### 新增官方参考链接
 
