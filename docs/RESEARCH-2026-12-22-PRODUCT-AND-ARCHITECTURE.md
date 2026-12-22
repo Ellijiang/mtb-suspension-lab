@@ -614,3 +614,87 @@ M(q) qdd + C(q, qd) + G(q) = Q_spring + Q_damper + Q_tire + Q_external
 - Dartmoor 2024 Rocbird Trail 官方悬架曲线 PDF：https://dartmoor-bikes.com/sites/default/files/2023-11/2024_Dartmoor_Rocbird-Trail_suspension-curves.pdf
 - Jamis 2019 产品目录（含 3VO / Hardline leverage information）：https://www.jamisbikes.com/wp-content/uploads/2022/02/19_JAMIS_CATALOG.pdf
 - PMB Suspension 第三方杠杆比/Progression 汇总（只作低置信度交叉核验）：https://www.pmbswiss.ch/pages/leverage-ratios-progression
+
+
+### 10.13 BikeProfile JSON 契约草案（研究用）
+
+下面是用于确定领域边界的结构草案，不是已经提交到应用代码的正式 schema。所有示例中的数值均为占位，不代表任何真实车型。
+
+```json
+{
+  "documentType": "mtb-suspension-lab.bike-profile",
+  "schemaVersion": 1,
+  "profileId": "user-owned-id",
+  "revision": 1,
+  "identity": {
+    "displayName": "My DH Bike",
+    "brand": null,
+    "model": null,
+    "modelYear": null,
+    "category": "downhill"
+  },
+  "frameSizes": [
+    {
+      "id": "size-l",
+      "label": "L",
+      "coordinateSystem": {
+        "dimension": 2,
+        "plane": "side-view",
+        "unit": "mm",
+        "origin": "bottom-bracket",
+        "xPositive": "front",
+        "yPositive": "up",
+        "referencePose": "suspension-top-out"
+      },
+      "measurements": [],
+      "suspensionModelId": "rear-linkage-v1"
+    }
+  ],
+  "components": [],
+  "configurations": [],
+  "suspensionModels": [
+    {
+      "id": "rear-linkage-v1",
+      "topology": {
+        "bodies": [],
+        "joints": [],
+        "attachments": []
+      },
+      "inputCoordinate": null,
+      "assemblyBranch": null,
+      "solverCompatibility": {
+        "solverId": null,
+        "status": "not-yet-supported"
+      }
+    }
+  ],
+  "sources": [],
+  "createdAt": "ISO-8601",
+  "updatedAt": "ISO-8601"
+}
+```
+
+约定：
+- 缺失的真实数据保持 null/空集合，并显示“未填写/未知”，不生成默认的假坐标。
+- 车型几何尺寸是参数值；悬架点位是坐标值；两者使用不同字段模型。
+- FrameSize 可以绑定一个机构模型，也可通过显式覆盖数据指向尺码专属模型。
+- BikeConfiguration 负责选择某个尺码、车轮/轮胎、前叉、后避震器以及芯片档位；它不复制整份主档。
+- 每个关键尺寸和每个机构点位必须带独立来源/验证状态；不能只在整辆车上挂一个“verified”。
+- AnalysisRun 导出独立存档，包含当次完整模型快照，不依赖未来某个可变的 BikeProfile 才能重现。
+- 数据文件格式应公开、有版本号、可校验、可迁移；云端数据库内部组织可以不同，但导入导出必须保持上述领域语义。
+
+### 10.14 机构拓扑的统一表达草案
+
+建议在数据层表达刚体和关节，而在求解层按已验证机构选择专用求解器：
+
+- Ground / Frame 是固定刚体。
+- MovingBody 是相对车架运动的刚体；每个刚体拥有局部坐标系。
+- Revolute Joint 由两个刚体上重合的局部点定义。
+- Prismatic Joint 描述沿指定轴的相对平移，未来再启用。
+- Attachment 是有语义的局部点，例如 rear axle、shock eye、fork axle、brake caliper。
+- Input Coordinate 定义机构被驱动的自由度、起始姿态、范围和正方向。
+- Assembly Branch 记录初始装配分支及连续性不变量。
+- Solver Compatibility 指明当前实现是否能解该拓扑，不能只依据 marketing topology 名称。
+
+当前 SinglePivot 和 FourBar 是专用 solver adapters。统一 schema 应能映射这两种已验证模型，但不能让任意刚体/关节图自动继承这两种求解器的正确性。新拓扑必须有独立 mobility、闭环、分支、导数和奇异性验收。
+
