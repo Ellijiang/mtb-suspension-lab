@@ -364,35 +364,46 @@ export function validateSyncConflictRecord(
   }
 
   if (value.entityType === 'bike-profile') {
-    const localValidation = validateBikeProfile(value.localPayload)
-    if (!localValidation.valid) {
+    const localPayload = value.localPayload
+    const localValidation = validateBikeProfile(localPayload)
+    if (!isRecord(localPayload) || !localValidation.valid) {
       issues.push(...appendDomainIssues('localPayload.', localValidation.issues))
-    } else if (value.localPayload.id !== value.entityId) {
+    } else if (localPayload.id !== value.entityId) {
       issues.push(issue('localPayload.id', 'Local Bike Profile ID must match entityId.'))
     }
+
     if (value.remotePayload !== null) {
-      const remoteValidation = validateBikeProfile(value.remotePayload)
-      if (!remoteValidation.valid) {
+      const remotePayload = value.remotePayload
+      const remoteValidation = validateBikeProfile(remotePayload)
+      if (!isRecord(remotePayload) || !remoteValidation.valid) {
         issues.push(...appendDomainIssues('remotePayload.', remoteValidation.issues))
-      } else if (value.remotePayload.id !== value.entityId) {
+      } else if (remotePayload.id !== value.entityId) {
         issues.push(issue('remotePayload.id', 'Remote Bike Profile ID must match entityId.'))
       }
     }
   } else if (value.entityType === 'analysis-run') {
     if (value.baseRemoteRevision !== null || value.observedRemoteRevision !== null) {
-      issues.push(issue('$', 'AnalysisRun snapshots are immutable and do not use remote revisions.'))
+      issues.push(issue('
+
+  if (issues.length > 0) return { valid: false, issues }
+  return { valid: true, value: value as unknown as SyncConflictRecord, issues: [] }
+}
+, 'AnalysisRun snapshots are immutable and do not use remote revisions.'))
     }
-    const localValidation = validateKinematicAnalysisRun(value.localPayload)
-    if (!localValidation.valid) {
+    const localPayload = value.localPayload
+    const localValidation = validateKinematicAnalysisRun(localPayload)
+    if (!isRecord(localPayload) || !localValidation.valid) {
       issues.push(...appendDomainIssues('localPayload.', localValidation.issues))
-    } else if (value.localPayload.id !== value.entityId) {
+    } else if (localPayload.id !== value.entityId) {
       issues.push(issue('localPayload.id', 'Local AnalysisRun ID must match entityId.'))
     }
+
     if (value.remotePayload !== null) {
-      const remoteValidation = validateKinematicAnalysisRun(value.remotePayload)
-      if (!remoteValidation.valid) {
+      const remotePayload = value.remotePayload
+      const remoteValidation = validateKinematicAnalysisRun(remotePayload)
+      if (!isRecord(remotePayload) || !remoteValidation.valid) {
         issues.push(...appendDomainIssues('remotePayload.', remoteValidation.issues))
-      } else if (value.remotePayload.id !== value.entityId) {
+      } else if (remotePayload.id !== value.entityId) {
         issues.push(issue('remotePayload.id', 'Remote AnalysisRun ID must match entityId.'))
       }
     }
