@@ -890,6 +890,155 @@ export class IndexedDbAccountWorkspaceRepository {
     })
   }
 
+  /**
+   * AnalysisRun snapshots are immutable. A never-uploaded run can be removed
+   * locally by cancelling its create operation; a previously synchronized
+   * run becomes a tombstone until the server confirms deletion.
+   */
+  async deleteAnalysisRun(
+    accountId: string,
+    runId: string,
+  ): Promise<{ readonly pendingRemoteDelete: boolean }> {
+    requireAccountId(accountId)
+    const database = await this.openDatabase()
+    const cacheKey = analysisCacheKey(accountId, runId)
+    const metaId = metadataKey(accountId, 'analysis-run', runId)
+    const now = new Date().toISOString()
+    const operationId = makeOperationId(this.idFactory)
+
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction([
+        WORKSPACE_STORES.accountAnalysisRuns,
+        WORKSPACE_STORES.syncMetadata,
+        WORKSPACE_STORES.syncOutbox,
+      ], 'readwrite')
+      const analyses = transaction.objectStore(WORKSPACE_STORES.accountAnalysisRuns)
+      const metadataStore = transaction.objectStore(WORKSPACE_STORES.syncMetadata)
+      const outbox = transaction.objectStore(WORKSPACE_STORES.syncOutbox)
+      const analysisRequest = analyses.get(cacheKey)
+      const metadataRequest = metadataStore.get(metaId)
+      const outboxRequest = outbox.getAll()
+
+      let pending = 3
+      let analysisRecord: AccountAnalysisRunRecord | null = null
+      let metadata: SyncMetadata | null = null
+      let operations: StoredSyncOperation[] = []
+      let result: { readonly pendingRemoteDelete: boolean } | null = null
+      let failure: Error | null = null
+      let writesStarted = false
+
+      const fail = (error: Error) => {
+        if (failure) return
+        failure = error
+        try { transaction.abort() } catch { /* transaction may already be inactive */ }
+      }
+      const maybeWrite = () => {
+        if (pending !== 0 || writesStarted || failure) return
+        writesStarted = true
+        if (!analysisRecord || !metadata) {
+          fail(new AccountWorkspaceRecordNotFoundError('analysis-run', runId))
+          return
+        }
+        if (metadata.state === 'conflict' || metadata.state === 'blocked') {
+          fail(new AccountWorkspaceConflictError('analysis-run', runId))
+          return
+        }
+
+        const alreadySynced = metadata.lastSyncedAt !== null
+        if (!alreadySynced) {
+          analyses.delete(cacheKey)
+          metadataStore.delete(metaId)
+          for (const item of operations) {
+            if (isMatchingOperation(item.operation, accountId, 'analysis-run', runId)) {
+              outbox.delete(item.id)
+            }
+          }
+          result = { pendingRemoteDelete: false }
+          return
+        }
+
+        const deleteOperation: SyncOutboxOperation = validateOperation({
+          documentType: 'mtb-suspension-lab/sync-operation',
+          schemaVersion: 1,
+          operationId,
+          accountId,
+          enqueuedAt: now,
+          attemptCount: 0,
+          nextAttemptAt: null,
+          lastError: null,
+          entityType: 'analysis-run',
+          action: 'delete',
+          entityId: runId,
+        })
+        const tombstone = makeSyncMetadata({
+          ...metadata,
+          state: 'pending-delete',
+          updatedAt: now,
+          lastError: null,
+        })
+        metadataStore.put({ id: metaId, metadata: tombstone } satisfies StoredSyncMetadata)
+        for (const item of operations) {
+          if (isMatchingOperation(item.operation, accountId, 'analysis-run', runId)) {
+            outbox.delete(item.id)
+          }
+        }
+        outbox.add({ id: operationId, operation: deleteOperation } satisfies StoredSyncOperation)
+        result = { pendingRemoteDelete: true }
+      }
+
+      const complete = () => {
+        pending -= 1
+        maybeWrite()
+      }
+      analysisRequest.onsuccess = () => {
+        if (analysisRequest.result !== undefined) {
+          try {
+            decodeAccountAnalysisRun(analysisRequest.result, accountId)
+            const row = analysisRequest.result as AccountAnalysisRunRecord
+            analysisRecord = row
+          } catch (error) {
+            fail(error instanceof Error ? error : new Error(String(error)))
+          }
+        }
+        complete()
+      }
+      metadataRequest.onsuccess = () => {
+        if (metadataRequest.result !== undefined) {
+          const stored = metadataRequest.result as StoredSyncMetadata
+          const checked = validateSyncMetadata(stored.metadata)
+          if (stored.id !== metaId || !checked.valid || !checked.value) {
+            fail(new Error('AnalysisRun sync metadata failed validation before delete.'))
+          } else {
+            metadata = checked.value
+          }
+        }
+        complete()
+      }
+      outboxRequest.onsuccess = () => {
+        for (const value of outboxRequest.result as unknown[]) {
+          if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
+          const wrapper = value as Record<string, unknown>
+          const checked = validateSyncOutboxOperation(wrapper.operation)
+          if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value) {
+            fail(new Error('Stored sync outbox contains a malformed operation.'))
+            break
+          }
+          operations.push({ id: wrapper.id, operation: checked.value })
+        }
+        complete()
+      }
+      analysisRequest.onerror = () => fail(analysisRequest.error ?? new Error('Unable to read account AnalysisRun before delete.'))
+      metadataRequest.onerror = () => fail(metadataRequest.error ?? new Error('Unable to read AnalysisRun sync metadata.'))
+      outboxRequest.onerror = () => fail(outboxRequest.error ?? new Error('Unable to read sync outbox before AnalysisRun delete.'))
+      transaction.oncomplete = () => {
+        if (result) resolve(result)
+        else reject(failure ?? new Error('AnalysisRun delete completed without a result.'))
+      }
+      transaction.onerror = () => reject(failure ?? transaction.error ?? new Error('AnalysisRun delete transaction failed.'))
+      transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('AnalysisRun delete transaction aborted.'))
+    })
+  }
+
   async getBikeProfile(accountId: string, profileId: string): Promise<AccountStoredBikeProfile | null> {
     requireAccountId(accountId)
     const database = await this.openDatabase()
