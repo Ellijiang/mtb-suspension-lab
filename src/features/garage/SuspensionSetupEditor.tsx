@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import {
   createKinematicAnalysisRun,
 } from '../../domain/analysisRun'
+import type { KinematicAnalysisRunDocument } from '../../domain/analysisRun'
 import type {
   BikeProfileDocument,
   FourBarTopology,
@@ -175,8 +176,8 @@ const buildTopology = (mechanism: Mechanism, fields: SetupFields): {
   }
 }
 
-function exportAnalysisRun(run: StoredAnalysisRun) {
-  const json = exportKinematicAnalysisRunJson(run.run)
+function exportAnalysisRun(run: KinematicAnalysisRunDocument) {
+  const json = exportKinematicAnalysisRunJson(run)
   const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
