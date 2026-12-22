@@ -241,22 +241,23 @@ The following source is committed on `0.8.0-domain-foundation`:
 - AnalysisRun 写入时由 RLS policy 检查 source_profile_id 是否属于当前用户。
 - pgTAP 覆盖匿名用户、两个独立 JWT subject、owner_id/source parent 篡改、stale revision 和历史记录保留。
 
-GitHub Actions Run #214（ID `51103944619`）已通过：本地栈启动、migration reset/apply 成功，**2 个 pgTAP 文件 / 36 个数据库权限断言全部通过**；应用的 81 unit + 10 Chromium E2E 也同时全绿。
+GitHub Actions Run #214（ID `51103944619`）已通过：本地栈启动、migration reset/apply 成功，**2 个 pgTAP 文件 / 36 个数据库权限断言全部通过**。随后 Run #230（ID `51106834907`）进一步通过了本地 Auth + PostgREST HTTP 测试：真实创建两个临时 Auth 用户、分别登录拿到独立 JWT，并从 REST API 验证资料隔离、owner_id 伪造、revision CAS、匿名拒绝、跨账号 source profile 拒绝、AnalysisRun 不可修改和源车删除后快照保留。Run #230 同时通过完整应用 CI：81 unit + 10 Chromium E2E。
 
-**未完成：** 这并不是托管 Supabase 项目、生产 provider 选型或用户账号功能。仍要比较网络表现、部署区域、成本/备份和恢复流程，再决定是否用 Supabase 作为生产服务。
+**未完成：** 这仍然是本地 Supabase CLI 环境，不是托管项目、生产 provider 选型或用户账号功能。仍需在托管候选项目中复测 Auth/Data API 权限，比较目标网络表现、部署地区、成本、备份和恢复流程，再决定是否用 Supabase 作为生产服务。
 
 ### P3.2 安全验收
 
-**本地数据库级已验证：**
+**本地数据库与 HTTP API 已验证：**
 1. User A 不能读取、更新或删除 User B 的 Bike Profile/AnalysisRun。
 2. 匿名用户没有私人表读写权限。
 3. 伪造 owner_id 和引用另一个账号的 source_profile_id 会被拒绝。
 4. Bike Profile revision 由数据库递增；使用旧 revision 的 compare-and-swap 不更新任何行。
 5. AnalysisRun 即使由自身拥有者也不能 UPDATE。
 6. 删除源 Bike Profile 不会删除对应 AnalysisRun 快照。
+7. 两个临时 Auth 用户通过不同 JWT 调用真实 PostgREST API，确认 Auth → API gateway → RLS 整条本地链路有效。
 
 **托管服务仍需验证：**
-1. 两个实际注册账号通过独立浏览器会话和 public/publishable key 进行真实 Data API 请求。
+1. 在托管候选项目中用两个正式测试账号、独立浏览器会话和 public/publishable key 复测 Data API。
 2. 直接 HTTP 篡改 ID/owner/source profile，确认接口拒绝或返回空结果。
 3. 导出仅包含当前用户拥有的数据；验证账号删除、备份、恢复。
 4. 并发编辑在真实 API 层返回明确 revision conflict。
