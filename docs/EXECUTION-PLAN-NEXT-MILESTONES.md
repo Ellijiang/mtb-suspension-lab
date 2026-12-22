@@ -57,7 +57,7 @@ The following first slice is committed on `0.8.0-domain-foundation`:
 - Legacy ProjectDocument v1 migration to an independent StandaloneStudy with retained source snapshot.
 - Backend ADR recommending Supabase as a proof-of-concept candidate. No production backend is provisioned.
 
-CI Run #136 (ID `51091772734`) passed typecheck, 58 unit tests, production build and 5 Chromium E2E tests on commit `0b9089cedfa200e13bef382ffcd11f2ab6910d42`. The solver-adapter slice was committed afterwards and has a newer CI run pending; consult `docs/IMPLEMENTATION-STATUS.md` before treating it as verified.
+CI Run #136 (ID `51091772734`) passed typecheck, 58 unit tests, production build and 5 Chromium E2E tests on commit `0b9089cedfa200e13bef382ffcd11f2ab6910d42`. The subsequent solver-adapter/repository slice passed CI Run #139 (ID `51092133108`) on commit `45d7366a29df6a9996ff2759107d1ab0c07d8f6c`, with 63 unit tests and 5 Chromium E2E tests passing.
 
 **Still open:** user-facing Bike Garage screens, AnalysisRun schema/store, end-to-end full JSON Schema validation (the current test checks schema parse/version, while additional relational rules live in the runtime validator), cloud Auth/RLS/region latency POC, 0.7.x solver hardening and physical iOS Safari tests.
 
