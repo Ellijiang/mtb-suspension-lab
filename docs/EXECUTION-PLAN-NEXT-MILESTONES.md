@@ -229,24 +229,40 @@ The following source is committed on `0.8.0-domain-foundation`:
 
 ### P3.1 后端验证顺序
 
-**当前研究结论：** ADR-0001 将 Supabase 列为首个 POC 候选，Appwrite 与 Firebase 继续作为对照；这不是生产选型完成，也未创建云项目。
+**当前研究结论：** Supabase 是首个 POC 候选；本地 Postgres/RLS 实验已通过，但生产选型仍未完成。Appwrite 与 Firebase 保留为对照，不因本地 POC 通过就忽略其他提供商。
 
-- 优先验证 Supabase（Postgres + Auth + RLS），Appwrite 为对照；Firebase 保留候选比较。
-- 用一套最小 BikeProfile/FrameSize/Configuration/AnalysisRun 数据模型做 proof-of-concept。
-- 比较数据库关系、JSON 扩展字段、权限策略、备份/恢复、迁移、部署地区、成本和维护复杂度。
-- 选型必须写入 Architecture Decision Record（ADR），解释为何选择及未来如何迁移。
+**已完成的本地 POC：**
+
+- Supabase CLI v3 + PostgreSQL 17 本地栈，配置与数据库迁移已提交到 `supabase/`。
+- Bike Profile 存为单个版本化 JSONB 聚合，owner/revision/search fields 由关系列管理。
+- AnalysisRun 独立存储，不设置 source profile 外键，以便车辆删除后分析快照仍存在。
+- Bike Profile 更新使用服务端 revision trigger；客户端按预期 revision 做 compare-and-swap。
+- AnalysisRun 为 create-only：拥有者可 SELECT/DELETE，但没有 UPDATE grant 或 UPDATE policy。
+- AnalysisRun 写入时由 RLS policy 检查 source_profile_id 是否属于当前用户。
+- pgTAP 覆盖匿名用户、两个独立 JWT subject、owner_id/source parent 篡改、stale revision 和历史记录保留。
+
+GitHub Actions Run #214（ID `51103944619`）已通过：本地栈启动、migration reset/apply 成功，**2 个 pgTAP 文件 / 36 个数据库权限断言全部通过**；应用的 81 unit + 10 Chromium E2E 也同时全绿。
+
+**未完成：** 这并不是托管 Supabase 项目、生产 provider 选型或用户账号功能。仍要比较网络表现、部署区域、成本/备份和恢复流程，再决定是否用 Supabase 作为生产服务。
 
 ### P3.2 安全验收
 
-至少完成：
-1. User A 不能读取、列出、修改或删除 User B 的记录。
-2. 篡改 owner ID、parent ID 或记录 URL 不能绕过服务端授权。
-3. 匿名用户不能读取私人档案。
-4. 导出只包含当前用户拥有/获授权的数据。
-5. 组件、配置、尺码和分析记录的父子权限一致。
-6. 并发编辑有 revision/version conflict 处理。
-7. 账号数据删除、导出和备份恢复有明确行为。
-8. service-role / server secret 永远不进入浏览器 bundle。
+**本地数据库级已验证：**
+1. User A 不能读取、更新或删除 User B 的 Bike Profile/AnalysisRun。
+2. 匿名用户没有私人表读写权限。
+3. 伪造 owner_id 和引用另一个账号的 source_profile_id 会被拒绝。
+4. Bike Profile revision 由数据库递增；使用旧 revision 的 compare-and-swap 不更新任何行。
+5. AnalysisRun 即使由自身拥有者也不能 UPDATE。
+6. 删除源 Bike Profile 不会删除对应 AnalysisRun 快照。
+
+**托管服务仍需验证：**
+1. 两个实际注册账号通过独立浏览器会话和 public/publishable key 进行真实 Data API 请求。
+2. 直接 HTTP 篡改 ID/owner/source profile，确认接口拒绝或返回空结果。
+3. 导出仅包含当前用户拥有的数据；验证账号删除、备份、恢复。
+4. 并发编辑在真实 API 层返回明确 revision conflict。
+5. 如果启用标定照片，验证 Storage private bucket 的独立对象授权。
+6. service-role/server secret 永不进入浏览器 bundle。
+7. 在杭州目标网络上测试 DNS、TLS、登录、CRUD、导出和 p95 延迟，覆盖中国移动 5G 与固定宽带。
 
 ### P3.3 本地与云端行为
 
