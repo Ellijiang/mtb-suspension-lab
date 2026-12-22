@@ -17,7 +17,6 @@ import {
 import type {
   BikeConfiguration,
   BikeProfileDocument,
-  ComponentInstance,
   CoordinateSystem2D,
   FrameSize,
   GeometryObservation,
@@ -347,36 +346,58 @@ export function validateKinematicAnalysisRun(
     const suspension = snapshot.suspensionModel
     const observations = snapshot.relevantGeometryObservations
 
-    if (!isRecord(coordinate) || !isNonEmptyString(coordinate.id) ||
-      coordinate.kind !== 'frame-side-view' || coordinate.positiveX !== 'toward-front-wheel' ||
-      coordinate.positiveY !== 'up' || coordinate.origin !== 'bottom-bracket' && coordinate.origin !== 'custom' ||
-      !isRecord(coordinate.units) || coordinate.units.length !== 'mm' || coordinate.units.angle !== 'rad' ||
-      (coordinate.origin === 'custom' && !isPoint(coordinate.originOffsetMm))) {
+    const coordinateValid = isRecord(coordinate) &&
+      isNonEmptyString(coordinate.id) &&
+      coordinate.kind === 'frame-side-view' &&
+      coordinate.positiveX === 'toward-front-wheel' &&
+      coordinate.positiveY === 'up' &&
+      (coordinate.origin === 'bottom-bracket' || coordinate.origin === 'custom') &&
+      isRecord(coordinate.units) &&
+      coordinate.units.length === 'mm' &&
+      coordinate.units.angle === 'rad' &&
+      (coordinate.origin !== 'custom' || isPoint(coordinate.originOffsetMm))
+    if (!coordinateValid) {
       issue('inputSnapshot.coordinateSystem', 'Invalid coordinate-system snapshot.')
     }
-    if (!isRecord(frameSize) || !isNonEmptyString(frameSize.id) ||
-      !isNonEmptyString(frameSize.label) || !isRecord(frameSize.geometry)) {
+    const coordinateId = coordinateValid ? coordinate.id : null
+
+    const frameSizeValid = isRecord(frameSize) &&
+      isNonEmptyString(frameSize.id) &&
+      isNonEmptyString(frameSize.label) &&
+      isNonEmptyString(frameSize.coordinateSystemId) &&
+      isRecord(frameSize.geometry)
+    if (!frameSizeValid) {
       issue('inputSnapshot.frameSize', 'Invalid frame-size snapshot.')
-    } else if (frameSize.coordinateSystemId !== coordinate?.id) {
+    } else if (coordinateId === null || frameSize.coordinateSystemId !== coordinateId) {
       issue('inputSnapshot.frameSize.coordinateSystemId', 'Frame size must use the captured coordinate system.')
     }
-    if (!isRecord(configuration) || !isNonEmptyString(configuration.id) ||
-      !isNonEmptyString(configuration.name) || !Array.isArray(configuration.components) ||
-      !Array.isArray(configuration.stateSelections)) {
+    const frameSizeId = frameSizeValid ? frameSize.id : null
+
+    const configurationValid = isRecord(configuration) &&
+      isNonEmptyString(configuration.id) &&
+      isNonEmptyString(configuration.name) &&
+      isNonEmptyString(configuration.frameSizeId) &&
+      isNonEmptyString(configuration.suspensionModelId) &&
+      Array.isArray(configuration.components) &&
+      Array.isArray(configuration.stateSelections)
+    if (!configurationValid) {
       issue('inputSnapshot.configuration', 'Invalid bike configuration snapshot.')
-    } else if (configuration.frameSizeId !== frameSize?.id) {
+    } else if (frameSizeId === null || configuration.frameSizeId !== frameSizeId) {
       issue('inputSnapshot.configuration.frameSizeId', 'Configuration must use the captured frame size.')
     }
-    if (!isRecord(suspension) || !isNonEmptyString(suspension.id) ||
+    const configurationSuspensionId = configurationValid ? configuration.suspensionModelId : null
+
+    if (!isRecord(suspension) ||
+      !isNonEmptyString(suspension.id) ||
       !isNonEmptyString(suspension.name) ||
+      !isNonEmptyString(suspension.frameSizeId) ||
+      !isNonEmptyString(suspension.coordinateSystemId) ||
       (suspension.referencePose !== 'top-out' && suspension.referencePose !== 'user-defined')) {
       issue('inputSnapshot.suspensionModel', 'Invalid suspension model snapshot.')
-    } else {
-      if (suspension.frameSizeId !== frameSize?.id ||
-        suspension.coordinateSystemId !== coordinate?.id ||
-        suspension.id !== configuration?.suspensionModelId) {
-        issue('inputSnapshot.suspensionModel', 'Suspension model must match the captured size, configuration and coordinate system.')
-      }
+    } else if (suspension.frameSizeId !== frameSizeId ||
+      suspension.coordinateSystemId !== coordinateId ||
+      suspension.id !== configurationSuspensionId) {
+      issue('inputSnapshot.suspensionModel', 'Suspension model must match the captured size, configuration and coordinate system.')
     }
 
     if (!Array.isArray(observations) ||
@@ -395,23 +416,59 @@ export function validateKinematicAnalysisRun(
       validateSinglePivotModel(solverInput.model)) {
       expectedMechanism = 'single-pivot'
       modelId = solverInput.model.id
-      if (!isRecord(suspension?.topology) || suspension.topology.type !== 'single-pivot') {
+      if (!isRecord(suspension) || !isRecord(suspension.topology) ||
+        suspension.topology.type !== 'single-pivot') {
         issue('inputSnapshot.solverInput', 'Single Pivot solver input must match a Single Pivot topology.')
+      } else if (
+        !isPoint(suspension.topology.pivot) ||
+        suspension.topology.pivot.x !== solverInput.model.pivot.x ||
+        suspension.topology.pivot.y !== solverInput.model.pivot.y ||
+        !isPoint(suspension.topology.axleAtTopOut) ||
+        suspension.topology.axleAtTopOut.x !== solverInput.model.axleAtTopOut.x ||
+        suspension.topology.axleAtTopOut.y !== solverInput.model.axleAtTopOut.y) {
+        issue('inputSnapshot.solverInput', 'Single Pivot solver geometry must match the captured topology.')
       }
     } else if (solverInput.mechanism === 'four-bar' &&
       validateFourBarModel(solverInput.model)) {
       expectedMechanism = 'four-bar'
       modelId = solverInput.model.id
-      if (!isRecord(suspension?.topology) || suspension.topology.type !== 'four-bar') {
+      if (!isRecord(suspension) || !isRecord(suspension.topology) ||
+        suspension.topology.type !== 'four-bar') {
         issue('inputSnapshot.solverInput', 'Four-bar solver input must match a four-bar topology.')
+      } else if (
+        !isPoint(suspension.topology.crankPivot) ||
+        suspension.topology.crankPivot.x !== solverInput.model.crankPivot.x ||
+        suspension.topology.crankPivot.y !== solverInput.model.crankPivot.y ||
+        !isPoint(suspension.topology.rockerPivot) ||
+        suspension.topology.rockerPivot.x !== solverInput.model.rockerPivot.x ||
+        suspension.topology.rockerPivot.y !== solverInput.model.rockerPivot.y ||
+        suspension.topology.assemblyBranch !== solverInput.model.assemblyBranch) {
+        issue('inputSnapshot.solverInput', 'Four-bar solver geometry must match the captured topology.')
       }
     } else {
       issue('inputSnapshot.solverInput.model', 'Solver input model failed validation.')
     }
 
-    if (!Array.isArray(configuration?.components) ||
-      !configuration.components.every((component) => isRecord(component) && isNonEmptyString(component.id))) {
-      issue('inputSnapshot.configuration.components', 'Invalid component snapshots.')
+    if (configurationValid) {
+      const components = configuration.components as unknown[]
+      if (!components.every((component) =>
+        isRecord(component) &&
+        isNonEmptyString(component.id) &&
+        isNonEmptyString(component.role) &&
+        isRecord(component.specifications))) {
+        issue('inputSnapshot.configuration.components', 'Invalid component snapshots.')
+      } else {
+        const rearShocks = components.filter((component) => component.role === 'rear-shock')
+        if (rearShocks.length !== 1) {
+          issue('inputSnapshot.configuration.components', 'Exactly one rear-shock component must be captured.')
+        } else if (expectedMechanism !== null && isRecord(rearShocks[0]) &&
+          isRecord(rearShocks[0].specifications) &&
+          rearShocks[0].specifications.strokeMm !== (expectedMechanism === 'single-pivot'
+            ? (snapshot.solverInput as { model: SinglePivotModel }).model.shockStrokeMm
+            : (snapshot.solverInput as { model: FourBarModel }).model.shockStrokeMm)) {
+          issue('inputSnapshot.configuration.components', 'Captured rear-shock stroke must match the solver input.')
+        }
+      }
     }
   }
 
