@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { solveFourBar } from './engine/kinematics/fourBar'
 import type { FourBarModel, FourBarMovingLink, FourBarSample } from './engine/kinematics/fourBar'
@@ -7,6 +7,9 @@ import type { KinematicsResult, Point2, SinglePivotModel } from './engine/kinema
 import { IndexedDbProjectStore } from './storage/indexedDbProjectStore'
 import type { ProjectDocument } from './storage/projectSchema'
 import BikeGarage from './features/garage/BikeGarage'
+import AccountAccessPanel from './components/AccountAccessPanel'
+import { IndexedDbAccountWorkspaceRepository } from './storage/indexedDbAccountWorkspaceRepository'
+import { IndexedDbAccountBikeProfileRepository } from './storage/indexedDbAccountBikeProfileRepository'
 
 type Mechanism = 'single-pivot' | 'four-bar'
 type Segment = { from: Point2; to: Point2; kind: 'frame' | 'link' | 'shock' }
@@ -54,6 +57,26 @@ const rotate = (point: Point2, angle: number): Point2 => ({
 
 function App() {
   const projectStore = useMemo(() => new IndexedDbProjectStore(), [])
+  const accountWorkspace = useMemo(() => new IndexedDbAccountWorkspaceRepository(), [])
+  const [accountId, setAccountId] = useState<string | null>(null)
+  const [accountRefreshKey, setAccountRefreshKey] = useState(0)
+  const handleAccountChange = useCallback((nextAccountId: string | null) => {
+    setAccountId(nextAccountId)
+  }, [])
+  const handleSyncComplete = useCallback(() => {
+    setAccountRefreshKey((current) => current + 1)
+  }, [])
+  const accountRepository = useMemo(
+    () => accountId ? new IndexedDbAccountBikeProfileRepository(accountId, accountWorkspace) : null,
+    [accountId, accountWorkspace],
+  )
+  const accountPanel = (
+    <AccountAccessPanel
+      workspace={accountWorkspace}
+      onAccountChange={handleAccountChange}
+      onSyncComplete={handleSyncComplete}
+    />
+  )
   const [activeModule, setActiveModule] = useState<'kinematics' | 'garage'>('kinematics')
   const [projectStatus, setProjectStatus] = useState('LOCAL PROJECT')
   const [projectCreatedAt, setProjectCreatedAt] = useState(() => new Date().toISOString())
@@ -408,7 +431,15 @@ function App() {
     : `${fmt(singlePivotModel.pivot.x)}, ${fmt(singlePivotModel.pivot.y)} mm`
 
   if (activeModule === 'garage') {
-    return <BikeGarage onOpenKinematics={() => setActiveModule('kinematics')} />
+    return (
+      <BikeGarage
+        onOpenKinematics={() => setActiveModule('kinematics')}
+        accountId={accountId}
+        accountRepository={accountRepository}
+        refreshKey={accountRefreshKey}
+        accountPanel={accountPanel}
+      />
+    )
   }
 
   return (
@@ -423,6 +454,7 @@ function App() {
             <button onClick={saveCurrentProject}>Save</button>
             <button onClick={loadSavedProject}>Load</button>
           </div>
+          {accountPanel}
           <div className="topbar-meta"><span className="status-dot" /> {projectStatus} <span className="version">0.8.0 DEV</span></div>
         </div>
       </header>
