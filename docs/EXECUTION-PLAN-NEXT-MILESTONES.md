@@ -1,8 +1,9 @@
 # MTB Suspension Lab — 下一阶段执行计划
 
 **制定日期：** 2026-12-22  
-**计划状态：** 执行基线；尚未开始新功能代码实现  
-**执行分支：** 0.7.0-engineering-foundation  
+**计划状态：** P0 数据基础已开始进入代码；P0/P1 仍在执行  
+**当前执行分支：** 0.8.0-domain-foundation  
+**上游稳定基线：** 0.7.0-engineering-foundation  
 **产品方向与验收：** Elliot  
 **技术研究、架构、实施、测试与文档：** Alex
 
@@ -42,7 +43,23 @@
 - 车型资料与 OEM pivot 坐标不是同一种数据成熟度；目前没有已验证的 COMMENCAL OEM linkage 坐标模型。
 - 真实 iPhone Safari、iPadOS Safari 触控和完整桌面浏览器矩阵尚未验收。
 
-当前 CI 基线：应用代码及研究文档的相关 CI 运行已通过；截至本计划制定时，最新文档运行 Run 117 已完成全部步骤并成功。32 + 5 是现有测试基线，不代表新功能已经实现。
+当前工程验证：历史 0.7.0 基线为 32 unit + 5 E2E；Run #136 已验证新增数据层早期切片，报告 58 unit + 5 E2E 全通过。后续 solver adapter 和触控/可靠性改动须以最新 CI run 的实际结果为准。测试数量不等同于功能已经完成。
+
+### 0.8.0 domain foundation — code now present
+
+The following first slice is committed on `0.8.0-domain-foundation`:
+
+- BikeProfileDocument v1 domain contract and runtime validation, including multi-size frame records, coordinate systems, suspension topology adapters, configuration states, component instances and geometry provenance.
+- Portable JSON Schema draft 2020-12 at `schemas/bike-profile.v1.schema.json`.
+- Synthetic Multi-size Single Pivot and Four-bar fixture documents.
+- Explicit mapping from a selected profile configuration into the current Single Pivot or Four-bar solver. Missing shock stroke, unsupported topology and non-top-out reference states are refused rather than guessed.
+- Validated JSON import/export and a local IndexedDB profile repository with revision-checked create/update/delete.
+- Legacy ProjectDocument v1 migration to an independent StandaloneStudy with retained source snapshot.
+- Backend ADR recommending Supabase as a proof-of-concept candidate. No production backend is provisioned.
+
+CI Run #136 (ID `51091772734`) passed typecheck, 58 unit tests, production build and 5 Chromium E2E tests on commit `0b9089cedfa200e13bef382ffcd11f2ab6910d42`. The solver-adapter slice was committed afterwards and has a newer CI run pending; consult `docs/IMPLEMENTATION-STATUS.md` before treating it as verified.
+
+**Still open:** user-facing Bike Garage screens, AnalysisRun schema/store, end-to-end full JSON Schema validation (the current test checks schema parse/version, while additional relational rules live in the runtime validator), cloud Auth/RLS/region latency POC, 0.7.x solver hardening and physical iOS Safari tests.
 
 ## 2. 总体路线与阶段门槛
 
@@ -60,13 +77,17 @@
 
 **顺序约束：** P2/P3 是 0.8.0 的核心；账号方案 POC 必须在正式接入云端数据前通过。P5 可复用 P2 的车型模型，但 Kinematic Playback 不需要等待完整 Dynamic Simulation。P6 独立研究，不阻塞先交付诚实、可验证的运动学演示。
 
-## 3. P0 — 研究收敛与规格冻结
+## 3. P0 — 研究收敛与规格冻结（进行中）
 
-**目标：** 将已有研究草案收敛为开发人员能直接实现、测试人员能明确验收的契约。
+**目标：** 将已有研究草案收敛为开发人员能直接实现、测试人员能明确验收的契约。首版 Bike Profile v1 和迁移适配器已经进入代码；下列尚未完成项仍是阶段门槛。
 
 ### P0.1 自行车数据契约
 
-必须冻结以下领域对象及关系：
+**已进入代码：** BikeProfileDocument、FrameSize、BikeConfiguration、ComponentInstance、SuspensionModel、GeometryObservation，以及单 Pivot / 当前四连杆 solver adapter。关系约束由运行时 validator 检查。
+
+**仍需补强：** AnalysisRun 正式契约、全量字段数据字典审查、真实型号数据映射与更全面的扩展字段兼容策略。
+
+必须持续遵守以下领域对象及关系：
 
 - **BikeProfile**：用户拥有的自行车档案；身份字段可以为空，支持完全自定义车辆。
 - **FrameSize**：尺码与车架几何；允许多尺码共用或覆盖悬架点位。
@@ -78,7 +99,9 @@
 
 ### P0.2 坐标与单位契约
 
-建议延续现有技术规格：
+**已落入代码：** frame-side-view、BB/custom 原点、custom origin offset、+X forward、+Y up、mm/rad，以及 SuspensionModel 和 FrameSize 坐标系一致性校验。
+
+坐标与单位契约：
 - 2D side-view 模型，长度 mm，角度内部 rad。
 - 默认 BB 原点，+X 指向前轮，+Y 向上。
 - 悬架参考姿态为 top-out（全伸展），除非模型显式声明其它姿态。
@@ -86,6 +109,10 @@
 - 所有坐标记录都必须绑定 coordinate-system ID；不得混合不同原点或轴向的数值。
 
 ### P0.3 JSON 文件契约
+
+**已落入代码：** Bike Profile v1 JSON Schema、运行时校验器、JSON import/export、旧 ProjectDocument v1 的独立 StandaloneStudy 迁移。
+
+**仍需完成：** 使用 JSON Schema validator 对完整 fixture 做 schema validation；校验 JSON Schema 与 runtime validator 的规则一致性；完善导入预览和用户界面错误定位。
 
 交付：
 - 可读、带 document type 和 schema version 的 Bike Profile JSON。
@@ -98,6 +125,8 @@
 旧 ProjectDocument v1 保留导入适配器，转成独立 StandaloneStudy 或兼容的 Analysis 工作区。不得直接将旧机构记录误当成完整 BikeProfile，也不得覆盖用户旧存档。
 
 ### P0.4 求解器映射
+
+**已落入代码：** Bike Profile → Single Pivot / 当前 Four-bar 求解器的 adapter。它从选定 Configuration 的唯一 rear-shock component 读取 strokeMm，并拒绝未知行程、unsupported topology 与非 top-out 参考姿态。
 
 用统一的 SuspensionModel 表达机构，但使用专用 solver adapter 处理已验证的拓扑：
 - 当前 Single Pivot adapter。
@@ -143,9 +172,11 @@
 
 ---
 
-## 5. P2 / 0.8.0-A — 自行车数据模型与个人车库核心
+## 5. P2 / 0.8.0-A — 自行车数据模型与个人车库核心（数据层已启动）
 
 **目标：** 用户可以创建、编辑、保存和重用自己的自行车档案。
+
+目前已提交 Profile schema、validator、JSON 交换、solver adapter 和 revision-aware IndexedDB repository；尚未提交用户可见的 Garage UI、引导建车流程、列表/编辑/复制/归档界面。
 
 ### P2.1 创建方式
 
@@ -193,6 +224,8 @@
 **目标：** 自行车档案真正属于用户账号，而不是仅保存在当前浏览器。
 
 ### P3.1 后端验证顺序
+
+**当前研究结论：** ADR-0001 将 Supabase 列为首个 POC 候选，Appwrite 与 Firebase 继续作为对照；这不是生产选型完成，也未创建云项目。
 
 - 优先验证 Supabase（Postgres + Auth + RLS），Appwrite 为对照；Firebase 保留候选比较。
 - 用一套最小 BikeProfile/FrameSize/Configuration/AnalysisRun 数据模型做 proof-of-concept。
