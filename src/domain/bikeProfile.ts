@@ -260,9 +260,6 @@ const isTimestamp = (value: unknown): value is string =>
 const isPoint = (value: unknown): value is Point2 =>
   isRecord(value) && isFiniteNumber(value.x) && isFiniteNumber(value.y)
 
-const isStringArray = (value: unknown): value is readonly string[] =>
-  Array.isArray(value) && value.every(isNonEmptyString)
-
 const uniqueIds = (items: readonly unknown[], getId: (item: Record<string, unknown>) => unknown) => {
   const seen = new Set<string>()
   return items.every((item) => {
