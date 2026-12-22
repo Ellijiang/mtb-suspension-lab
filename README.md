@@ -2,10 +2,31 @@
 
 A local-first mountain-bike geometry and suspension engineering workspace.
 
-## Current releases
+## Release and development status
 
 - **0.6.0** — [standalone engineering preview](releases/0.6.0/MTB-Suspension-Lab-Preview-0.6.0.html), retained as a historical prototype and audit fixture.
-- **0.7.0** — active engineering foundation development on the `0.7.0-engineering-foundation` branch.
+- **0.7.0 Engineering Foundation** — stable development base on `0.7.0-engineering-foundation`.
+- **0.8.0 Domain Foundation** — active development on [`0.8.0-domain-foundation`](https://github.com/Ellijiang/mtb-suspension-lab/tree/0.8.0-domain-foundation). This is a development branch, not a published release.
+
+
+## 0.8.0 domain foundation
+
+The current development slice adds the first reusable bicycle domain layer:
+
+- Versioned Bike Profile documents with frame sizes, coordinate systems, suspension topology, configurations, components and geometry provenance.
+- Runtime validation and a portable JSON Schema.
+- Explicit mapping from supported Single Pivot and four-bar Bike Profiles into the existing solvers. Unsupported topology can be saved as a draft but cannot be calculated.
+- Multi-profile local IndexedDB persistence with revision conflict protection.
+- Validated JSON import/export.
+- Loss-preserving migration of legacy ProjectDocument v1 workspaces into standalone studies.
+
+The profile fixtures are synthetic test data, not manufacturer-verified models. The local repository is not a user account or cloud sync service. Personal Garage UI, authentication, cloud storage/RLS, and dynamic whole-bike ride simulation remain future milestones.
+
+See:
+- [Bike Profile data model v1](docs/DATA-MODEL-V1.md)
+- [Backend selection ADR and security gates](docs/ADR-0001-BACKEND-SELECTION.md)
+- [Implementation status](docs/IMPLEMENTATION-STATUS.md)
+- [Execution plan](docs/EXECUTION-PLAN-NEXT-MILESTONES.md)
 
 ## 0.7.0 development
 
