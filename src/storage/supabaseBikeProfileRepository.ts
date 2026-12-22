@@ -183,20 +183,29 @@ export class SupabaseBikeProfileRepository implements BikeProfileRepository {
     return row ? this.decode(row) : null
   }
 
-  async list(): Promise<readonly StoredBikeProfile[]> {
-    const session = await this.client.getCurrentSession()
-    const params = new URLSearchParams({
-      select: 'id,owner_id,display_name,schema_version,revision,profile_json,updated_at',
-      owner_id: 'eq.' + session.userId,
-      order: 'updated_at.desc',
-    })
-    const rows = await this.client.request<unknown[]>(
-      'bike_profiles',
-      params,
-      { method: 'GET' },
-      session,
-    )
-    return rows.map((row) => this.decode(row))
+  async list(sessionOverride?: SupabaseSessionSnapshot): Promise<readonly StoredBikeProfile[]> {
+    const session = sessionOverride ?? await this.client.getCurrentSession()
+    const pageSize = 500
+    const maxRows = 50_000
+    const records: StoredBikeProfile[] = []
+    for (let offset = 0; offset < maxRows; offset += pageSize) {
+      const params = new URLSearchParams({
+        select: 'id,owner_id,display_name,schema_version,revision,profile_json,updated_at',
+        owner_id: 'eq.' + session.userId,
+        order: 'updated_at.desc,id.asc',
+        limit: String(pageSize),
+        offset: String(offset),
+      })
+      const rows = await this.client.request<unknown[]>(
+        'bike_profiles',
+        params,
+        { method: 'GET' },
+        session,
+      )
+      records.push(...rows.map((row) => this.decode(row)))
+      if (rows.length < pageSize) return records
+    }
+    throw new RangeError('Remote Bike Profile snapshot exceeded the 50,000-record safety limit.')
   }
 
   async delete(
