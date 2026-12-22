@@ -317,7 +317,7 @@ function SuspensionSetupEditor({ record, onSaveProfile }: SuspensionSetupEditorP
         sampleCount: 101,
       })
       if (!created.ok) {
-        setError(created.issues.join('\\n'))
+        setError(created.issues.join('\n'))
         return
       }
 
