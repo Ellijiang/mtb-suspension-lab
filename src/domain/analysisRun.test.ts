@@ -141,4 +141,62 @@ describe('Kinematic AnalysisRun snapshot', () => {
     expect(invalid.ok).toBe(false)
     if (!invalid.ok) expect(invalid.issues[0]).toContain('positive integer')
   })
+
+  it('rejects solver validity flags that disagree with error diagnostics', () => {
+    const created = createKinematicAnalysisRun(
+      syntheticSinglePivotProfile,
+      3,
+      'config-m-low',
+      options,
+    )
+    expect(created.ok).toBe(true)
+    if (!created.ok) return
+
+    const invalid = {
+      ...created.run,
+      result: {
+        ...created.run.result,
+        solverResult: {
+          ...created.run.result.solverResult,
+          diagnostics: [
+            ...created.run.result.solverResult.diagnostics,
+            {
+              code: 'invalid-model',
+              severity: 'error',
+              message: 'Injected inconsistency for validator test.',
+            },
+          ],
+        },
+      },
+    }
+    const validation = validateKinematicAnalysisRun(invalid)
+    expect(validation.valid).toBe(false)
+    expect(validation.issues.some((issue) => issue.path === 'result.solverResult.valid')).toBe(true)
+  })
+
+  it('rejects valid results that do not contain the declared sample count', () => {
+    const created = createKinematicAnalysisRun(
+      syntheticSinglePivotProfile,
+      3,
+      'config-m-low',
+      options,
+    )
+    expect(created.ok).toBe(true)
+    if (!created.ok) return
+
+    const invalid = {
+      ...created.run,
+      result: {
+        ...created.run.result,
+        solverResult: {
+          ...created.run.result.solverResult,
+          samples: created.run.result.solverResult.samples.slice(0, 10),
+        },
+      },
+    }
+    const validation = validateKinematicAnalysisRun(invalid)
+    expect(validation.valid).toBe(false)
+    expect(validation.issues.some((issue) => issue.path === 'result.solverResult.samples')).toBe(true)
+  })
+
 })
