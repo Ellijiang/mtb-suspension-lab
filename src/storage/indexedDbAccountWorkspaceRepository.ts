@@ -1301,10 +1301,11 @@ export class IndexedDbAccountWorkspaceRepository {
   ): Promise<void> {
     requireAccountId(accountId)
     const checkedConflict = validateSyncConflictRecord(conflict)
+    const conflictSnapshot = checkedConflict.value
     if (
       !checkedConflict.valid ||
-      !checkedConflict.value ||
-      checkedConflict.value.accountId !== accountId
+      !conflictSnapshot ||
+      conflictSnapshot.accountId !== accountId
     ) {
       throw new TypeError('Invalid sync conflict record: ' + checkedConflict.issues.map((item) =>
         item.path + ' ' + item.message,
@@ -1340,8 +1341,8 @@ export class IndexedDbAccountWorkspaceRepository {
           !isMatchingOperation(
             opValidation.value,
             accountId,
-            checkedConflict.value!.entityType,
-            checkedConflict.value!.entityId,
+            conflictSnapshot.entityType,
+            conflictSnapshot.entityId,
           ) ||
           conflict.operationId !== operationId
         ) {
@@ -1380,11 +1381,11 @@ export class IndexedDbAccountWorkspaceRepository {
             return
           }
 
-          const reason = checkedConflict.value!.reason
+          const reason = conflictSnapshot.reason
           const updatedMetadata = makeSyncMetadata({
             ...metaValidation.value,
             state: 'conflict',
-            updatedAt: conflict.detectedAt,
+            updatedAt: conflictSnapshot.detectedAt,
             lastError: { code: 'sync-conflict', message: reason },
           })
           const updatedOperation: SyncOutboxOperation = {
@@ -1400,7 +1401,7 @@ export class IndexedDbAccountWorkspaceRepository {
           }
           metadataStore.put({ id: metadataId, metadata: updatedMetadata } satisfies StoredSyncMetadata)
           outbox.put({ id: operationId, operation: updatedOperationValidation.value } satisfies StoredSyncOperation)
-          conflicts.put({ id: conflict.conflictId, conflict: checkedConflict.value } satisfies StoredSyncConflict)
+          conflicts.put({ id: conflictSnapshot.conflictId, conflict: conflictSnapshot } satisfies StoredSyncConflict)
         }
         metadataRequest.onerror = () => {
           failure = metadataRequest.error instanceof Error
