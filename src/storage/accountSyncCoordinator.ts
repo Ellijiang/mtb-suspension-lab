@@ -48,6 +48,7 @@ export interface SyncBikeProfileGateway {
     expectedRevision: number,
     session: SupabaseSessionSnapshot,
   ): Promise<void>
+  list(session: SupabaseSessionSnapshot): Promise<readonly StoredBikeProfile[]>
 }
 
 export interface SyncAnalysisRunGateway {
@@ -57,6 +58,7 @@ export interface SyncAnalysisRunGateway {
   ): Promise<StoredAnalysisRun>
   get(id: string, session: SupabaseSessionSnapshot): Promise<StoredAnalysisRun | null>
   delete(id: string, session: SupabaseSessionSnapshot): Promise<void>
+  list(session: SupabaseSessionSnapshot): Promise<readonly StoredAnalysisRun[]>
 }
 
 export interface AccountSyncCoordinatorOptions {
@@ -86,6 +88,16 @@ export interface AccountSyncRunResult {
   readonly authenticationRequired: boolean
   readonly readyRemaining: number
   readonly pendingRemaining: number
+  readonly pullSucceeded: boolean
+  readonly pullError: string | null
+  readonly pullSummary: {
+    readonly importedProfiles: number
+    readonly updatedProfiles: number
+    readonly removedProfiles: number
+    readonly importedAnalysisRuns: number
+    readonly removedAnalysisRuns: number
+    readonly preservedLocalChanges: number
+  } | null
   readonly completedAt: string
 }
 
@@ -219,9 +231,63 @@ export class AccountSyncCoordinator {
     let blocked = 0
     let transientFailures = 0
     let authenticationRequired = false
+    let pullSucceeded = false
+    let pullError: string | null = null
+    let pullSummary: AccountSyncRunResult['pullSummary'] = null
 
     try {
-      while (attempted < maxOperations) {
+      // Pull first so a new device can populate its account cache before it
+      // starts pushing queued work. All three remote reads share one pinned
+      // Auth snapshot; the merge is one atomic IndexedDB transaction.
+      let pullSession: SupabaseSessionSnapshot | null = null
+      try {
+        pullSession = await this.options.sessionProvider.getSession()
+      } catch (error) {
+        if (error instanceof SupabaseAccountMismatchError) throw error
+        if (isAuthenticationFailure(error)) authenticationRequired = true
+        else {
+          const kind = classifyFailure(error)
+          pullError = errorSnapshot(error).message
+          if (kind === 'transient') transientFailures += 1
+          else if (kind === 'conflict') conflicts += 1
+          else blocked += 1
+        }
+      }
+
+      if (!authenticationRequired && pullError === null) {
+        if (!pullSession) {
+          authenticationRequired = true
+        } else if (pullSession.userId !== this.options.accountId) {
+          throw new SupabaseAccountMismatchError(this.options.accountId, pullSession.userId)
+        } else {
+          try {
+            const [remoteProfiles, remoteRuns] = await Promise.all([
+              this.options.bikeProfiles.list(pullSession),
+              this.options.analysisRuns.list(pullSession),
+            ])
+            pullSummary = await this.options.workspace.reconcileRemoteSnapshot(
+              this.options.accountId,
+              remoteProfiles,
+              remoteRuns,
+              this.now().toISOString(),
+            )
+            pullSucceeded = true
+          } catch (error) {
+            if (error instanceof SupabaseAccountMismatchError) throw error
+            if (isAuthenticationFailure(error)) {
+              authenticationRequired = true
+            } else {
+              const kind = classifyFailure(error)
+              pullError = errorSnapshot(error).message
+              if (kind === 'transient') transientFailures += 1
+              else if (kind === 'conflict') conflicts += 1
+              else blocked += 1
+            }
+          }
+        }
+      }
+
+      while (pullSucceeded && attempted < maxOperations) {
         const readyAt = this.now().toISOString()
         const operations = await this.options.workspace.listOutbox(
           this.options.accountId,
@@ -300,6 +366,9 @@ export class AccountSyncCoordinator {
         authenticationRequired,
         readyRemaining,
         pendingRemaining,
+        pullSucceeded,
+        pullError,
+        pullSummary,
         completedAt: this.now().toISOString(),
       }
     } finally {
