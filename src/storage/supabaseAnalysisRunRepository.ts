@@ -122,31 +122,74 @@ export class SupabaseAnalysisRunRepository implements AnalysisRunRepository {
     profileId?: string,
     runId?: string,
   ): Promise<readonly SupabaseAnalysisRunRow[]> {
-    const params = new URLSearchParams({
-      select: 'id,owner_id,schema_version,source_profile_id,source_profile_revision,solver_revision,run_json,created_at',
-      owner_id: 'eq.' + session.userId,
-      order: 'created_at.desc',
-    })
-    if (profileId !== undefined) params.set('source_profile_id', 'eq.' + profileId)
-    if (runId !== undefined) params.set('id', 'eq.' + runId)
+    const pageSize = runId !== undefined ? 1 : 500
+    const maxRows = runId !== undefined ? 1 : 50_000
+    const allRows: SupabaseAnalysisRunRow[] = []
+    for (let offset = 0; offset < maxRows; offset += pageSize) {
+      const params = new URLSearchParams({
+        select: 'id,owner_id,schema_version,source_profile_id,source_profile_revision,solver_revision,run_json,created_at',
+        owner_id: 'eq.' + session.userId,
+        order: 'created_at.desc,id.asc',
+        limit: String(pageSize),
+        offset: String(offset),
+      })
+      if (profileId !== undefined) params.set('source_profile_id', 'eq.' + profileId)
+      if (runId !== undefined) params.set('id', 'eq.' + runId)
 
-    const rows = await this.client.request<unknown[]>(
+      const rows = await this.client.request<unknown[]>(
+        'analysis_runs',
+        params,
+        { method: 'GET' },
+        session,
+      )
+      const decoded = rows.map((row) => {
+        if (!isAnalysisRunRow(row)) {
+          throw new InvalidAnalysisRunRecordError(
+            typeof row === 'object' && row !== null && 'id' in row && typeof row.id === 'string'
+              ? row.id
+              : 'unknown',
+            [{ path: '
+  }
+
+  async get(id: string, sessionOverride?: SupabaseSessionSnapshot): Promise<StoredAnalysisRun | null> {
+    const session = sessionOverride ?? await this.client.getCurrentSession()
+    const rows = await this.fetchRows(session, undefined, id)
+    return rows.length > 0 ? this.decode(rows[0]) : null
+  }
+
+  async list(
+    profileId?: string,
+    sessionOverride?: SupabaseSessionSnapshot,
+  ): Promise<readonly StoredAnalysisRun[]> {
+    const session = sessionOverride ?? await this.client.getCurrentSession()
+    const rows = await this.fetchRows(session, profileId)
+    return rows.map((row) => this.decode(row))
+  }
+
+  async delete(id: string, sessionOverride?: SupabaseSessionSnapshot): Promise<void> {
+    const session = sessionOverride ?? await this.client.getCurrentSession()
+    const params = new URLSearchParams({
+      select: 'id',
+      owner_id: 'eq.' + session.userId,
+      id: 'eq.' + id,
+    })
+    await this.client.request<unknown[]>(
       'analysis_runs',
       params,
-      { method: 'GET' },
+      { method: 'DELETE', prefer: 'return=representation' },
       session,
     )
-    return rows.map((row) => {
-      if (!isAnalysisRunRow(row)) {
-        throw new InvalidAnalysisRunRecordError(
-          typeof row === 'object' && row !== null && 'id' in row && typeof row.id === 'string'
-            ? row.id
-            : 'unknown',
-          [{ path: '$', message: 'Supabase returned a malformed AnalysisRun row.' }],
-        )
-      }
-      return row
-    })
+  }
+}
+, message: 'Supabase returned a malformed AnalysisRun row.' }],
+          )
+        }
+        return row
+      })
+      allRows.push(...decoded)
+      if (rows.length < pageSize) return allRows
+    }
+    throw new RangeError('Remote AnalysisRun snapshot exceeded the 50,000-record safety limit.')
   }
 
   async get(id: string, sessionOverride?: SupabaseSessionSnapshot): Promise<StoredAnalysisRun | null> {
