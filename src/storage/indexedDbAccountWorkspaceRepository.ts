@@ -1396,11 +1396,13 @@ export class IndexedDbAccountWorkspaceRepository {
         WORKSPACE_STORES.accountAnalysisRuns,
         WORKSPACE_STORES.syncMetadata,
         WORKSPACE_STORES.syncOutbox,
+        WORKSPACE_STORES.syncConflicts,
       ], 'readwrite')
       const profiles = transaction.objectStore(WORKSPACE_STORES.accountBikeProfiles)
       const runs = transaction.objectStore(WORKSPACE_STORES.accountAnalysisRuns)
       const metadataStore = transaction.objectStore(WORKSPACE_STORES.syncMetadata)
       const outbox = transaction.objectStore(WORKSPACE_STORES.syncOutbox)
+      const conflicts = transaction.objectStore(WORKSPACE_STORES.syncConflicts)
 
       const profileRequest = profiles.index('by-account-domain-id').getAll(accountEntityRange(accountId))
       const runRequest = runs.index('by-account-domain-id').getAll(accountEntityRange(accountId))
@@ -1587,17 +1589,46 @@ export class IndexedDbAccountWorkspaceRepository {
             const metaId = metadataKey(accountId, 'bike-profile', entityId)
             const metadata = metadataById.get(metaId)
             if (!metadata) throw new Error('Local Bike Profile is missing sync metadata: ' + entityId)
-            if (
-              metadata.state === 'synced' ||
-              (metadata.state === 'pending-delete' && metadata.remoteRevision !== null)
-            ) {
-              // A pending-delete profile with no remote revision may still
-              // need to be created so queued dependent AnalysisRuns can retain
-              // their original source identity before the delete is sent.
-              profiles.delete(local.id)
-              metadataStore.delete(metaId)
-              for (const item of operationsByEntity.get(metaId) ?? []) outbox.delete(item.id)
-              counts.removedProfiles += 1
+            if (metadata.state === 'synced' || metadata.state === 'pending-delete') {
+              // The paginated REST snapshot spans multiple HTTP requests, so
+              // absence is not proof of a remote delete: another device may
+              // have changed a row while the cursor was moving. Preserve the
+              // full local copy and require explicit conflict review.
+              const queued = operationsByEntity.get(metaId) ?? []
+              const operationId = queued[0]?.operation.operationId ?? this.idFactory('remote-missing')
+              const reason = 'Bike Profile was absent from the remote pull snapshot. The local copy has been retained because a paginated pull is not a transactional delete proof.'
+              const conflict: SyncConflictRecord = {
+                documentType: 'mtb-suspension-lab/sync-conflict',
+                schemaVersion: 1,
+                conflictId: this.idFactory('conflict'),
+                accountId,
+                entityType: 'bike-profile',
+                entityId,
+                operationId,
+                detectedAt: pulledAt,
+                baseRemoteRevision: metadata.remoteRevision,
+                observedRemoteRevision: null,
+                localPayload: local.profile,
+                remotePayload: null,
+                reason,
+                resolutionState: 'unresolved',
+              }
+              const checked = validateSyncConflictRecord(conflict)
+              if (!checked.valid || !checked.value) {
+                throw new Error('Remote-missing Bike Profile conflict failed validation: ' +
+                  checked.issues.map((item) => item.path + ' ' + item.message).join('; '))
+              }
+              conflicts.put({ id: conflict.conflictId, conflict } satisfies StoredSyncConflict)
+              metadataStore.put({
+                id: metaId,
+                metadata: makeSyncMetadata({
+                  ...metadata,
+                  state: 'conflict',
+                  updatedAt: pulledAt,
+                  lastError: { code: 'remote-record-missing', message: reason },
+                }),
+              } satisfies StoredSyncMetadata)
+              counts.preservedLocalChanges += 1
             } else {
               counts.preservedLocalChanges += 1
             }
@@ -1674,17 +1705,45 @@ export class IndexedDbAccountWorkspaceRepository {
             const metaId = metadataKey(accountId, 'analysis-run', entityId)
             const metadata = metadataById.get(metaId)
             if (!metadata) throw new Error('Local AnalysisRun is missing sync metadata: ' + entityId)
-            if (
-              metadata.state === 'synced' ||
-              (metadata.state === 'pending-delete' && metadata.lastSyncedAt !== null)
-            ) {
-              // An unsynced create followed by a local delete is still sent in
-              // order as create -> delete. Only a confirmed remote snapshot
-              // absence may retire a previously synchronized AnalysisRun.
-              runs.delete(local.id)
-              metadataStore.delete(metaId)
-              for (const item of operationsByEntity.get(metaId) ?? []) outbox.delete(item.id)
-              counts.removedAnalysisRuns += 1
+            if (metadata.state === 'synced' || metadata.state === 'pending-delete') {
+              // Treat missing immutable snapshots the same way as a missing
+              // profile: preserve the saved analysis until the user reviews
+              // the remote absence; never silently discard it on a paged pull.
+              const queued = operationsByEntity.get(metaId) ?? []
+              const operationId = queued[0]?.operation.operationId ?? this.idFactory('remote-missing')
+              const reason = 'AnalysisRun was absent from the remote pull snapshot. The immutable local snapshot has been retained for explicit review.'
+              const conflict: SyncConflictRecord = {
+                documentType: 'mtb-suspension-lab/sync-conflict',
+                schemaVersion: 1,
+                conflictId: this.idFactory('conflict'),
+                accountId,
+                entityType: 'analysis-run',
+                entityId,
+                operationId,
+                detectedAt: pulledAt,
+                baseRemoteRevision: null,
+                observedRemoteRevision: null,
+                localPayload: local.run,
+                remotePayload: null,
+                reason,
+                resolutionState: 'unresolved',
+              }
+              const checked = validateSyncConflictRecord(conflict)
+              if (!checked.valid || !checked.value) {
+                throw new Error('Remote-missing AnalysisRun conflict failed validation: ' +
+                  checked.issues.map((item) => item.path + ' ' + item.message).join('; '))
+              }
+              conflicts.put({ id: conflict.conflictId, conflict } satisfies StoredSyncConflict)
+              metadataStore.put({
+                id: metaId,
+                metadata: makeSyncMetadata({
+                  ...metadata,
+                  state: 'conflict',
+                  updatedAt: pulledAt,
+                  lastError: { code: 'remote-record-missing', message: reason },
+                }),
+              } satisfies StoredSyncMetadata)
+              counts.preservedLocalChanges += 1
             } else {
               counts.preservedLocalChanges += 1
             }
