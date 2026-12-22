@@ -121,6 +121,33 @@ describe('Bike Profile document contract', () => {
     expect(roundTripped.futureExtension.ownerNote).toBe('keep this field')
   })
 
+
+  it('requires a defined transform offset when a custom origin is selected', () => {
+    const invalid = clone(syntheticSinglePivotProfile)
+    const coordinateSystems = [...invalid.coordinateSystems]
+    coordinateSystems[0] = {
+      ...coordinateSystems[0],
+      origin: 'custom',
+    }
+    const result = validateBikeProfile({ ...invalid, coordinateSystems })
+
+    expect(result.valid).toBe(false)
+    expect(result.issues.some((issue) => issue.path === 'coordinateSystems[0]')).toBe(true)
+  })
+
+  it('rejects suspension coordinates expressed in a different frame-size coordinate system', () => {
+    const invalid = clone(syntheticSinglePivotProfile)
+    const suspensionModels = [...invalid.suspensionModels]
+    suspensionModels[0] = {
+      ...suspensionModels[0],
+      coordinateSystemId: 'frame-l-bb',
+    }
+    const result = validateBikeProfile({ ...invalid, suspensionModels })
+
+    expect(result.valid).toBe(false)
+    expect(result.issues.some((issue) => issue.path === 'suspensionModels[0].coordinateSystemId')).toBe(true)
+  })
+
   it('ships a parseable, versioned JSON Schema alongside the runtime validator', async () => {
     const schemaText = await readFile(
       new URL('../../schemas/bike-profile.v1.schema.json', import.meta.url),
