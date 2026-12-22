@@ -12,8 +12,17 @@ const session = {
   userId: 'user-a-id',
 }
 
-const rowFromBody = (body: Record<string, unknown>, revision: number) => ({
+interface MockBikeProfileRow extends Record<string, unknown> {
+  readonly id: string
+  readonly owner_id: string
+  readonly revision: number
+  readonly updated_at: string
+}
+
+const rowFromBody = (body: Record<string, unknown>, revision: number): MockBikeProfileRow => ({
   ...body,
+  id: String(body.id),
+  owner_id: String(body.owner_id),
   revision,
   updated_at: revision === 1
     ? '2026-12-22T10:00:00.000Z'
