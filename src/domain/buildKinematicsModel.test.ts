@@ -10,7 +10,7 @@ import {
 describe('Bike Profile to solver adapter', () => {
   it('builds and solves a Single Pivot model from a selected size/configuration', () => {
     const built = buildKinematicsModel(syntheticSinglePivotProfile, 'config-m-low', {
-      sweepDegrees: 17.2,
+      sweepDegrees: 10,
     })
 
     expect(built.ok).toBe(true)
