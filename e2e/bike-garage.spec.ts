@@ -89,7 +89,12 @@ test('creates a measured Single Pivot setup and saves an immutable analysis run'
   await expect(page.getByText(/M · Rear suspension/)).toBeVisible()
 
   await page.getByRole('button', { name: 'Run & save analysis' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Analysis snapshot saved' })).toBeVisible()
+  await expect.poll(async () => {
+    const success = await page.locator('.garage-inline-success').textContent()
+    if (success?.includes('Analysis snapshot saved')) return 'success'
+    const error = await page.locator('.garage-error').textContent()
+    return error ? 'error: ' + error : 'pending'
+  }).toBe('success')
   await expect(page.getByText('Saved analysis snapshots').locator('..').getByText('1')).toBeVisible()
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export JSON' }).last().click()
