@@ -269,3 +269,44 @@ h1 em{font-style:normal;color:#84958a}
 .saved-analysis-actions{display:flex;align-items:center;gap:8px;flex:none}
 .saved-analysis-actions button{padding:6px 8px;font-size:8px}
 @media(max-width:760px){.saved-analysis-actions{width:100%;justify-content:space-between}}
+
+
+/* Account and explicit local/private Bike Garage boundaries */
+.topbar-right{display:flex;align-items:center;gap:14px;min-width:0}
+.account-access{position:relative;z-index:20;flex:none;font-size:10px}
+.account-access>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:7px;padding:8px 10px;border:1px solid #e0e6e2;border-radius:4px;color:#58675e;background:#fff;white-space:nowrap}
+.account-access>summary::-webkit-details-marker{display:none}
+.account-access>summary::after{content:'⌄';font-size:12px;color:#89958d}
+.account-access[open]>summary{border-color:#b9c9bd;background:#f7f9f7}
+.account-access-popover{position:absolute;right:0;top:calc(100% + 9px);width:min(340px,calc(100vw - 40px));padding:17px;background:#fff;border:1px solid #dfe6e1;border-radius:6px;box-shadow:0 12px 32px rgba(30,45,35,.12);white-space:normal}
+.account-access-popover>strong{display:block;color:#41564a;font:600 12px Manrope,sans-serif}
+.account-connected{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.account-connected>div{display:flex;min-width:0;flex-direction:column;gap:5px}
+.account-connected strong{color:#43584b;font:600 12px Manrope,sans-serif}
+.account-connected span:not(.status-dot){overflow:hidden;color:#87938a;font-size:9px;text-overflow:ellipsis}
+.account-hint{margin:10px 0;color:#849087;font-size:9px;line-height:1.65}
+.account-mode-switch{display:flex;gap:5px;margin-bottom:13px}
+.account-mode-switch button,.account-secondary{appearance:none;border:1px solid #e1e7e2;background:#fff;border-radius:3px;color:#77847a;padding:8px 10px;font:9px 'DM Mono',monospace;cursor:pointer}
+.account-mode-switch button.selected{border-color:#c8d5cb;background:#eef3ef;color:#48604e}
+.account-auth-form{display:grid;gap:10px}
+.account-auth-form label{display:flex;flex-direction:column;gap:5px;color:#7e8b82;font-size:9px}
+.account-auth-form input{width:100%;min-width:0;padding:9px 10px;border:1px solid #e2e8e3;border-radius:3px;background:#fcfdfc;color:#415248;font:11px 'DM Sans',sans-serif}
+.account-auth-form input:focus{outline:2px solid #d9e6dc;outline-offset:1px;border-color:#9fb2a4}
+.account-primary{width:100%;margin-top:4px;padding:10px 12px;border:1px solid #506b57;border-radius:3px;background:#506b57;color:#fff;font:600 10px 'DM Sans',sans-serif;cursor:pointer}
+.account-primary:disabled,.account-secondary:disabled{opacity:.55;cursor:wait}
+.account-secondary{width:100%;margin-top:10px}
+.account-notice,.account-sync-message,.account-error{margin:11px 0 0;padding:9px 10px;border-radius:3px;font-size:9px;line-height:1.55}
+.account-notice{border:1px solid #e1e9e2;background:#f6f9f6;color:#5d7662}
+.account-sync-message{border:1px solid #dfe7e1;background:#f7f9f7;color:#66786b}
+.account-error{border:1px solid #ead8d2;background:#fbf5f2;color:#9b6256}
+.garage-storage-switch{display:flex;align-items:center;gap:3px;padding:3px;border:1px solid #e2e8e3;border-radius:4px;background:#fff}
+.garage-storage-switch button{appearance:none;padding:6px 8px;border:1px solid transparent;border-radius:3px;background:transparent;color:#89948d;font:8px 'DM Mono',monospace;white-space:nowrap;cursor:pointer}
+.garage-storage-switch button.selected{border-color:#d5e0d7;background:#edf3ee;color:#4c6352}
+.garage-storage-switch button:disabled{opacity:.4;cursor:not-allowed}
+.garage-account-note{margin:12px 0 0;padding:11px 13px;border:1px solid #e2e9e3;border-radius:4px;background:#f6f9f6;color:#6f8173;font-size:10px;line-height:1.65}
+@media(max-width:760px){
+  .topbar-right{gap:7px;flex-wrap:wrap;justify-content:flex-end}
+  .account-access>summary{max-width:180px;overflow:hidden;text-overflow:ellipsis;font-size:8px}
+  .garage-storage-switch button{padding:7px 6px;font-size:7px}
+  .account-access-popover{position:fixed;top:76px;right:15px;max-height:calc(100vh - 95px);overflow:auto}
+}
