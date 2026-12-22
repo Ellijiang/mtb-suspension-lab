@@ -3,7 +3,6 @@ import {
   type BikeProfileDocument,
 } from '../domain/bikeProfile'
 import {
-  BikeProfileNotFoundError,
   BikeProfileRevisionConflictError,
   InvalidBikeProfileRecordError,
 } from './bikeProfileRepository'
@@ -246,5 +245,3 @@ export class IndexedDbBikeProfileRepository implements BikeProfileRepository {
     this.databasePromise = null
   }
 }
-
-export class MissingBikeProfileError extends BikeProfileNotFoundError {}
