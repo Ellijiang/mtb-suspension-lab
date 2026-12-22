@@ -73,6 +73,7 @@ class FakeBikeProfileGateway implements SyncBikeProfileGateway {
   readonly records = new Map<string, StoredBikeProfile>()
   failNextWith: Error | null = null
   waitBeforeSave: Promise<void> | null = null
+  failNextListWith: Error | null = null
   readonly calls: string[] = []
 
   async save(
@@ -122,6 +123,11 @@ class FakeBikeProfileGateway implements SyncBikeProfileGateway {
   async list(session: SupabaseSessionSnapshot): Promise<readonly StoredBikeProfile[]> {
     this.calls.push('list:' + session.userId)
     if (session.userId !== accountA) throw new Error('Unexpected account token.')
+    if (this.failNextListWith) {
+      const error = this.failNextListWith
+      this.failNextListWith = null
+      throw error
+    }
     return [...this.records.values()].map(clone)
   }
 
@@ -164,7 +170,7 @@ class FakeAnalysisRunGateway implements SyncAnalysisRunGateway {
     return value ? clone(value) : null
   }
 
-  async list(session: SupabaseSessionSnapshot): Promise<readonly StoredAnalysisRun[]> {
+  async list(_profileId: undefined, session: SupabaseSessionSnapshot): Promise<readonly StoredAnalysisRun[]> {
     this.calls.push('list:' + session.userId)
     if (session.userId !== accountA) throw new Error('Unexpected account token.')
     return [...this.records.values()].map(clone)
@@ -234,6 +240,92 @@ function makeCoordinator(
 }
 
 describe('AccountSyncCoordinator', () => {
+  it('pulls complete private account snapshots into an empty device before reporting idle', async () => {
+    const bike = makeProfile('pulled-device-bike', 'Pulled Device Bike')
+    const run = makeRun('pulled-device-run', {
+      ...bike,
+      // The remote snapshot includes the bike, so this source reference is
+      // valid and should be retained on the newly populated device.
+    })
+    profiles.records.set(bike.id, {
+      profile: clone(bike),
+      revision: 4,
+      savedAt: fixedNow.toISOString(),
+    })
+    runs.records.set(run.id, {
+      run: clone(run),
+      savedAt: fixedNow.toISOString(),
+    })
+
+    const result = await makeCoordinator().run()
+
+    expect(result).toMatchObject({
+      pullSucceeded: true,
+      pullError: null,
+      pullSummary: {
+        importedProfiles: 1,
+        importedAnalysisRuns: 1,
+        preservedLocalChanges: 0,
+      },
+      attempted: 0,
+      pendingRemaining: 0,
+    })
+    expect(await repository.getBikeProfile(accountA, bike.id)).toMatchObject({
+      profile: bike,
+      sync: { state: 'synced', remoteRevision: 4 },
+    })
+    expect(await repository.getAnalysisRun(accountA, run.id)).toMatchObject({
+      run,
+      sync: { state: 'synced' },
+    })
+  })
+
+  it('pulls remote profile revisions into synced local cache before push work', async () => {
+    const first = makeProfile('pulled-update-bike', 'Remote Revision 1')
+    await repository.reconcileRemoteSnapshot(accountA, [{
+      profile: first,
+      revision: 1,
+      savedAt: fixedNow.toISOString(),
+    }], [])
+    profiles.records.set(first.id, {
+      profile: { ...first, name: 'Remote Revision 2', updatedAt: '2026-12-24T00:00:00.000Z' },
+      revision: 2,
+      savedAt: '2026-12-24T00:00:00.000Z',
+    })
+
+    const result = await makeCoordinator().run()
+
+    expect(result.pullSucceeded).toBe(true)
+    expect(result.pullSummary?.updatedProfiles).toBe(1)
+    expect(await repository.getBikeProfile(accountA, first.id)).toMatchObject({
+      profile: { name: 'Remote Revision 2' },
+      revision: 2,
+      sync: { state: 'synced', remoteRevision: 2 },
+    })
+  })
+
+  it('does not push queued work when the remote pull fails', async () => {
+    const bike = makeProfile('pull-failure-bike')
+    await repository.saveBikeProfile(bike, null, accountA)
+    profiles.failNextListWith = new SupabaseTransportError(
+      'Remote snapshot unavailable.',
+      new Error('network down'),
+    )
+
+    const result = await makeCoordinator().run()
+
+    expect(result).toMatchObject({
+      pullSucceeded: false,
+      pullError: 'Remote snapshot unavailable.',
+      attempted: 0,
+      transientFailures: 1,
+    })
+    expect(profiles.calls).toEqual(['list:account-a'])
+    expect(await repository.listOutbox(accountA)).toHaveLength(1)
+    expect((await repository.getSyncMetadata(accountA, 'bike-profile', bike.id))?.state)
+      .toBe('pending-upload')
+  })
+
   it('pushes profile create, AnalysisRun create/delete and profile delete in dependency order', async () => {
     const bike = makeProfile()
     const saved = await repository.saveBikeProfile(bike, null, accountA)
@@ -259,8 +351,10 @@ describe('AccountSyncCoordinator', () => {
     expect(runs.records.has(run.id)).toBe(false)
     expect(await repository.getBikeProfile(accountA, bike.id)).toBeNull()
     expect(await repository.getAnalysisRun(accountA, run.id)).toBeNull()
-    expect(profiles.calls.map((item) => item.split(':')[0])).toEqual(['save', 'delete'])
-    expect(runs.calls.map((item) => item.split(':')[0])).toEqual(['create', 'delete'])
+    expect(profiles.calls.map((item) => item.split(':')[0]).filter((item) => item !== 'list'))
+      .toEqual(['save', 'delete'])
+    expect(runs.calls.map((item) => item.split(':')[0]).filter((item) => item !== 'list'))
+      .toEqual(['create', 'delete'])
   })
 
   it('recovers a profile create whose remote write succeeded before the local acknowledgement', async () => {
@@ -448,12 +542,16 @@ describe('AccountSyncCoordinator', () => {
     await repository.saveBikeProfile(second, null, accountA)
 
     const coordinator = makeCoordinator([
-      sessionA,
-      { accessToken: 'account-b-token', userId: accountB },
+      sessionA, // initial pull
+      sessionA, // first push
+      { accessToken: 'account-b-token', userId: accountB }, // next operation must stop
     ])
     await expect(coordinator.run()).rejects.toBeInstanceOf(SupabaseAccountMismatchError)
 
-    expect(profiles.calls).toEqual(['save:account-a:account-switch-first'])
+    expect(profiles.calls).toEqual([
+      'list:account-a',
+      'save:account-a:account-switch-first',
+    ])
     expect(profiles.records.has(first.id)).toBe(true)
     expect(profiles.records.has(second.id)).toBe(false)
     expect(await repository.listOutbox(accountA)).toHaveLength(1)
