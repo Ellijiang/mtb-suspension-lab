@@ -31,6 +31,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: supabase/setup-cli@v3
         with:
           version: ^3
@@ -40,3 +43,20 @@ jobs:
         run: supabase db reset --local
       - name: Run pgTAP authorization tests
         run: supabase test db --local
+      - name: Export ephemeral local API credentials
+        run: |
+          supabase status --env --output-format json > "$RUNNER_TEMP/local-supabase-env.json"
+          SUPABASE_STATUS_FILE="$RUNNER_TEMP/local-supabase-env.json" node --input-type=module <<'NODE'
+          import { appendFileSync, readFileSync } from 'node:fs'
+          const parsed = JSON.parse(readFileSync(process.env.SUPABASE_STATUS_FILE, 'utf8'))
+          const values = parsed.env ?? parsed
+          const apiUrl = values.API_URL
+          const publishableKey = values.PUBLISHABLE_KEY ?? values.ANON_KEY
+          const secretKey = values.SECRET_KEY ?? values.SERVICE_ROLE_KEY
+          if (!apiUrl || !publishableKey || !secretKey) {
+            throw new Error('Local Supabase status did not provide API_URL, PUBLISHABLE_KEY and SECRET_KEY.')
+          }
+          appendFileSync(process.env.GITHUB_ENV, `API_URL=${apiUrl}\\nPUBLISHABLE_KEY=${publishableKey}\\nSECRET_KEY=${secretKey}\\n`)
+          NODE
+      - name: Test real Auth and PostgREST with two temporary accounts
+        run: node --test supabase/tests/api/private_garage_api.test.mjs
