@@ -4,7 +4,8 @@ import test from 'node:test'
 
 const apiUrl = process.env.API_URL
 const publishableKey = process.env.PUBLISHABLE_KEY
-const secretKey = process.env.SECRET_KEY
+const adminApiKey = process.env.ADMIN_API_KEY
+const adminJwt = process.env.ADMIN_JWT
 
 const ownerAId = randomUUID()
 const ownerBId = randomUUID()
@@ -18,7 +19,8 @@ const solverSha = 'a'.repeat(40)
 function requireEnvironment() {
   assert.ok(apiUrl, 'API_URL must be exported by supabase status')
   assert.ok(publishableKey, 'PUBLISHABLE_KEY must be exported by supabase status')
-  assert.ok(secretKey, 'SECRET_KEY must be exported by supabase status')
+  assert.ok(adminApiKey, 'ADMIN_API_KEY must be exported by supabase status')
+  assert.ok(adminJwt, 'ADMIN_JWT must be exported by supabase status (SERVICE_ROLE_KEY)')
 }
 
 async function request(path, {
@@ -53,8 +55,8 @@ async function request(path, {
 async function createAdminUser(id, label) {
   const result = await request('/auth/v1/admin/users', {
     method: 'POST',
-    key: secretKey,
-    accessToken: secretKey,
+    key: adminApiKey,
+    accessToken: adminJwt,
     body: {
       id,
       email: label + '-' + id + '@garage-poc.test',
