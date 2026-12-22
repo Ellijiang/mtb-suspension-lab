@@ -41,7 +41,9 @@ describe('AnalysisRun JSON exchange', () => {
       schemaVersion: 9,
     }))
     expect(unsupported.ok).toBe(false)
-    if (!unsupported.ok) expect(unsupported.issues.some((issue) => issue.path === 'schemaVersion')).toBe(true)
+    if (!unsupported.ok) {
+      expect(unsupported.issues.some((issue) => issue.path === 'schemaVersion')).toBe(true)
+    }
   })
 
   it('refuses to export an inconsistent snapshot', () => {
@@ -76,11 +78,6 @@ describe('AnalysisRun JSON exchange', () => {
     expect(schema.properties?.documentType?.const).toBe('mtb-suspension-lab/analysis-run')
     expect(schema.properties?.schemaVersion?.const).toBe(1)
     expect(schema.properties?.solver?.properties?.solverRevision?.pattern)
-      .toBe('^[0-9a-fA-F]{40}
+      .toBe('^[0-9a-fA-F]{40}' + String.fromCharCode(36))
   })
-
-})
-)
-  })
-
 })
