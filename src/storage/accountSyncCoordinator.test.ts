@@ -309,6 +309,49 @@ describe('AccountSyncCoordinator', () => {
       .toBe('conflict')
     expect(profiles.records.get(remote.id)?.profile.name).toBe('Different remote copy')
     expect(result.readyRemaining).toBe(0)
+    expect(result.pendingRemaining).toBe(1)
+    await expect(repository.listConflicts(accountA)).resolves.toMatchObject([{
+      entityType: 'bike-profile',
+      entityId: local.id,
+      operationId: expect.any(String),
+      baseRemoteRevision: null,
+      observedRemoteRevision: 4,
+      localPayload: { name: 'Local edited copy' },
+      remotePayload: { name: 'Different remote copy' },
+      resolutionState: 'unresolved',
+    }])
+  })
+
+  it('preserves conflicting immutable AnalysisRun snapshots for explicit reconciliation', async () => {
+    const bike = makeProfile('analysis-conflict-bike')
+    await repository.saveBikeProfile(bike, null, accountA)
+    await makeCoordinator().run()
+
+    const localRun = makeRun('conflicting-analysis-run', bike)
+    await repository.createAnalysisRun(localRun, accountA)
+    const remoteRun: KinematicAnalysisRunDocument = {
+      ...localRun,
+      name: 'Remote immutable snapshot',
+    }
+    runs.records.set(remoteRun.id, {
+      run: remoteRun,
+      savedAt: fixedNow.toISOString(),
+    })
+
+    const result = await makeCoordinator().run()
+    expect(result.conflicts).toBe(1)
+    expect(await repository.getAnalysisRun(accountA, localRun.id)).not.toBeNull()
+    expect((await repository.getSyncMetadata(accountA, 'analysis-run', localRun.id))?.state)
+      .toBe('conflict')
+    await expect(repository.listConflicts(accountA)).resolves.toMatchObject([{
+      entityType: 'analysis-run',
+      entityId: localRun.id,
+      baseRemoteRevision: null,
+      observedRemoteRevision: null,
+      localPayload: { name: localRun.name },
+      remotePayload: { name: 'Remote immutable snapshot' },
+      resolutionState: 'unresolved',
+    }])
   })
 
   it('stores a bounded retry timestamp for transient network failures', async () => {
@@ -376,14 +419,14 @@ describe('AccountSyncCoordinator', () => {
     const bike = makeProfile('single-flight-bike')
     await repository.saveBikeProfile(bike, null, accountA)
 
-    let release: () => void = () => {}
+    const gate: { release: () => void } = { release: () => {} }
     profiles.waitBeforeSave = new Promise<void>((resolve) => {
-      release = resolve
+      gate.release = resolve
     })
     const coordinator = makeCoordinator()
     const firstRun = coordinator.run()
     await expect(coordinator.run()).rejects.toBeInstanceOf(AccountSyncAlreadyRunningError)
-    release()
+    gate.release()
     await firstRun
   })
 })
