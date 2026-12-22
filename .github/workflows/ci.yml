@@ -26,3 +26,17 @@ jobs:
         run: npm run test:e2e
         env:
           VITE_GIT_COMMIT_SHA: ${{ github.sha }}
+
+  database-security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v3
+        with:
+          version: ^3
+      - name: Start an isolated local Supabase stack
+        run: supabase start
+      - name: Apply migrations to the local database
+        run: supabase db reset --local
+      - name: Run pgTAP authorization tests
+        run: supabase test db --local
