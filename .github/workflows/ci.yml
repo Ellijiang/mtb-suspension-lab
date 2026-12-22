@@ -18,5 +18,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run typecheck
       - run: npm test
-      - run: npm run build
+      - name: Build with exact source revision
+        run: npm run build
+        env:
+          VITE_GIT_COMMIT_SHA: ${{ github.sha }}
       - run: npm run test:e2e
