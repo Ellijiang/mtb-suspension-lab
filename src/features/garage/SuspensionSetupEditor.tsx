@@ -4,6 +4,7 @@ import {
   createKinematicAnalysisRun,
 } from '../../domain/analysisRun'
 import type { KinematicAnalysisRunDocument } from '../../domain/analysisRun'
+import { exportKinematicAnalysisRunJson } from '../../domain/analysisRunJson'
 import type {
   BikeProfileDocument,
   FourBarTopology,
@@ -182,7 +183,7 @@ function exportAnalysisRun(run: KinematicAnalysisRunDocument) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = run.run.name.replace(/[^a-z0-9-_]+/gi, '-').replace(/^-+|-+$/g, '') + '.analysis.json'
+  link.download = run.name.replace(/[^a-z0-9-_]+/gi, '-').replace(/^-+|-+$/g, '') + '.analysis.json'
   link.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
