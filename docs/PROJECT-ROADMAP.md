@@ -75,18 +75,18 @@ Complete this focused hardening slice before expanding into the next product are
 
 **Current implementation progress (verified 2026-12-22):**
 
-- Bike Profile v1 domain types, runtime validator and portable JSON Schema are implemented. The contract covers identity, frame sizes, coordinate systems, suspension topology, configuration states, installed components and geometry provenance.
+- Bike Profile v1 domain types, runtime validator and portable JSON Schema are implemented. The contract covers identity, frame sizes, coordinate systems, suspension topology, configuration states, components and geometry provenance.
 - The local Bike Garage UI is implemented: create/edit multiple bike records, add frame sizes, inspect geometry, import/export Bike Profile JSON and revision-protected deletion.
 - Suspension Setup is connected to Bike Garage. Users can enter Single Pivot or the currently supported Four-bar coupler-axle geometry and a known shock stroke; manual data remains labelled unverified.
-- Supported profiles are mapped into the actual kinematics solvers. Unsupported topology, missing shock stroke and non-top-out reference states are not silently converted into a calculation.
-- Immutable AnalysisRun snapshots are implemented with selected profile revision, geometry/component snapshots, observations, solver input, exact Git source SHA, metric definitions, result samples and diagnostics.
-- AnalysisRun local history and validated JSON export/import are implemented, with a separate versioned JSON Schema.
+- Supported profiles are mapped into the actual kinematics solvers. Unsupported topology, missing shock stroke and non-top-out reference states are refused.
+- Immutable AnalysisRun snapshots preserve selected profile revision, geometry/component snapshots, observations, solver input, exact Git source SHA, metric definitions, result samples and diagnostics. Local history and validated JSON import/export are implemented.
 - Legacy ProjectDocument v1 is migrated to StandaloneStudy with the original payload retained; no missing bicycle identity or coordinates are invented.
-- Local IndexedDB persistence is working. It is not account-backed storage, and no production cloud service is connected.
+- Local IndexedDB persistence is working. It is not account-backed storage.
+- **First Supabase local security POC has passed:** local CLI v3 / PostgreSQL 17, private Bike Profile and immutable AnalysisRun tables, explicit grants/RLS, server-managed revision trigger and source-profile owner check. GitHub Actions Run #214 (ID `51103944619`) passed migration apply and **2 pgTAP files / 36 assertions** covering anonymous denial, two-account isolation, owner/source tampering, stale revision, immutable runs and snapshot survival after bike deletion.
 
-**Verification:** GitHub Actions Run #203 (ID `51101997425`) passed on commit `a948c35e436619bd582c644e58a512a460fa91fc`: TypeScript typecheck, 81 unit tests, production build with exact source revision and 10 Chromium E2E tests. The browser suite includes Bike Garage creation, editing, import/export, suspension setup, solver execution, AnalysisRun save/export and a 390px responsive viewport check.
+**Application verification:** Run #203 (ID `51101997425`) passed typecheck, 81 unit tests, production build with exact source revision and 10 Chromium E2E tests. Run #214 reran that application pipeline and passed alongside the new database-security job.
 
-**Remaining 0.8.0 gates:** account authentication/cloud repository, RLS and two-account isolation tests, conflict-aware sync, backup/export/delete flows and target-network latency POC. OEM pivot-coordinate verification remains separate from manufacturer-published frame geometry. Physical iPhone/iPad Safari and touch QA are still outstanding.
+**Remaining 0.8.0 gates:** hosted Supabase Auth/Data API verification with two real account sessions, conflict-aware cloud sync, account export/delete and backup/restore, region/network latency measurements, and private object-storage policy if reference images are added. No hosted project is linked and no cloud sync is live. OEM pivot-coordinate verification remains separate from manufacturer-published frame geometry. Physical iPhone/iPad Safari and touch QA are still outstanding.
 
 **Personal bike creation and editing**
 
