@@ -302,3 +302,102 @@ export function syncEntityKey(metadata: SyncMetadata): string {
     metadata.entityId,
   ])
 }
+
+
+export interface SyncConflictRecord {
+  readonly documentType: 'mtb-suspension-lab/sync-conflict'
+  readonly schemaVersion: 1
+  readonly conflictId: string
+  readonly accountId: string
+  readonly entityType: SyncEntityType
+  readonly entityId: string
+  readonly operationId: string
+  readonly detectedAt: string
+  readonly baseRemoteRevision: number | null
+  readonly observedRemoteRevision: number | null
+  readonly localPayload: BikeProfileDocument | KinematicAnalysisRunDocument
+  readonly remotePayload: BikeProfileDocument | KinematicAnalysisRunDocument | null
+  readonly reason: string
+  readonly resolutionState: 'unresolved'
+}
+
+export function validateSyncConflictRecord(
+  value: unknown,
+): SyncValidationResult<SyncConflictRecord> {
+  const issues: SyncValidationIssue[] = []
+  if (!isRecord(value)) {
+    return { valid: false, issues: [issue('$', 'Expected a SyncConflictRecord object.')] }
+  }
+
+  if (value.documentType !== 'mtb-suspension-lab/sync-conflict') {
+    issues.push(issue('documentType', 'Unsupported sync conflict document type.'))
+  }
+  if (value.schemaVersion !== 1) {
+    issues.push(issue('schemaVersion', 'Only sync conflict schema version 1 is supported.'))
+  }
+  if (!isNonEmptyString(value.conflictId)) {
+    issues.push(issue('conflictId', 'Conflict ID is required.'))
+  }
+  if (!isNonEmptyString(value.accountId)) {
+    issues.push(issue('accountId', 'Conflict records must belong to an account.'))
+  }
+  if (value.entityType !== 'bike-profile' && value.entityType !== 'analysis-run') {
+    issues.push(issue('entityType', 'Unsupported sync conflict entity type.'))
+  }
+  if (!isNonEmptyString(value.entityId) || !isNonEmptyString(value.operationId)) {
+    issues.push(issue('entityId', 'Entity and operation IDs are required.'))
+  }
+  if (typeof value.detectedAt !== 'string' || !Number.isFinite(Date.parse(value.detectedAt))) {
+    issues.push(issue('detectedAt', 'Expected a valid conflict timestamp.'))
+  }
+  if (
+    !isNullablePositiveInteger(value.baseRemoteRevision) ||
+    !isNullablePositiveInteger(value.observedRemoteRevision)
+  ) {
+    issues.push(issue('$', 'Conflict remote revisions must be null or positive integers.'))
+  }
+  if (!isNonEmptyString(value.reason)) {
+    issues.push(issue('reason', 'Conflict reason is required.'))
+  }
+  if (value.resolutionState !== 'unresolved') {
+    issues.push(issue('resolutionState', 'New sync conflicts must begin unresolved.'))
+  }
+
+  if (value.entityType === 'bike-profile') {
+    const localValidation = validateBikeProfile(value.localPayload)
+    if (!localValidation.valid) {
+      issues.push(...appendDomainIssues('localPayload.', localValidation.issues))
+    } else if (value.localPayload.id !== value.entityId) {
+      issues.push(issue('localPayload.id', 'Local Bike Profile ID must match entityId.'))
+    }
+    if (value.remotePayload !== null) {
+      const remoteValidation = validateBikeProfile(value.remotePayload)
+      if (!remoteValidation.valid) {
+        issues.push(...appendDomainIssues('remotePayload.', remoteValidation.issues))
+      } else if (value.remotePayload.id !== value.entityId) {
+        issues.push(issue('remotePayload.id', 'Remote Bike Profile ID must match entityId.'))
+      }
+    }
+  } else if (value.entityType === 'analysis-run') {
+    if (value.baseRemoteRevision !== null || value.observedRemoteRevision !== null) {
+      issues.push(issue('$', 'AnalysisRun snapshots are immutable and do not use remote revisions.'))
+    }
+    const localValidation = validateKinematicAnalysisRun(value.localPayload)
+    if (!localValidation.valid) {
+      issues.push(...appendDomainIssues('localPayload.', localValidation.issues))
+    } else if (value.localPayload.id !== value.entityId) {
+      issues.push(issue('localPayload.id', 'Local AnalysisRun ID must match entityId.'))
+    }
+    if (value.remotePayload !== null) {
+      const remoteValidation = validateKinematicAnalysisRun(value.remotePayload)
+      if (!remoteValidation.valid) {
+        issues.push(...appendDomainIssues('remotePayload.', remoteValidation.issues))
+      } else if (value.remotePayload.id !== value.entityId) {
+        issues.push(issue('remotePayload.id', 'Remote AnalysisRun ID must match entityId.'))
+      }
+    }
+  }
+
+  if (issues.length > 0) return { valid: false, issues }
+  return { valid: true, value: value as unknown as SyncConflictRecord, issues: [] }
+}
