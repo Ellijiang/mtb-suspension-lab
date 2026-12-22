@@ -203,6 +203,11 @@ Revisit broader suspension setup and community capabilities only after the perso
 - Private personal bike storage is an earlier product priority than public community sharing.
 - Local IndexedDB storage is not cloud account storage; any account-sync feature must be implemented and verified as such.
 
+## Execution plan
+
+- Detailed next-milestone plan: [EXECUTION-PLAN-NEXT-MILESTONES.md](EXECUTION-PLAN-NEXT-MILESTONES.md). It defines P0–P8, 0.7.x hardening, 0.8.0 private account garage, 0.9.0 kinematic playback and dynamic-model validation, cross-cutting UI/localization/QA, risks and acceptance gates.
+- Immediate work is specification freeze: Bike Profile data dictionary/JSON contract, legacy ProjectDocument v1 migration plan, and Supabase vs Appwrite security/data proof-of-concept. No application feature implementation is implied by this plan.
+
 ## Research records
 
 - First product/architecture research report: [RESEARCH-2026-12-22-PRODUCT-AND-ARCHITECTURE.md](RESEARCH-2026-12-22-PRODUCT-AND-ARCHITECTURE.md). This records the 0.7.0 repository audit, competitor comparison (Linkage X3, syn Linkage Designer, Kinema, BikeCAD), Bike Profile data-model proposal, private garage/backend options, two-tier suspension demonstration model, and real-bike data/provenance workflow.
