@@ -15,7 +15,7 @@ async function loadValidator(path: string) {
   // That is valid JSON Schema 2020-12; Ajv's strictRequired guard is narrower.
   const ajv = new Ajv2020({ allErrors: true, strict: true, strictRequired: false })
   addFormats(ajv)
-  return ajv.compile(schema)
+  return { ajv, validate: ajv.compile(schema) }
 }
 
 function createRun(
@@ -37,7 +37,7 @@ function createRun(
 
 describe('portable JSON Schema contracts (draft 2020-12)', () => {
   it('validates complete Single Pivot and Four-bar Bike Profile fixtures', async () => {
-    const validate = await loadValidator('../../schemas/bike-profile.v1.schema.json')
+    const { ajv, validate } = await loadValidator('../../schemas/bike-profile.v1.schema.json')
 
     for (const profile of [syntheticSinglePivotProfile, syntheticFourBarProfile]) {
       expect(
@@ -48,8 +48,7 @@ describe('portable JSON Schema contracts (draft 2020-12)', () => {
   })
 
   it('rejects malformed Bike Profile payloads at the JSON Schema boundary', async () => {
-    const schema = await loadSchema('../../schemas/bike-profile.v1.schema.json')
-    const validate = ajv.compile(schema)
+    const { validate } = await loadValidator('../../schemas/bike-profile.v1.schema.json')
 
     expect(validate({
       documentType: 'mtb-suspension-lab/bike-profile',
@@ -61,7 +60,7 @@ describe('portable JSON Schema contracts (draft 2020-12)', () => {
   })
 
   it('validates both Single Pivot and Four-bar AnalysisRun result branches', async () => {
-    const validate = await loadValidator('../../schemas/analysis-run.v1.schema.json')
+    const { ajv, validate } = await loadValidator('../../schemas/analysis-run.v1.schema.json')
     const fixtures = [
       createRun(syntheticSinglePivotProfile, 'config-m-low', 'schema-single-pivot-run'),
       createRun(syntheticFourBarProfile, 'config-demo', 'schema-four-bar-run'),
@@ -76,8 +75,7 @@ describe('portable JSON Schema contracts (draft 2020-12)', () => {
   })
 
   it('rejects an invalid AnalysisRun revision and malformed result branch', async () => {
-    const schema = await loadSchema('../../schemas/analysis-run.v1.schema.json')
-    const validate = ajv.compile(schema)
+    const { validate } = await loadValidator('../../schemas/analysis-run.v1.schema.json')
     const validRun = createRun(
       syntheticSinglePivotProfile,
       'config-m-low',
