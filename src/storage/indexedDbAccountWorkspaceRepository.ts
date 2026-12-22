@@ -1491,6 +1491,51 @@ export class IndexedDbAccountWorkspaceRepository {
     })
   }
 
+  async listAllOutbox(accountId: string): Promise<readonly SyncOutboxOperation[]> {
+    requireAccountId(accountId)
+    const database = await this.openDatabase()
+    const transaction = database.transaction(WORKSPACE_STORES.syncOutbox, 'readonly')
+    const request = transaction.objectStore(WORKSPACE_STORES.syncOutbox)
+      .index('by-account-enqueued').getAll(outboxAccountRange(accountId))
+    return new Promise((resolve, reject) => {
+      request.onsuccess = () => {
+        try {
+          const operations = (request.result as unknown[]).map((value) => {
+            if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+              throw new Error('Stored sync outbox contains a malformed row.')
+            }
+            const wrapper = value as Record<string, unknown>
+            const checked = validateSyncOutboxOperation(wrapper.operation)
+            if (
+              typeof wrapper.id !== 'string' ||
+              !checked.valid ||
+              !checked.value ||
+              checked.value.operationId !== wrapper.id ||
+              checked.value.accountId !== accountId
+            ) {
+              throw new Error('Stored sync outbox operation failed account validation.')
+            }
+            return checked.value
+          })
+          operations.sort((a, b) =>
+            operationPriority(a) - operationPriority(b) ||
+            a.enqueuedAt.localeCompare(b.enqueuedAt) ||
+            a.operationId.localeCompare(b.operationId),
+          )
+          resolve(operations)
+        } catch (error) {
+          reject(error)
+        }
+      }
+      request.onerror = () => reject(
+        request.error ?? new Error('Unable to list all account sync operations.'),
+      )
+      transaction.onabort = () => reject(
+        transaction.error ?? new Error('Listing account sync operations was aborted.'),
+      )
+    })
+  }
+
   async listOutbox(
     accountId: string,
     options: { readonly readyAt?: string; readonly limit?: number } = {},
