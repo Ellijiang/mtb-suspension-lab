@@ -376,14 +376,14 @@ describe('AccountSyncCoordinator', () => {
     const bike = makeProfile('single-flight-bike')
     await repository.saveBikeProfile(bike, null, accountA)
 
-    let release: (() => void) | null = null
+    let release = () => undefined
     profiles.waitBeforeSave = new Promise<void>((resolve) => {
       release = resolve
     })
     const coordinator = makeCoordinator()
     const firstRun = coordinator.run()
     await expect(coordinator.run()).rejects.toBeInstanceOf(AccountSyncAlreadyRunningError)
-    release?.()
+    release()
     await firstRun
   })
 })
