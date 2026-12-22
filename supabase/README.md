@@ -85,6 +85,24 @@ GitHub Actions Run #214 (workflow run ID `51103944619`) completed successfully o
 
 This is simulated two-account authorization at the local Postgres/JWT-role level. It is not a hosted two-account Auth/Data API test.
 
+## Verified local Auth + PostgREST result
+
+GitHub Actions Run #230 (workflow run ID `51106834907`) passed on commit `1acdf59880b2a7629d94f5c8cba082dc3c8e8be0`. In addition to the local migration and pgTAP suite, CI ran `supabase/tests/api/private_garage_api.test.mjs` against the local Auth and Data API:
+
+- Two temporary users were created through the Auth admin endpoint and signed in through the password token endpoint. Each request used a distinct user JWT.
+- Each account inserted and read its own Bike Profile; each account could not read, update or delete the other account's row.
+- Account A could update its own profile using revision 1; the database trigger returned revision 2. A second write using stale revision 1 changed no rows.
+- Forged owner_id inserts were denied. An anonymous request was denied.
+- Account A could create an AnalysisRun attached to its own source bike; attaching account B's bike was denied.
+- AnalysisRun UPDATE was denied. Deleting the source bike left its AnalysisRun snapshot readable.
+- Both users' own histories were checked, and temporary test users were cleaned up at the end of the test.
+
+Node's test runner reported **1 integration test passed / 0 failed**. This one test contains the sequential two-account HTTP assertions; it is not 1 test per assertion.
+
+The same Run #230 passed the full application pipeline: TypeScript typecheck, 81 unit tests across 11 test files, production build and 10 Chromium E2E tests. The database job also passed both pgTAP files / 36 SQL assertions.
+
+This validates the local Supabase Auth + PostgREST surface. It still does not prove a hosted project, production account sessions on separate devices, China network connectivity, production backup/restore or account deletion workflows.
+
 ## Production gates — not yet passed
 
 Passing local pgTAP does not establish that a production provider is ready. Before any real user data is moved to cloud storage, still verify:
