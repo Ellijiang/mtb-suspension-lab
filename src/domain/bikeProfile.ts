@@ -26,6 +26,8 @@ export interface CoordinateSystem2D {
   readonly name: string
   readonly kind: 'frame-side-view'
   readonly origin: 'bottom-bracket' | 'custom'
+  /** Custom origin offset expressed in the BB-origin frame, in millimetres. */
+  readonly originOffsetMm?: Point2
   /** The project-wide side-view convention is +X forward and +Y upward. */
   readonly positiveX: 'toward-front-wheel'
   readonly positiveY: 'up'
@@ -424,6 +426,8 @@ export function validateBikeProfile(value: unknown): BikeProfileValidationResult
     if (!isNonEmptyString(item.name) || item.kind !== 'frame-side-view' ||
       (item.origin !== 'bottom-bracket' && item.origin !== 'custom') ||
       item.positiveX !== 'toward-front-wheel' || item.positiveY !== 'up' ||
+      (item.origin === 'custom' && !isPoint(item.originOffsetMm)) ||
+      (item.origin === 'bottom-bracket' && item.originOffsetMm !== undefined && !isPoint(item.originOffsetMm)) ||
       !isRecord(item.units) || item.units.length !== 'mm' || item.units.angle !== 'rad') {
       issue(path, 'Coordinate system must explicitly use a 2D frame view, +X forward, +Y up, millimetres and radians.')
     }
@@ -456,8 +460,12 @@ export function validateBikeProfile(value: unknown): BikeProfileValidationResult
       return
     }
     if (!isNonEmptyString(item.name)) issue(path + '.name', 'Suspension-model name is required.')
-    if (!frameSizeById.has(String(item.frameSizeId))) issue(path + '.frameSizeId', 'Referenced frame size does not exist.')
+    const frameSize = frameSizeById.get(String(item.frameSizeId))
+    if (!frameSize) issue(path + '.frameSizeId', 'Referenced frame size does not exist.')
     if (!coordinateIds.has(String(item.coordinateSystemId))) issue(path + '.coordinateSystemId', 'Referenced coordinate system does not exist.')
+    else if (frameSize && String(frameSize.coordinateSystemId) !== String(item.coordinateSystemId)) {
+      issue(path + '.coordinateSystemId', 'Suspension model and frame size must use the same coordinate system.')
+    }
     if (item.referencePose !== 'top-out' && item.referencePose !== 'user-defined') {
       issue(path + '.referencePose', 'Reference pose must be top-out or explicitly user-defined.')
     }
