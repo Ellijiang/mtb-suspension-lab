@@ -87,15 +87,16 @@ describe('account-scoped sync contracts', () => {
     expect(invalidAnalysisRun.valid).toBe(false)
   })
 
-  it('requires a remote revision before a profile can enter pending-delete', () => {
+  it('allows a local profile tombstone to wait for its create acknowledgement', () => {
     const result = validateSyncMetadata({
       ...localProfileMetadata,
       accountId: accountA,
       state: 'pending-delete',
       remoteRevision: null,
     })
-    expect(result.valid).toBe(false)
-    expect(result.issues.some((item) => item.path === 'remoteRevision')).toBe(true)
+    expect(result.valid).toBe(true)
+    expect(result.value?.state).toBe('pending-delete')
+    expect(result.value?.remoteRevision).toBeNull()
   })
 
   it('accepts a synchronized profile only with an owner, remote revision and timestamp', () => {
@@ -147,7 +148,7 @@ describe('account-scoped sync contracts', () => {
     expect(validateSyncOutboxOperation(mismatched).valid).toBe(false)
   })
 
-  it('rejects profile deletes without a base remote revision', () => {
+  it('allows a profile delete tombstone to wait until its create is acknowledged', () => {
     const invalid = {
       ...makeOperationBase('profile-delete'),
       entityType: 'bike-profile',
@@ -156,8 +157,8 @@ describe('account-scoped sync contracts', () => {
       baseRemoteRevision: null,
     }
     const result = validateSyncOutboxOperation(invalid)
-    expect(result.valid).toBe(false)
-    expect(result.issues.some((item) => item.path === 'baseRemoteRevision')).toBe(true)
+    expect(result.valid).toBe(true)
+    expect(result.value).toMatchObject({ action: 'delete', baseRemoteRevision: null })
   })
 
   it('validates create-only AnalysisRun outbox payloads and delete IDs', () => {
