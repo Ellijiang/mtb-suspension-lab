@@ -16,6 +16,8 @@ import {
   IndexedDbBikeProfileRepository,
 } from '../../storage/indexedDbBikeProfileRepository'
 import type { StoredBikeProfile } from '../../storage/bikeProfileRepository'
+import type { BikeProfileDocument } from '../../domain/bikeProfile'
+import SuspensionSetupEditor from './SuspensionSetupEditor'
 
 interface BikeGarageProps {
   readonly onOpenKinematics: () => void
@@ -371,6 +373,16 @@ function BikeGarage({ onOpenKinematics }: BikeGarageProps) {
     }
   }
 
+  const saveProfileRevision = async (
+    profile: BikeProfileDocument,
+    expectedRevision: number,
+  ): Promise<StoredBikeProfile> => {
+    const saved = await repository.save(profile, expectedRevision)
+    await refreshProfiles(saved.profile.id)
+    setStatus('SAVED LOCALLY')
+    return saved
+  }
+
   const deleteSelected = async () => {
     if (!selectedRecord) return
     setBusy(true)
@@ -563,6 +575,8 @@ function BikeGarage({ onOpenKinematics }: BikeGarageProps) {
                     </section>
                   ))}
                 </div>
+
+                <SuspensionSetupEditor record={selectedRecord} onSaveProfile={saveProfileRevision} />
 
                 <form className="garage-add-size" onSubmit={addFrameSize}>
                   <div className="garage-subheading"><strong>Add another frame size</strong><span>NEW COORDINATE SYSTEM</span></div>
