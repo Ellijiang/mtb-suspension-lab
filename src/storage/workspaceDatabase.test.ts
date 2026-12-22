@@ -121,10 +121,14 @@ describe('shared IndexedDB workspace', () => {
         .toEqual(['operation.accountId', 'operation.enqueuedAt'])
       expect(outboxStore.index('by-account-next-attempt').keyPath)
         .toEqual(['operation.accountId', 'operation.nextAttemptAt'])
-      expect(Array.from(database.transaction(WORKSPACE_STORES.accountBikeProfiles)
-        .objectStore(WORKSPACE_STORES.accountBikeProfiles).indexNames)).toContain('by-account-domain-id')
-      expect(Array.from(database.transaction(WORKSPACE_STORES.accountAnalysisRuns)
-        .objectStore(WORKSPACE_STORES.accountAnalysisRuns).indexNames)).toContain('by-account-domain-id')
+      const accountBikeStore = database.transaction(WORKSPACE_STORES.accountBikeProfiles)
+        .objectStore(WORKSPACE_STORES.accountBikeProfiles)
+      const accountRunStore = database.transaction(WORKSPACE_STORES.accountAnalysisRuns)
+        .objectStore(WORKSPACE_STORES.accountAnalysisRuns)
+      expect(accountBikeStore.index('by-account-domain-id').keyPath)
+        .toEqual(['accountId', 'entityId'])
+      expect(accountRunStore.index('by-account-domain-id').keyPath)
+        .toEqual(['accountId', 'entityId'])
     } finally {
       database.close()
     }
