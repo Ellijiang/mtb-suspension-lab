@@ -1,6 +1,6 @@
 # Supabase local security proof of concept
 
-**Status:** Local schema and pgTAP proof of concept passed in GitHub Actions Run #214; hosted production verification remains open.  
+**Status:** Local pgTAP plus Auth/PostgREST two-account integration passed in GitHub Actions Run #230; hosted production verification remains open.  
 **Branch:** `0.8.0-domain-foundation`  
 **Scope:** private account-backed Bike Garage only. No hosted project is linked or provisioned.
 
@@ -14,6 +14,7 @@ From the repository root:
 supabase start
 supabase db reset --local
 supabase test db --local
+node --test supabase/tests/api/private_garage_api.test.mjs
 ```
 
 The committed CLI configuration is `supabase/config.toml`; the local project uses PostgreSQL 17. The CLI v3 setup is pinned to the v3 major in GitHub Actions. The CI workflow starts a local stack, applies migrations to the local database, and runs pgTAP. It does not run `supabase link`, `db push --remote`, deploy functions, or use hosted credentials.
@@ -74,16 +75,17 @@ The test files run in transactions and roll back their fixture users and data. C
 
 ## Verified local CI result
 
-GitHub Actions Run #214 (workflow run ID `51103944619`) completed successfully on commit `85677820e138a31bef72b94493c583ad00e5a2a5`:
+GitHub Actions Run #214 (workflow run ID `51103944619`) passed the initial local PostgreSQL proof: local Supabase CLI v3 stack startup, migration apply and **2 pgTAP files / 36 assertions**.
 
-- Local Supabase CLI v3 stack startup: passed.
-- PostgreSQL 17 migration reset/apply: passed.
-- `bike_profiles_rls_test.sql`: passed.
-- `analysis_runs_rls_test.sql`: passed.
-- **2 test files / 36 pgTAP assertions: Result: PASS.**
-- The same run also passed the application typecheck, 81 unit tests, production build and 10 Chromium E2E tests.
+GitHub Actions **Run #230** (workflow run ID `51106834907`) then passed the complete POC on commit `1acdf59880b2a7629d94f5c8cba082dc3c8e8be0`:
 
-This is simulated two-account authorization at the local Postgres/JWT-role level. It is not a hosted two-account Auth/Data API test.
+- Local Supabase CLI v3 stack startup and PostgreSQL 17 migration apply: passed.
+- `bike_profiles_rls_test.sql` and `analysis_runs_rls_test.sql`: passed (**2 files / 36 pgTAP assertions**).
+- `private_garage_api.test.mjs`: **1 Node integration test passed / 0 failed** against local Auth + PostgREST.
+- The API test created two temporary Auth users, obtained two distinct JWTs, exercised own-profile CRUD and cross-account denial, tested revision CAS and stale-write no-op, rejected anonymous access and owner/source tampering, rejected AnalysisRun UPDATE, and verified that an AnalysisRun survives deletion of its source bike. Both temporary users are cleaned up in a finally block.
+- The same run passed the application pipeline: typecheck, 81 unit tests, production build and 10 Chromium E2E tests.
+
+This is real HTTP integration against the local Supabase stack, not a hosted project.
 
 ## Verified local Auth + PostgREST result
 
@@ -115,7 +117,7 @@ Passing local pgTAP does not establish that a production provider is ready. Befo
 6. Login, DNS, TLS, read/write, export and p95 latency on intended China Mobile 5G and fixed broadband networks.
 7. Exact deployed region and recovery plan.
 
-The frontend must never contain a service-role/secret key. Local IndexedDB remains an offline cache; cloud sync will be represented by a separate repository adapter only after the gates above pass.
+The frontend must never contain a service-role/secret key. The CI integration test uses the local service-role credential only to create and clean up temporary Auth users; user requests use the publishable key plus each user's JWT. Local IndexedDB remains an offline cache; cloud sync will be represented by a separate repository adapter only after the gates above pass.
 
 ## Official references checked 2026-12-22
 
