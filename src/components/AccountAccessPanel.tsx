@@ -4,6 +4,7 @@ import type { Session } from '@supabase/supabase-js'
 import { createSupabaseAccountSyncRuntime } from '../storage/createSupabaseAccountSyncRuntime'
 import { IndexedDbAccountWorkspaceRepository } from '../storage/indexedDbAccountWorkspaceRepository'
 import { SupabaseAuthSessionProvider } from '../storage/supabaseRestClient'
+import type { SyncConflictRecord } from '../domain/sync'
 import {
   getSupabaseBrowserClient,
   readSupabaseBrowserConfig,
@@ -46,6 +47,7 @@ export default function AccountAccessPanel({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [syncMessage, setSyncMessage] = useState('')
+  const [conflictRecords, setConflictRecords] = useState<readonly SyncConflictRecord[]>([])
 
   const runtime = useMemo(() => {
     if (!client || !config || !authSessionProvider || !account) return null
@@ -104,6 +106,24 @@ export default function AccountAccessPanel({
       // the same browser session is still valid.
     }
   }, [client, onAccountChange])
+
+  useEffect(() => {
+    let active = true
+    if (!account) {
+      setConflictRecords([])
+      return () => { active = false }
+    }
+    void workspace.listConflicts(account.id)
+      .then((records) => {
+        if (active) setConflictRecords(records)
+      })
+      .catch((reason: unknown) => {
+        if (active) {
+          setError(reason instanceof Error ? reason.message : 'Unable to read saved sync conflicts.')
+        }
+      })
+    return () => { active = false }
+  }, [account?.id, workspace])
 
   const submitAuth = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -185,6 +205,9 @@ export default function AccountAccessPanel({
       if (result.transientFailures > 0) parts.push(String(result.transientFailures) + ' temporary failures')
       if (result.authenticationRequired) parts.push('Sign in again to continue')
       if (result.pendingRemaining > 0) parts.push(String(result.pendingRemaining) + ' pending items remain')
+      const unresolved = await workspace.listConflicts(account.id)
+      setConflictRecords(unresolved)
+      if (unresolved.length > 0) parts.push(String(unresolved.length) + ' unresolved conflicts saved locally')
       setSyncMessage(parts.join(' · '))
       onSyncComplete()
     } catch (reason) {
@@ -229,6 +252,19 @@ export default function AccountAccessPanel({
               {syncBusy ? 'Syncing…' : 'Sync now'}
             </button>
             {syncMessage && <p className="account-sync-message" role="status">{syncMessage}</p>}
+            {conflictRecords.length > 0 && (
+              <div className="account-conflicts">
+                <strong>{conflictRecords.length} unresolved sync {conflictRecords.length === 1 ? 'conflict' : 'conflicts'}</strong>
+                <p>Local copies are preserved. Automatic overwrites are blocked until each conflict is reviewed.</p>
+                {conflictRecords.slice(0, 5).map((conflict) => (
+                  <div className="account-conflict-item" key={conflict.conflictId}>
+                    <span>{conflict.entityType === 'bike-profile' ? 'Bike Profile' : 'AnalysisRun'} · {conflict.entityId}</span>
+                    <small>{conflict.reason}</small>
+                  </div>
+                ))}
+                {conflictRecords.length > 5 && <small>And {conflictRecords.length - 5} more saved conflicts.</small>}
+              </div>
+            )}
             <button type="button" className="account-secondary" disabled={busy || syncBusy} onClick={() => void signOut()}>
               Sign out on this device
             </button>
