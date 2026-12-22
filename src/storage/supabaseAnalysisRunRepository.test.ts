@@ -46,6 +46,10 @@ function makeHarness() {
     const authenticatedOwnerId = headers.get('authorization') === 'Bearer user-a-jwt' ? 'user-a-id' : null
     const id = url.searchParams.get('id')?.replace(/^eq\./, '') ?? null
     const sourceProfileId = url.searchParams.get('source_profile_id')?.replace(/^eq\./, '') ?? null
+    const cursorFilter = url.searchParams.get('or')
+    const cursorCreatedAt = cursorFilter?.match(/created_at\.lt\."((?:\\.|[^"])*)"/)?.[1] ?? null
+    const cursorId = cursorFilter?.match(/id\.gt\."((?:\\.|[^"])*)"/)?.[1] ?? null
+    const limit = Number(url.searchParams.get('limit') ?? '1000')
 
     if (method === 'POST') {
       const duplicate = rows.some((row) => row.id === body?.id && row.owner_id === body?.owner_id)
