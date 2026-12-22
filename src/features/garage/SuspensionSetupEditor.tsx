@@ -175,6 +175,17 @@ const buildTopology = (mechanism: Mechanism, fields: SetupFields): {
   }
 }
 
+function exportAnalysisRun(run: StoredAnalysisRun) {
+  const json = JSON.stringify(run.run, null, 2)
+  const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = run.run.name.replace(/[^a-z0-9-_]+/gi, '-').replace(/^-+|-+$/g, '') + '.analysis.json'
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 function SuspensionSetupEditor({ record, onSaveProfile }: SuspensionSetupEditorProps) {
   const analysisRepository = useMemo(() => new IndexedDbAnalysisRunRepository(), [])
   const [mechanism, setMechanism] = useState<Mechanism>('single-pivot')
@@ -434,10 +445,13 @@ function SuspensionSetupEditor({ record, onSaveProfile }: SuspensionSetupEditorP
               <div className="garage-subheading"><strong>Analysis history</strong><span>IMMUTABLE SNAPSHOTS</span></div>
               {analysisHistory.map(({ run }) => (
                 <div className="saved-analysis-row" key={run.id}>
-                  <div><strong>{run.name}</strong><span>{new Date(run.createdAt).toLocaleString()} · {run.result.mechanism} · {run.result.solverResult.samples.length} samples</span></div>
-                  <span className={run.result.solverResult.valid ? 'analysis-valid' : 'analysis-warning'}>
-                    {run.result.solverResult.valid ? 'VALID' : 'CHECK'} · {run.solver.solverRevision.slice(0, 7)}
-                  </span>
+                  <div><strong>{run.name}</strong><span>{new Date(run.createdAt).toLocaleString()} · {run.result.mechanism} · {run.result.solverResult.samples.length} samples · {run.solver.solverRevision.slice(0, 7)}</span></div>
+                  <div className="saved-analysis-actions">
+                    <span className={run.result.solverResult.valid ? 'analysis-valid' : 'analysis-warning'}>
+                      {run.result.solverResult.valid ? 'VALID' : 'CHECK'}
+                    </span>
+                    <button className="garage-secondary-button" onClick={() => exportAnalysisRun(run)}>Export JSON</button>
+                  </div>
                 </div>
               ))}
             </div>
