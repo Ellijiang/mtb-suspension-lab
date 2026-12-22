@@ -215,17 +215,9 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
     expect(deleteOperation).toMatchObject({ entityType: 'analysis-run', action: 'delete' })
     await repository.acknowledgeAnalysisRunDelete(accountA, deleteOperation.operationId)
 
-    expect(await repository.getAnalysisRun(accountA, run.id)).not.toBeNull()
-    expect(await repository.getSyncMetadata(accountA, 'analysis-run', run.id)).toMatchObject({
-      state: 'conflict',
-      lastError: { code: 'remote-record-missing' },
-    })
-    expect(await repository.listConflicts(accountA)).toMatchObject([{
-      entityType: 'analysis-run',
-      entityId: run.id,
-      localPayload: run,
-      remotePayload: null,
-    }])
+    expect(await repository.getAnalysisRun(accountA, run.id)).toBeNull()
+    expect(await repository.getSyncMetadata(accountA, 'analysis-run', run.id)).toBeNull()
+    expect(await repository.listConflicts(accountA)).toEqual([])
     expect(await repository.getBikeProfile(accountA, source.id)).not.toBeNull()
   })
 
@@ -411,8 +403,17 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
       revision: 2,
       sync: { state: 'synced', localRevision: 2, remoteRevision: 2 },
     })
-    expect(await repository.getAnalysisRun(accountA, run.id)).toBeNull()
-    expect(await repository.getSyncMetadata(accountA, 'analysis-run', run.id)).toBeNull()
+    expect(await repository.getAnalysisRun(accountA, run.id)).not.toBeNull()
+    expect(await repository.getSyncMetadata(accountA, 'analysis-run', run.id)).toMatchObject({
+      state: 'conflict',
+      lastError: { code: 'remote-record-missing' },
+    })
+    expect(await repository.listConflicts(accountA)).toMatchObject([{
+      entityType: 'analysis-run',
+      entityId: run.id,
+      localPayload: run,
+      remotePayload: null,
+    }])
   })
 
   it('preserves an omitted previously synced Bike Profile as an explicit remote-missing conflict', async () => {
