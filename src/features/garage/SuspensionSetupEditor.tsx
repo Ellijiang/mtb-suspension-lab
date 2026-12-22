@@ -176,7 +176,7 @@ const buildTopology = (mechanism: Mechanism, fields: SetupFields): {
 }
 
 function exportAnalysisRun(run: StoredAnalysisRun) {
-  const json = JSON.stringify(run.run, null, 2)
+  const json = exportKinematicAnalysisRunJson(run.run)
   const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
