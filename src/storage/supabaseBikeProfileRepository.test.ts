@@ -43,6 +43,10 @@ function makeHarness() {
     const authenticatedOwnerId = headers.get('authorization') === 'Bearer user-a-jwt' ? 'user-a-id' : null
     const id = url.searchParams.get('id')?.replace(/^eq\./, '') ?? null
     const revision = Number(url.searchParams.get('revision')?.replace(/^eq\./, ''))
+    const limit = Number(url.searchParams.get('limit') ?? '1000')
+    const cursorFilter = url.searchParams.get('or')
+    const cursorUpdatedAt = cursorFilter?.match(/updated_at\\.lt\\."((?:\\\\.|[^"])*)"/)?.[1] ?? null
+    const cursorId = cursorFilter?.match(/id\\.gt\\."((?:\\\\.|[^"])*)"/)?.[1] ?? null
 
     if (method === 'POST') {
       const duplicate = rows.some((row) => row.id === body?.id && row.owner_id === body?.owner_id)
@@ -53,9 +57,17 @@ function makeHarness() {
     }
 
     if (method === 'GET') {
-      const found = rows.filter((row) =>
-        row.owner_id === authenticatedOwnerId && (id === null || row.id === id),
-      )
+      const found = rows.filter((row) => {
+        if (row.owner_id !== authenticatedOwnerId || (id !== null && row.id !== id)) return false
+        if (cursorUpdatedAt !== null && cursorId !== null) {
+          return String(row.updated_at) < cursorUpdatedAt ||
+            (String(row.updated_at) === cursorUpdatedAt && String(row.id) > cursorId)
+        }
+        return true
+      }).sort((left, right) =>
+        String(right.updated_at).localeCompare(String(left.updated_at)) ||
+        String(left.id).localeCompare(String(right.id)),
+      ).slice(0, limit)
       return Response.json(found, { status: 200 })
     }
 
@@ -96,6 +108,15 @@ function makeHarness() {
     repository: new SupabaseBikeProfileRepository(client),
     calls,
     getRows: () => rows,
+    seedProfiles: (profiles: readonly typeof syntheticSinglePivotProfile[]) => {
+      rows = profiles.map((profile) => rowFromBody({
+        id: profile.id,
+        owner_id: session.userId,
+        display_name: profile.name,
+        schema_version: 1,
+        profile_json: profile,
+      }, 1))
+    },
   }
 }
 
@@ -152,6 +173,30 @@ describe('SupabaseBikeProfileRepository', () => {
     await harness.repository.delete(syntheticSinglePivotProfile.id, saved.revision)
     expect(await harness.repository.get(syntheticSinglePivotProfile.id)).toBeNull()
     expect(harness.getRows()).toHaveLength(0)
+  })
+
+  it('reads a complete stable keyset snapshot beyond the first 500 rows', async () => {
+    const harness = makeHarness()
+    const profiles = Array.from({ length: 501 }, (_, index) => ({
+      ...syntheticSinglePivotProfile,
+      id: 'pagination-bike-' + String(index).padStart(3, '0'),
+      name: 'Pagination Bike ' + index,
+      updatedAt: '2026-12-22T10:00:00.000Z',
+    }))
+    harness.seedProfiles(profiles)
+
+    const listed = await harness.repository.list()
+
+    expect(listed).toHaveLength(501)
+    expect(listed[0].profile.id).toBe('pagination-bike-000')
+    expect(listed[500].profile.id).toBe('pagination-bike-500')
+    const requests = harness.calls.filter((call) => call.method === 'GET')
+    expect(requests).toHaveLength(2)
+    expect(requests[0].url.searchParams.get('order')).toBe('updated_at.desc,id.asc')
+    expect(requests[1].url.searchParams.get('or')).toContain('updated_at.lt.')
+    expect(requests.every((call) =>
+      call.headers.get('authorization') === 'Bearer user-a-jwt',
+    )).toBe(true)
   })
 
   it('requires an authenticated session before making a request', async () => {
