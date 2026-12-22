@@ -282,9 +282,9 @@ JSON 导出应保留单位、坐标系、来源、不确定度、版本和必要
 
 | 研究 | 主要方法/发现 | 对项目的意义 |
 |---|---|---|
-| Development of a Freeride Mountain Bike Suspension Fork (2007, Journal of Sports Engineering and Technology) | 建立非线性双气室/液压前叉模型，并接入 sprung/unsprung mass、轮胎柔顺性和变化地形输入 | 高精度 component dynamics 很复杂；空气弹簧内部结构和液压细节不能仅凭 PSI 猜出 |
+| Development of a Freeride Mountain Bike Suspension Fork (first published online 2008-09-18, Journal of Sports Engineering and Technology) | 建立非线性双气室/液压前叉模型，并接入 sprung/unsprung mass、轮胎柔顺性和变化地形输入 | 高精度 component dynamics 很复杂；空气弹簧内部结构和液压细节不能仅凭 PSI 猜出 |
 | Identification and Modeling of a Mountain Bike Front Suspension Subsystem (2023, Bicycle and Motorcycle Dynamics Symposium) | 从 quarter-car / Kelvin–Voigt 前叉+轮胎模型起步，并用 impact sled 数据比较模型响应；结果说明关键参数和模型复杂度会影响拟合 | 适合作为先做前叉子系统、逐步增加参数并对照实测的路线 |
-| Radial Stiffness and Damping of Mountain Bike Tires Subject to Impact (2024) | 实测多种 MTB 轮胎的冲击径向刚度/阻尼，用 Kelvin–Voigt 近似；讨论 impact 与 in-contact 两个响应区间 | 轮胎不是刚性圆轮；动态模拟应把轮胎柔顺性当成独立参数和不确定来源 |
+| Radial Stiffness and Damping of Mountain Bike Tires Subject to Impact (published online 2024-09-02; journal volume 63, issue 10, 2025) | 实测多种 MTB 轮胎的冲击径向刚度/阻尼，用 Kelvin–Voigt 近似；讨论 impact 与 in-contact 两个响应区间 | 轮胎不是刚性圆轮；动态模拟应把轮胎柔顺性当成独立参数和不确定来源 |
 | Mountain Bike Suspension Mechanism Dynamic Simulation (2022, Journal of Physics: Conference Series) | 用 SOLIDWORKS Motion 建立悬架与转动凸轮/障碍接触模型，对比不同 bump 尺寸与速度下的簧上/簧下响应 | 证明障碍轮廓、通过速度和动态响应曲线可成为演示工作流；论文规模有限，结果不应当作通用真实性证明 |
 | A Dynamic System Model of an Off-Road Cyclist (1997, Journal of Biomechanical Engineering) | 通过实验识别车手手臂、腿部与躯干相关动态特性；研究指出车手可用集总弹簧/阻尼模型近似，但需要实验拟合 | 将车手仅当一个刚性质量是早期简化，不代表完整的骑手—车辆动态行为 |
 
@@ -399,7 +399,7 @@ JSON 导出应保留单位、坐标系、来源、不确定度、版本和必要
 - Khabibullin et al. (2022), *Mountain bike suspension mechanism dynamic simulation*, Journal of Physics: Conference Series 2373, 092004. DOI: https://doi.org/10.1088/1742-6596/2373/9/092004
 - Schoeneck, Sadauckas & Nagurka (2023), *Identification and Modeling of a Mountain Bike Front Suspension Subsystem Equipped with a Telescopic Fork and Tire Damping*, Bicycle and Motorcycle Dynamics Symposium. DOI: https://doi.org/10.59490/65037d87d2719ed4543447a7
 - *Radial stiffness and damping of mountain bike tires subject to impact determined using the coefficient of restitution* (2024). DOI: https://doi.org/10.1080/00423114.2024.2398001
-- *Development of a freeride mountain bike suspension fork* (2007). DOI: https://doi.org/10.1002/jst.16
+- *Development of a freeride mountain bike suspension fork* (2008). DOI: https://doi.org/10.1002/jst.16
 - Wang & Hull (1997), *A dynamic system model of an off-road cyclist*. DOI: https://doi.org/10.1115/1.2796088
 - Liu et al. (2013), *Simulation of Riding a Full Suspension Bicycle for Analyzing Comfort and Pedaling Force*. DOI: https://doi.org/10.1016/j.proeng.2013.07.061
 
