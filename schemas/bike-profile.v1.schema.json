@@ -1,0 +1,424 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mtb-suspension-lab.invalid/schemas/bike-profile.v1.schema.json",
+  "title": "MTB Suspension Lab Bike Profile",
+  "description": "Versioned, portable bicycle profile. Ownership and sync metadata live outside this document.",
+  "type": "object",
+  "required": [
+    "documentType",
+    "schemaVersion",
+    "id",
+    "name",
+    "recordKind",
+    "identity",
+    "createdAt",
+    "updatedAt",
+    "coordinateSystems",
+    "frameSizes",
+    "suspensionModels",
+    "configurations",
+    "geometryObservations"
+  ],
+  "properties": {
+    "documentType": {
+      "const": "mtb-suspension-lab/bike-profile"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "recordKind": {
+      "enum": ["real-bike", "custom-build", "synthetic-study"]
+    },
+    "identity": {
+      "$ref": "#/$defs/bikeIdentity"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "coordinateSystems": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/coordinateSystem2D"
+      }
+    },
+    "frameSizes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/frameSize"
+      }
+    },
+    "suspensionModels": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/suspensionModel"
+      }
+    },
+    "configurations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/bikeConfiguration"
+      }
+    },
+    "geometryObservations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/geometryObservation"
+      }
+    }
+  },
+  "$defs": {
+    "point2": {
+      "type": "object",
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      }
+    },
+    "bikeIdentity": {
+      "type": "object",
+      "properties": {
+        "manufacturer": { "type": "string" },
+        "model": { "type": "string" },
+        "modelYear": { "type": "integer", "minimum": 1880, "maximum": 2200 },
+        "category": {
+          "enum": ["downhill", "enduro", "trail", "cross-country", "other"]
+        },
+        "description": { "type": "string" }
+      }
+    },
+    "coordinateSystem2D": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "origin",
+        "positiveX",
+        "positiveY",
+        "units"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "kind": { "const": "frame-side-view" },
+        "origin": { "enum": ["bottom-bracket", "custom"] },
+        "originOffsetMm": { "$ref": "#/$defs/point2" },
+        "positiveX": { "const": "toward-front-wheel" },
+        "positiveY": { "const": "up" },
+        "units": {
+          "type": "object",
+          "required": ["length", "angle"],
+          "properties": {
+            "length": { "const": "mm" },
+            "angle": { "const": "rad" }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "origin": { "const": "custom" } },
+            "required": ["origin"]
+          },
+          "then": { "required": ["originOffsetMm"] }
+        }
+      ]
+    },
+    "frameGeometry": {
+      "type": "object",
+      "properties": {
+        "headAngleDeg": { "type": "number" },
+        "seatTubeAngleDeg": { "type": "number" },
+        "reachMm": { "type": "number" },
+        "stackMm": { "type": "number" },
+        "wheelbaseMm": { "type": "number" },
+        "chainstayLengthMm": { "type": "number" },
+        "bbDropMm": { "type": "number" },
+        "bbHeightMm": { "type": "number" },
+        "seatTubeLengthMm": { "type": "number" },
+        "effectiveTopTubeLengthMm": { "type": "number" },
+        "frontCentreMm": { "type": "number" }
+      }
+    },
+    "frameSize": {
+      "type": "object",
+      "required": ["id", "label", "coordinateSystemId", "geometry"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "label": { "type": "string", "minLength": 1 },
+        "coordinateSystemId": { "type": "string", "minLength": 1 },
+        "geometry": { "$ref": "#/$defs/frameGeometry" },
+        "notes": { "type": "string" }
+      }
+    },
+    "singlePivotTopology": {
+      "type": "object",
+      "required": [
+        "type",
+        "solverAdapter",
+        "pivot",
+        "axleAtTopOut",
+        "movingShockEyeAtTopOut",
+        "fixedShockEye"
+      ],
+      "properties": {
+        "type": { "const": "single-pivot" },
+        "solverAdapter": { "const": "single-pivot-v1" },
+        "pivot": { "$ref": "#/$defs/point2" },
+        "axleAtTopOut": { "$ref": "#/$defs/point2" },
+        "movingShockEyeAtTopOut": { "$ref": "#/$defs/point2" },
+        "fixedShockEye": { "$ref": "#/$defs/point2" }
+      }
+    },
+    "fourBarTopology": {
+      "type": "object",
+      "required": [
+        "type",
+        "solverAdapter",
+        "crankPivot",
+        "rockerPivot",
+        "crankLengthMm",
+        "couplerLengthMm",
+        "rockerLengthMm",
+        "inputAngleAtTopOutRad",
+        "assemblyBranch",
+        "axleOnCoupler",
+        "shockMount",
+        "fixedShockEye"
+      ],
+      "properties": {
+        "type": { "const": "four-bar" },
+        "solverAdapter": { "const": "four-bar-coupler-axle-v1" },
+        "crankPivot": { "$ref": "#/$defs/point2" },
+        "rockerPivot": { "$ref": "#/$defs/point2" },
+        "crankLengthMm": { "type": "number", "exclusiveMinimum": 0 },
+        "couplerLengthMm": { "type": "number", "exclusiveMinimum": 0 },
+        "rockerLengthMm": { "type": "number", "exclusiveMinimum": 0 },
+        "inputAngleAtTopOutRad": { "type": "number" },
+        "assemblyBranch": { "enum": [-1, 1] },
+        "axleOnCoupler": { "$ref": "#/$defs/point2" },
+        "shockMount": {
+          "type": "object",
+          "required": ["link", "local"],
+          "properties": {
+            "link": { "enum": ["crank", "coupler", "rocker"] },
+            "local": { "$ref": "#/$defs/point2" }
+          }
+        },
+        "fixedShockEye": { "$ref": "#/$defs/point2" }
+      }
+    },
+    "unsupportedTopology": {
+      "type": "object",
+      "required": ["type", "solverAdapter", "label"],
+      "properties": {
+        "type": { "const": "unsupported" },
+        "solverAdapter": { "type": "null" },
+        "label": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" }
+      }
+    },
+    "suspensionModel": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "frameSizeId",
+        "coordinateSystemId",
+        "referencePose",
+        "topology"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "frameSizeId": { "type": "string", "minLength": 1 },
+        "coordinateSystemId": { "type": "string", "minLength": 1 },
+        "referencePose": { "enum": ["top-out", "user-defined"] },
+        "topology": {
+          "oneOf": [
+            { "$ref": "#/$defs/singlePivotTopology" },
+            { "$ref": "#/$defs/fourBarTopology" },
+            { "$ref": "#/$defs/unsupportedTopology" }
+          ]
+        },
+        "notes": { "type": "string" }
+      }
+    },
+    "componentInstance": {
+      "type": "object",
+      "required": ["id", "role", "specifications"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "role": {
+          "enum": [
+            "fork",
+            "rear-shock",
+            "front-wheel",
+            "rear-wheel",
+            "front-tyre",
+            "rear-tyre",
+            "other"
+          ]
+        },
+        "brand": { "type": "string" },
+        "model": { "type": "string" },
+        "specifications": {
+          "type": "object",
+          "additionalProperties": {
+            "type": ["string", "number", "boolean", "null"]
+          }
+        },
+        "notes": { "type": "string" }
+      }
+    },
+    "configurationStateSelection": {
+      "type": "object",
+      "required": ["systemId", "systemName", "optionId", "label"],
+      "properties": {
+        "systemId": { "type": "string", "minLength": 1 },
+        "systemName": { "type": "string", "minLength": 1 },
+        "optionId": { "type": "string", "minLength": 1 },
+        "label": { "type": "string", "minLength": 1 }
+      }
+    },
+    "bikeConfiguration": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "frameSizeId",
+        "suspensionModelId",
+        "stateSelections",
+        "components"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "frameSizeId": { "type": "string", "minLength": 1 },
+        "suspensionModelId": { "type": "string", "minLength": 1 },
+        "stateSelections": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/configurationStateSelection" }
+        },
+        "components": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/componentInstance" }
+        },
+        "notes": { "type": "string" }
+      }
+    },
+    "geometryObservation": {
+      "type": "object",
+      "required": ["id", "target", "source", "method", "verification"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "target": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["kind", "frameSizeId", "field"],
+              "properties": {
+                "kind": { "const": "frame-dimension" },
+                "frameSizeId": { "type": "string", "minLength": 1 },
+                "field": {
+                  "enum": [
+                    "headAngleDeg",
+                    "seatTubeAngleDeg",
+                    "reachMm",
+                    "stackMm",
+                    "wheelbaseMm",
+                    "chainstayLengthMm",
+                    "bbDropMm",
+                    "bbHeightMm",
+                    "seatTubeLengthMm",
+                    "effectiveTopTubeLengthMm",
+                    "frontCentreMm"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": ["kind", "suspensionModelId", "pointId"],
+              "properties": {
+                "kind": { "const": "suspension-point" },
+                "suspensionModelId": { "type": "string", "minLength": 1 },
+                "pointId": { "type": "string", "minLength": 1 }
+              }
+            },
+            {
+              "type": "object",
+              "required": ["kind", "configurationId", "componentId", "specificationKey"],
+              "properties": {
+                "kind": { "const": "component-specification" },
+                "configurationId": { "type": "string", "minLength": 1 },
+                "componentId": { "type": "string", "minLength": 1 },
+                "specificationKey": { "type": "string", "minLength": 1 }
+              }
+            }
+          ]
+        },
+        "source": {
+          "type": "object",
+          "required": ["kind", "label"],
+          "properties": {
+            "kind": {
+              "enum": [
+                "manufacturer-publication",
+                "direct-measurement",
+                "third-party-measurement",
+                "calibrated-photo",
+                "curve-digitization",
+                "user-input",
+                "inferred",
+                "synthetic"
+              ]
+            },
+            "label": { "type": "string", "minLength": 1 },
+            "url": { "type": "string", "format": "uri" },
+            "publishedAt": { "type": "string", "format": "date-time" },
+            "observedAt": { "type": "string", "format": "date-time" }
+          }
+        },
+        "method": {
+          "enum": [
+            "manufacturer-specification",
+            "direct-measurement",
+            "third-party-report",
+            "photo-calibration",
+            "curve-digitization",
+            "manual-entry",
+            "geometric-inference",
+            "synthetic-fixture"
+          ]
+        },
+        "verification": {
+          "enum": ["verified", "unverified", "estimated"]
+        },
+        "uncertainty": {
+          "type": "object",
+          "required": ["value", "unit"],
+          "properties": {
+            "value": { "type": "number", "minimum": 0 },
+            "unit": { "enum": ["mm", "deg", "percent"] }
+          }
+        },
+        "notes": { "type": "string" }
+      }
+    }
+  }
+}
