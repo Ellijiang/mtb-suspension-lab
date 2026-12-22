@@ -222,6 +222,7 @@ Revisit broader suspension setup and community capabilities only after the perso
 ## Execution plan
 
 - Detailed next-milestone plan: [EXECUTION-PLAN-NEXT-MILESTONES.md](EXECUTION-PLAN-NEXT-MILESTONES.md). It defines P0–P8, 0.7.x hardening, 0.8.0 private account garage, 0.9.0 kinematic playback and dynamic-model validation, cross-cutting UI/localization/QA, risks and acceptance gates.
+- Local-first account sync proposal: [ADR-0002](ADR-0002-LOCAL-FIRST-SYNC.md). It defines account-partitioned local cache, outbox/tombstones, revision-CAS conflicts, immutable AnalysisRun ordering, session refresh and a no-Realtime MVP.
 - P0 data-contract work is in source: Bike Profile v1, AnalysisRun v1, JSON Schemas, fixtures, legacy migration and runtime validators. A local Supabase database + Auth/PostgREST security POC has passed; provider adapters are implemented but not wired into the UI. Remaining gates include full external JSON Schema validation, hosted Auth/Data API/security verification, sync design, solver branch-continuity and physical touch QA.
 
 ## Research records
