@@ -96,17 +96,16 @@ function classifyFailure(error: unknown): 'transient' | 'blocked' {
   if (
     error instanceof InvalidBikeProfileRecordError ||
     error instanceof InvalidAnalysisRunRecordError ||
-    error instanceof RangeError ||
-    error instanceof TypeError
+    error instanceof RangeError
   ) return 'blocked'
-  return 'transient'
-}
-
-function operationEntity(operation: SyncOutboxOperation) {
-  return {
-    entityType: operation.entityType,
-    entityId: operation.entityId,
+  if (error instanceof Error) {
+    const message = error.message.toLowerCase()
+    if (message.includes('network') || message.includes('fetch failed') ||
+      message.includes('timeout') || message.includes('before receiving an http response')) {
+      return 'transient'
+    }
   }
+  return 'blocked'
 }
 
 /**
@@ -218,15 +217,16 @@ export class BikeGarageSyncWorker {
   ): Promise<OperationOutcome> {
     try {
       if (operation.entityType === 'bike-profile' && operation.action === 'upsert') {
-        await this.syncBikeProfileUpsert(accountId, operation)
-      } else if (operation.entityType === 'bike-profile' && operation.action === 'delete') {
-        await this.syncBikeProfileDelete(accountId, operation)
-      } else if (operation.entityType === 'analysis-run' && operation.action === 'create') {
-        await this.syncAnalysisRunCreate(accountId, operation)
-      } else {
-        await this.dependencies.analysisRuns.delete(operation.entityId)
-        await this.dependencies.workspace.acknowledgeAnalysisRunDelete(accountId, operation.operationId)
+        return await this.syncBikeProfileUpsert(accountId, operation)
       }
+      if (operation.entityType === 'bike-profile' && operation.action === 'delete') {
+        return await this.syncBikeProfileDelete(accountId, operation)
+      }
+      if (operation.entityType === 'analysis-run' && operation.action === 'create') {
+        return await this.syncAnalysisRunCreate(accountId, operation)
+      }
+      await this.dependencies.analysisRuns.delete(operation.entityId)
+      await this.dependencies.workspace.acknowledgeAnalysisRunDelete(accountId, operation.operationId)
       return 'succeeded'
     } catch (error) {
       const failure = classifyFailure(error)
@@ -242,8 +242,7 @@ export class BikeGarageSyncWorker {
         return 'blocked'
       }
 
-      const storedOperation = operation as SyncOutboxOperation & { attemptCount: number }
-      const exponent = Math.min(storedOperation.attemptCount, 8)
+      const exponent = Math.min(operation.attemptCount, 8)
       const delay = Math.min(maxRetryDelayMs, baseRetryDelayMs * (2 ** exponent))
       const nextAttemptAt = new Date(this.now().getTime() + delay).toISOString()
       await this.dependencies.workspace.markOperationFailure(
@@ -260,7 +259,7 @@ export class BikeGarageSyncWorker {
   private async syncBikeProfileUpsert(
     accountId: string,
     operation: Extract<SyncOutboxOperation, { entityType: 'bike-profile'; action: 'upsert' }>,
-  ): Promise<void> {
+  ): Promise<OperationOutcome> {
     try {
       const saved = await this.dependencies.bikeProfiles.save(
         operation.payload,
@@ -272,6 +271,7 @@ export class BikeGarageSyncWorker {
         saved.revision,
         this.now().toISOString(),
       )
+      return 'succeeded'
     } catch (error) {
       if (!(error instanceof BikeProfileRevisionConflictError)) throw error
       const remote = await this.dependencies.bikeProfiles.get(operation.entityId)
@@ -284,7 +284,7 @@ export class BikeGarageSyncWorker {
           remote.revision,
           this.now().toISOString(),
         )
-        return
+        return 'succeeded'
       }
 
       await this.persistConflict(
@@ -296,13 +296,14 @@ export class BikeGarageSyncWorker {
         remote?.revision ?? null,
         error.message,
       )
+      return 'conflict'
     }
   }
 
   private async syncBikeProfileDelete(
     accountId: string,
     operation: Extract<SyncOutboxOperation, { entityType: 'bike-profile'; action: 'delete' }>,
-  ): Promise<void> {
+  ): Promise<OperationOutcome> {
     if (operation.baseRemoteRevision === null) {
       throw new Error('Bike Profile delete is waiting for the first remote create acknowledgement.')
     }
@@ -315,6 +316,7 @@ export class BikeGarageSyncWorker {
         accountId,
         operation.operationId,
       )
+      return 'succeeded'
     } catch (error) {
       if (!(error instanceof BikeProfileRevisionConflictError)) throw error
       const remote = await this.dependencies.bikeProfiles.get(operation.entityId)
@@ -325,7 +327,7 @@ export class BikeGarageSyncWorker {
           accountId,
           operation.operationId,
         )
-        return
+        return 'succeeded'
       }
       const local = await this.dependencies.workspace.getBikeProfile(accountId, operation.entityId)
       if (!local) throw new Error('Local tombstone payload is missing for the conflicting profile delete.')
@@ -338,13 +340,14 @@ export class BikeGarageSyncWorker {
         remote.revision,
         error.message,
       )
+      return 'conflict'
     }
   }
 
   private async syncAnalysisRunCreate(
     accountId: string,
     operation: Extract<SyncOutboxOperation, { entityType: 'analysis-run'; action: 'create' }>,
-  ): Promise<void> {
+  ): Promise<OperationOutcome> {
     try {
       await this.dependencies.analysisRuns.create(operation.payload)
       await this.dependencies.workspace.acknowledgeAnalysisRunCreate(
@@ -352,6 +355,7 @@ export class BikeGarageSyncWorker {
         operation.operationId,
         this.now().toISOString(),
       )
+      return 'succeeded'
     } catch (error) {
       if (!(error instanceof AnalysisRunAlreadyExistsError)) throw error
       const remote = await this.dependencies.analysisRuns.get(operation.entityId)
@@ -361,7 +365,7 @@ export class BikeGarageSyncWorker {
           operation.operationId,
           this.now().toISOString(),
         )
-        return
+        return 'succeeded'
       }
       await this.persistConflict(
         accountId,
@@ -372,6 +376,7 @@ export class BikeGarageSyncWorker {
         null,
         'An immutable AnalysisRun with this ID already exists but contains a different snapshot.',
       )
+      return 'conflict'
     }
   }
 
