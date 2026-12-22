@@ -1,3 +1,4 @@
+import { openWorkspaceDatabase, WORKSPACE_DATABASE_NAME } from './workspaceDatabase'
 import {
   validateKinematicAnalysisRun,
   type KinematicAnalysisRunDocument,
@@ -23,36 +24,13 @@ export class IndexedDbAnalysisRunRepository implements AnalysisRunRepository {
   private databasePromise: Promise<IDBDatabase> | null = null
 
   constructor(
-    private readonly databaseName = 'mtb-suspension-lab-analysis',
+    private readonly databaseName = WORKSPACE_DATABASE_NAME,
     private readonly storeName = 'analysis-runs',
   ) {}
 
   private openDatabase(): Promise<IDBDatabase> {
     if (this.databasePromise) return this.databasePromise
-
-    this.databasePromise = new Promise((resolve, reject) => {
-      const request = indexedDB.open(this.databaseName, 1)
-      request.onupgradeneeded = () => {
-        const database = request.result
-        if (!database.objectStoreNames.contains(this.storeName)) {
-          database.createObjectStore(this.storeName, { keyPath: 'id' })
-        }
-      }
-      request.onsuccess = () => {
-        const database = request.result
-        database.onversionchange = () => database.close()
-        resolve(database)
-      }
-      request.onerror = () => {
-        this.databasePromise = null
-        reject(request.error ?? new Error('Unable to open the analysis database.'))
-      }
-      request.onblocked = () => {
-        this.databasePromise = null
-        reject(new Error('The analysis database upgrade is blocked by another open connection.'))
-      }
-    })
-
+    this.databasePromise = openWorkspaceDatabase(this.databaseName, [this.storeName])
     return this.databasePromise
   }
 
