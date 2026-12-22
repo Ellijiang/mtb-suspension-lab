@@ -93,6 +93,7 @@ export class SupabaseBikeProfileRepository implements BikeProfileRepository {
   async save(
     profile: BikeProfileDocument,
     expectedRevision: number | null,
+    sessionOverride?: SupabaseSessionSnapshot,
   ): Promise<StoredBikeProfile> {
     const validation = validateBikeProfile(profile)
     if (!validation.valid) {
@@ -103,7 +104,7 @@ export class SupabaseBikeProfileRepository implements BikeProfileRepository {
       throw new RangeError('Expected revision must be null or a positive integer.')
     }
 
-    const session = await this.client.getCurrentSession()
+    const session = sessionOverride ?? await this.client.getCurrentSession()
     const commonParams = new URLSearchParams({
       select: 'id,owner_id,display_name,schema_version,revision,profile_json,updated_at',
       owner_id: 'eq.' + session.userId,
@@ -176,8 +177,8 @@ export class SupabaseBikeProfileRepository implements BikeProfileRepository {
     return stored
   }
 
-  async get(id: string): Promise<StoredBikeProfile | null> {
-    const session = await this.client.getCurrentSession()
+  async get(id: string, sessionOverride?: SupabaseSessionSnapshot): Promise<StoredBikeProfile | null> {
+    const session = sessionOverride ?? await this.client.getCurrentSession()
     const row = await this.findRow(session, id)
     return row ? this.decode(row) : null
   }
@@ -198,12 +199,16 @@ export class SupabaseBikeProfileRepository implements BikeProfileRepository {
     return rows.map((row) => this.decode(row))
   }
 
-  async delete(id: string, expectedRevision: number): Promise<void> {
+  async delete(
+    id: string,
+    expectedRevision: number,
+    sessionOverride?: SupabaseSessionSnapshot,
+  ): Promise<void> {
     if (!Number.isInteger(expectedRevision) || expectedRevision < 1) {
       throw new RangeError('Expected revision must be a positive integer.')
     }
 
-    const session = await this.client.getCurrentSession()
+    const session = sessionOverride ?? await this.client.getCurrentSession()
     const params = new URLSearchParams({
       select: 'id',
       owner_id: 'eq.' + session.userId,
