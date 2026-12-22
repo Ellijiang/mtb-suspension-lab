@@ -183,6 +183,31 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
     expect(await repository.getBikeProfile(accountA, source.id)).not.toBeNull()
   })
 
+  it('rejects acknowledgements for missing or another account\'s outbox operations', async () => {
+    const source = profile('bike-ack-guard', 'Acknowledgement Guard')
+    await repository.saveBikeProfile(source, null, accountA)
+    const profileOperation = (await repository.listOutbox(accountA))[0]
+
+    await expect(repository.acknowledgeProfileUpsert(accountA, 'missing-profile-operation', 1))
+      .rejects.toThrow('missing outbox operation')
+    await expect(repository.acknowledgeProfileUpsert(accountB, profileOperation.operationId, 1))
+      .rejects.toThrow('valid profile upsert for this account')
+    expect(await repository.listOutbox(accountA)).toEqual([profileOperation])
+
+    const run = makeRun('analysis-ack-guard', source)
+    await repository.createAnalysisRun(run, accountA)
+    const analysisOperation = (await repository.listOutbox(accountA))
+      .find((item) => item.entityType === 'analysis-run')
+    expect(analysisOperation).toBeDefined()
+    if (!analysisOperation) return
+
+    await expect(repository.acknowledgeAnalysisRunCreate(accountA, 'missing-analysis-operation'))
+      .rejects.toThrow('missing outbox operation')
+    await expect(repository.acknowledgeAnalysisRunCreate(accountB, analysisOperation.operationId))
+      .rejects.toThrow('valid AnalysisRun create for this account')
+    expect(await repository.getAnalysisRun(accountA, run.id)).not.toBeNull()
+  })
+
   it('uses retry timestamps for transient failures and blocks conflicts', async () => {
     const source = profile('bike-failure-state', 'Failure Test')
     const saved = await repository.saveBikeProfile(source, null, accountA)
