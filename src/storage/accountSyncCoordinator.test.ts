@@ -5,6 +5,7 @@ import { syntheticSinglePivotProfile } from '../domain/fixtures/syntheticBikePro
 import type { BikeProfileDocument } from '../domain/bikeProfile'
 import type { KinematicAnalysisRunDocument } from '../domain/analysisRun'
 import {
+  AccountSyncAlreadyRunningError,
   AccountSyncCoordinator,
   type SyncAnalysisRunGateway,
   type SyncBikeProfileGateway,
@@ -70,6 +71,7 @@ function clone<T>(value: T): T {
 class FakeBikeProfileGateway implements SyncBikeProfileGateway {
   readonly records = new Map<string, StoredBikeProfile>()
   failNextWith: Error | null = null
+  waitBeforeSave: Promise<void> | null = null
   readonly calls: string[] = []
 
   async save(
@@ -78,6 +80,7 @@ class FakeBikeProfileGateway implements SyncBikeProfileGateway {
     session: SupabaseSessionSnapshot,
   ): Promise<StoredBikeProfile> {
     this.calls.push('save:' + session.userId + ':' + profile.id)
+    if (this.waitBeforeSave) await this.waitBeforeSave
     if (session.userId !== accountA) throw new Error('Unexpected account token.')
     if (this.failNextWith) {
       const error = this.failNextWith
@@ -303,7 +306,7 @@ describe('AccountSyncCoordinator', () => {
     expect(result.acknowledged).toBe(0)
     expect((await repository.getBikeProfile(accountA, local.id))?.profile.name)
       .toBe('Local edited copy')
-    expect((await repository.getSyncMetadata(accountA, local.id === '' ? 'bike-profile' : 'bike-profile', local.id))?.state)
+    expect((await repository.getSyncMetadata(accountA, 'bike-profile', local.id))?.state)
       .toBe('conflict')
     expect(profiles.records.get(remote.id)?.profile.name).toBe('Different remote copy')
     expect(result.readyRemaining).toBe(0)
@@ -375,9 +378,9 @@ describe('AccountSyncCoordinator', () => {
     await repository.saveBikeProfile(bike, null, accountA)
 
     let release: (() => void) | null = null
-    profiles.failNextWith = new Promise<void>((resolve) => {
+    profiles.waitBeforeSave = new Promise<void>((resolve) => {
       release = resolve
-    }) as unknown as Error
+    })
     const coordinator = makeCoordinator()
     const firstRun = coordinator.run()
     await expect(coordinator.run()).rejects.toBeInstanceOf(AccountSyncAlreadyRunningError)
