@@ -1152,8 +1152,6 @@ export class IndexedDbAccountWorkspaceRepository {
             metadataById.set(wrapper.id, checked.value)
           }
           const records = profileValues
-            .filter((value) => typeof value === 'object' && value !== null &&
-              (value as Record<string, unknown>).accountId === accountId)
             .map((value) => {
               const row = value as Record<string, unknown>
               const id = typeof row.entityId === 'string' ? row.entityId : ''
@@ -1261,8 +1259,6 @@ export class IndexedDbAccountWorkspaceRepository {
             metadataById.set(wrapper.id, checked.value)
           }
           const records = runValues
-            .filter((value) => typeof value === 'object' && value !== null &&
-              (value as Record<string, unknown>).accountId === accountId)
             .map((value) => {
               const row = value as Record<string, unknown>
               const id = typeof row.entityId === 'string' ? row.entityId : ''
@@ -1375,6 +1371,10 @@ export class IndexedDbAccountWorkspaceRepository {
             })
             .sort((a, b) =>
               operationPriority(a.operation) - operationPriority(b.operation) ||
+              (a.operation.entityType === 'bike-profile' && a.operation.action === 'upsert' &&
+                b.operation.entityType === 'bike-profile' && b.operation.action === 'upsert'
+                ? a.operation.localRevision - b.operation.localRevision
+                : 0) ||
               a.operation.enqueuedAt.localeCompare(b.operation.enqueuedAt) ||
               a.operation.operationId.localeCompare(b.operation.operationId),
             )
