@@ -1,0 +1,210 @@
+import 'fake-indexeddb/auto'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createKinematicAnalysisRun } from '../domain/analysisRun'
+import { syntheticSinglePivotProfile } from '../domain/fixtures/syntheticBikeProfiles'
+import { BikeProfileRevisionConflictError } from './bikeProfileRepository'
+import {
+  AccountWorkspaceConflictError,
+  AccountWorkspaceDependencyError,
+  IndexedDbAccountWorkspaceRepository,
+} from './indexedDbAccountWorkspaceRepository'
+
+const accountA = '123e4567-e89b-12d3-a456-426614174000'
+const accountB = '987fcdeb-51a2-43d7-9012-345678901234'
+const profile = (id: string, name: string) => ({
+  ...syntheticSinglePivotProfile,
+  id,
+  name,
+  updatedAt: '2026-12-23T00:00:00.000Z',
+})
+const makeRun = (id: string, sourceProfile = syntheticSinglePivotProfile) => {
+  const result = createKinematicAnalysisRun(sourceProfile, 1, 'config-m-low', {
+    id,
+    name: 'Account workspace ' + id,
+    solverRevision: 'a'.repeat(40),
+    sweepDegrees: 10,
+    sampleCount: 101,
+    createdAt: '2026-12-23T00:01:00.000Z',
+  })
+  if (!result.ok) throw new Error(result.issues.join('; '))
+  return result.run
+}
+
+let repository: IndexedDbAccountWorkspaceRepository
+let databaseSequence = 0
+let idSequence = 0
+beforeEach(() => {
+  databaseSequence += 1
+  idSequence = 0
+  repository = new IndexedDbAccountWorkspaceRepository({
+    databaseName: 'mtb-suspension-lab-account-workspace-test-' + databaseSequence,
+    idFactory: (prefix) => prefix + '-test-' + (++idSequence),
+  })
+})
+afterEach(async () => repository.close())
+
+describe('IndexedDbAccountWorkspaceRepository', () => {
+  it('stores identical profile IDs in separate account partitions with independent outboxes', async () => {
+    const id = 'same-bike-id'
+    await repository.saveBikeProfile(profile(id, 'Account A Bike'), null, accountA)
+    await repository.saveBikeProfile(profile(id, 'Account B Bike'), null, accountB)
+
+    expect((await repository.getBikeProfile(accountA, id))?.profile.name).toBe('Account A Bike')
+    expect((await repository.getBikeProfile(accountB, id))?.profile.name).toBe('Account B Bike')
+    expect(await repository.listBikeProfiles('account-with-no-records')).toEqual([])
+    expect((await repository.listOutbox(accountA))[0]).toMatchObject({
+      accountId: accountA, entityType: 'bike-profile', action: 'upsert',
+      baseRemoteRevision: null, payload: { name: 'Account A Bike' },
+    })
+    expect((await repository.listOutbox(accountB))[0]).toMatchObject({
+      accountId: accountB, entityType: 'bike-profile', action: 'upsert',
+      baseRemoteRevision: null, payload: { name: 'Account B Bike' },
+    })
+  })
+
+  it('commits profile revisions and outbox snapshots atomically, then rebases each update after acknowledgement', async () => {
+    const source = profile('bike-revision-chain', 'Revision 1')
+    const first = await repository.saveBikeProfile(source, null, accountA)
+    const firstOperation = (await repository.listOutbox(accountA))[0]
+    const second = await repository.saveBikeProfile(
+      { ...source, name: 'Revision 2', updatedAt: '2026-12-23T00:02:00.000Z' },
+      first.revision,
+      accountA,
+    )
+    const secondOperation = (await repository.listOutbox(accountA))[0]
+    expect(second.revision).toBe(2)
+    expect(secondOperation.operationId).not.toBe(firstOperation.operationId)
+    expect(secondOperation.localRevision).toBe(1)
+
+    await repository.acknowledgeProfileUpsert(accountA, firstOperation.operationId, 1)
+    const rebased = (await repository.listOutbox(accountA))[0]
+    expect(rebased.operationId).toBe(secondOperation.operationId)
+    expect(rebased).toMatchObject({ action: 'upsert', localRevision: 2, baseRemoteRevision: 1 })
+
+    await repository.acknowledgeProfileUpsert(accountA, secondOperation.operationId, 2)
+    expect(await repository.getSyncMetadata(accountA, 'bike-profile', source.id)).toMatchObject({
+      state: 'synced', localRevision: 2, remoteRevision: 2,
+    })
+    expect(await repository.listOutbox(accountA)).toEqual([])
+  })
+
+  it('rejects stale account-local writes without adding a partial outbox operation', async () => {
+    const source = profile('bike-stale-account-write', 'Current')
+    const first = await repository.saveBikeProfile(source, null, accountA)
+    const updated = await repository.saveBikeProfile(
+      { ...source, name: 'Latest', updatedAt: '2026-12-23T00:03:00.000Z' },
+      first.revision,
+      accountA,
+    )
+    await expect(repository.saveBikeProfile(
+      { ...source, name: 'Stale' }, first.revision, accountA,
+    )).rejects.toBeInstanceOf(BikeProfileRevisionConflictError)
+
+    expect((await repository.getBikeProfile(accountA, source.id))?.profile.name).toBe('Latest')
+    expect((await repository.getBikeProfile(accountA, source.id))?.revision).toBe(updated.revision)
+    expect(await repository.listOutbox(accountA)).toHaveLength(1)
+  })
+
+  it('orders profile upload, dependent AnalysisRun create and profile deletion without losing the snapshot', async () => {
+    const source = profile('bike-with-analysis', 'DH Bike')
+    const saved = await repository.saveBikeProfile(source, null, accountA)
+    const run = makeRun('analysis-dependent', source)
+    await repository.createAnalysisRun(run, accountA)
+    await repository.deleteBikeProfile(accountA, source.id, saved.revision)
+
+    let ready = await repository.listOutbox(accountA)
+    expect(ready).toHaveLength(1)
+    expect(ready[0]).toMatchObject({ entityType: 'bike-profile', action: 'upsert' })
+
+    const profileCreate = ready[0]
+    await repository.acknowledgeProfileUpsert(accountA, profileCreate.operationId, 1)
+    ready = await repository.listOutbox(accountA)
+    expect(ready.map((item) => item.entityType + '/' + item.action)).toEqual([
+      'analysis-run/create',
+      'bike-profile/delete',
+    ])
+    const createRun = ready[0]
+    const deleteBike = ready[1]
+    expect(deleteBike).toMatchObject({
+      entityType: 'bike-profile', action: 'delete', baseRemoteRevision: 1,
+    })
+
+    await repository.acknowledgeAnalysisRunCreate(accountA, createRun.operationId)
+    ready = await repository.listOutbox(accountA)
+    expect(ready).toHaveLength(1)
+    expect(ready[0].operationId).toBe(deleteBike.operationId)
+
+    await repository.acknowledgeBikeProfileDelete(accountA, deleteBike.operationId)
+    expect(await repository.getBikeProfile(accountA, source.id)).toBeNull()
+    expect(await repository.getAnalysisRun(accountA, run.id)).not.toBeNull()
+    expect((await repository.getSyncMetadata(accountA, 'analysis-run', run.id))?.state).toBe('synced')
+  })
+
+  it('requires a source Bike Profile to be explicitly present in the same account', async () => {
+    const run = makeRun('cross-account-analysis')
+    await expect(repository.createAnalysisRun(run, accountB)).rejects.toBeInstanceOf(
+      AccountWorkspaceDependencyError,
+    )
+    await repository.saveBikeProfile(profile(run.source.profileId ?? 'bike', 'Account A'), null, accountA)
+    await expect(repository.createAnalysisRun(run, accountB)).rejects.toBeInstanceOf(
+      AccountWorkspaceDependencyError,
+    )
+  })
+
+  it('does not expose an AnalysisRun source while profile deletion is pending', async () => {
+    const source = profile('bike-deleting', 'Deleting Bike')
+    const saved = await repository.saveBikeProfile(source, null, accountA)
+    const create = (await repository.listOutbox(accountA))[0]
+    await repository.acknowledgeProfileUpsert(accountA, create.operationId, 1)
+    await repository.deleteBikeProfile(accountA, source.id, saved.revision)
+    await expect(repository.createAnalysisRun(makeRun('analysis-after-delete', source), accountA))
+      .rejects.toBeInstanceOf(AccountWorkspaceDependencyError)
+  })
+
+  it('keeps a deleted AnalysisRun as a tombstone until create and delete are acknowledged', async () => {
+    const source = profile('bike-run-delete-source', 'Bike')
+    await repository.saveBikeProfile(source, null, accountA)
+    const profileCreate = (await repository.listOutbox(accountA))[0]
+    await repository.acknowledgeProfileUpsert(accountA, profileCreate.operationId, 1)
+
+    const run = makeRun('analysis-create-then-delete', source)
+    await repository.createAnalysisRun(run, accountA)
+    await repository.deleteAnalysisRun(accountA, run.id)
+    expect(await repository.getAnalysisRun(accountA, run.id)).not.toBeNull()
+    expect(await repository.listAnalysisRuns(accountA)).toEqual([])
+    expect((await repository.listOutbox(accountA)).map((item) => item.action)).toEqual(['create'])
+
+    const createOperation = (await repository.listOutbox(accountA))[0]
+    await repository.acknowledgeAnalysisRunCreate(accountA, createOperation.operationId)
+    const deleteOperation = (await repository.listOutbox(accountA))[0]
+    expect(deleteOperation).toMatchObject({ entityType: 'analysis-run', action: 'delete' })
+    await repository.acknowledgeAnalysisRunDelete(accountA, deleteOperation.operationId)
+
+    expect(await repository.getAnalysisRun(accountA, run.id)).toBeNull()
+    expect(await repository.getSyncMetadata(accountA, 'analysis-run', run.id)).toBeNull()
+    expect(await repository.getBikeProfile(accountA, source.id)).not.toBeNull()
+  })
+
+  it('uses retry timestamps for transient failures and blocks conflicts', async () => {
+    const source = profile('bike-failure-state', 'Failure Test')
+    const saved = await repository.saveBikeProfile(source, null, accountA)
+    const operation = (await repository.listOutbox(accountA))[0]
+    const retryAt = new Date(Date.now() + 60_000).toISOString()
+    await repository.markOperationFailure(accountA, operation.operationId, 'transient', {
+      code: 'network-timeout', message: 'The remote API did not respond.',
+    }, retryAt)
+
+    expect(await repository.listOutbox(accountA)).toEqual([])
+    const later = new Date(Date.now() + 120_000).toISOString()
+    const retry = (await repository.listOutbox(accountA, { readyAt: later }))[0]
+    await repository.markOperationFailure(accountA, retry.operationId, 'conflict', {
+      code: 'revision-mismatch', message: 'A newer remote profile exists.',
+    }, null)
+
+    expect(await repository.listOutbox(accountA, { readyAt: later })).toEqual([])
+    expect((await repository.getSyncMetadata(accountA, 'bike-profile', source.id))?.state).toBe('conflict')
+    await expect(repository.saveBikeProfile(
+      { ...source, name: 'Overwrite conflict' }, saved.revision, accountA,
+    )).rejects.toBeInstanceOf(AccountWorkspaceConflictError)
+  })
+})
