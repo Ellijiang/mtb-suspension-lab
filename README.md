@@ -22,7 +22,7 @@ The active development branch now contains a working local-first Bike Garage and
 - Revision-aware IndexedDB persistence for bike profiles and create-only AnalysisRun history.
 - Loss-preserving migration of legacy ProjectDocument v1 into standalone studies.
 
-**Verified CI:** Run #203 (ID `51101997425`) passed the application suite: typecheck, 81 unit tests, production build and 10 Chromium E2E tests. Run #214 (ID `51103944619`) passed the local Supabase CLI v3/PostgreSQL 17 migration and 2 pgTAP files / 36 authorization assertions. Run #230 (ID `51106834907`) passed the full application pipeline plus local Auth + PostgREST HTTP integration with two temporary accounts: separate sign-in/JWTs, per-account profile CRUD isolation, revision CAS, anonymous denial, owner/source tampering, immutable AnalysisRun and source-bike deletion survival.
+**Verified CI:** Run #203 (ID `51101997425`) passed the application suite: typecheck, 81 unit tests, production build and 10 Chromium E2E tests. Run #214 (ID `51103944619`) passed the local Supabase CLI v3/PostgreSQL 17 migration and 2 pgTAP files / 36 authorization assertions. Run #230 (ID `51106834907`) also passed local Auth + PostgREST integration with two temporary users and distinct JWTs. Run #230 (ID `51106834907`) passed the full application pipeline plus local Auth + PostgREST HTTP integration with two temporary accounts: separate sign-in/JWTs, per-account profile CRUD isolation, revision CAS, anonymous denial, owner/source tampering, immutable AnalysisRun and source-bike deletion survival.
 
 The local Supabase proof of concept lives in `supabase/`. Run #230's HTTP test creates and deletes temporary users in the isolated CI stack; it is not connected to a hosted project.
 
