@@ -240,7 +240,7 @@ function validateDiagnostics(
       !isNonEmptyString(diagnostic.message) ||
       (diagnostic.sampleIndex !== undefined &&
         (!Number.isInteger(diagnostic.sampleIndex) || typeof diagnostic.sampleIndex !== 'number' ||
-          diagnostic.sampleIndex < 0 || diagnostic.sampleIndex > Math.max(sampleCount, 2001)))) {
+          diagnostic.sampleIndex < 0 || diagnostic.sampleIndex >= sampleCount))) {
       issues.push({ path: itemPath, message: 'Invalid kinematics diagnostic.' })
       valid = false
     }
@@ -252,6 +252,7 @@ function validateResult(
   value: unknown,
   expectedMechanism: AnalysisSolverInput['mechanism'],
   modelId: string,
+  expectedSampleCount: number,
   issues: AnalysisRunValidationIssue[],
 ): value is AnalysisRunResult {
   if (!isRecord(value) || value.mechanism !== expectedMechanism || !isRecord(value.solverResult)) {
@@ -289,7 +290,18 @@ function validateResult(
     }
   })
 
-  if (!validateDiagnostics(result.diagnostics, result.samples.length, 'result.solverResult.diagnostics', issues)) {
+  if (result.valid && result.samples.length !== expectedSampleCount) {
+    issues.push({ path: 'result.solverResult.samples', message: 'A valid solver result must contain the complete declared sample count.' })
+    valid = false
+  }
+  if (!validateDiagnostics(result.diagnostics, expectedSampleCount, 'result.solverResult.diagnostics', issues)) {
+    valid = false
+  }
+  const hasErrorDiagnostic = Array.isArray(result.diagnostics) && result.diagnostics.some(
+    (diagnostic) => isRecord(diagnostic) && diagnostic.severity === 'error',
+  )
+  if (result.valid === hasErrorDiagnostic) {
+    issues.push({ path: 'result.solverResult.valid', message: 'Solver validity must agree with the presence of error-severity diagnostics.' })
     valid = false
   }
   return valid
@@ -335,6 +347,7 @@ export function validateKinematicAnalysisRun(
 
   const snapshot = value.inputSnapshot
   let expectedMechanism: AnalysisSolverInput['mechanism'] | null = null
+  let expectedSampleCount = 0
   let modelId = ''
 
   if (!isRecord(snapshot)) {
@@ -415,6 +428,7 @@ export function validateKinematicAnalysisRun(
     } else if (solverInput.mechanism === 'single-pivot' &&
       validateSinglePivotModel(solverInput.model)) {
       expectedMechanism = 'single-pivot'
+      expectedSampleCount = solverInput.model.sampleCount
       modelId = solverInput.model.id
       if (!isRecord(suspension) || !isRecord(suspension.topology) ||
         suspension.topology.type !== 'single-pivot') {
@@ -431,6 +445,7 @@ export function validateKinematicAnalysisRun(
     } else if (solverInput.mechanism === 'four-bar' &&
       validateFourBarModel(solverInput.model)) {
       expectedMechanism = 'four-bar'
+      expectedSampleCount = solverInput.model.sampleCount
       modelId = solverInput.model.id
       if (!isRecord(suspension) || !isRecord(suspension.topology) ||
         suspension.topology.type !== 'four-bar') {
@@ -513,7 +528,7 @@ export function validateKinematicAnalysisRun(
   }
 
   if (expectedMechanism !== null) {
-    validateResult(value.result, expectedMechanism, modelId, issues)
+    validateResult(value.result, expectedMechanism, modelId, expectedSampleCount, issues)
   } else {
     issue('result', 'Cannot validate a result without a valid solver input snapshot.')
   }
