@@ -395,6 +395,7 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
       updatedProfiles: 1,
       removedAnalysisRuns: 0,
       preservedLocalChanges: 1,
+      detectedConflicts: 1,
       importedProfiles: 0,
       importedAnalysisRuns: 0,
     })
@@ -435,6 +436,7 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
     expect(summary).toMatchObject({
       removedProfiles: 0,
       preservedLocalChanges: 1,
+      detectedConflicts: 1,
     })
     expect((await repository.getBikeProfile(accountA, bike.id))?.profile).toEqual(bike)
     expect(await repository.getSyncMetadata(accountA, 'bike-profile', bike.id)).toMatchObject({
