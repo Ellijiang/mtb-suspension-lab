@@ -1,7 +1,7 @@
 # Supabase local security proof of concept
 
-**Status:** First local schema and pgTAP slice committed; GitHub Actions validation in progress.  
-**Branch:** \`0.8.0-domain-foundation\`  
+**Status:** Local schema and pgTAP proof of concept passed in GitHub Actions Run #214; hosted production verification remains open.  
+**Branch:** `0.8.0-domain-foundation`  
 **Scope:** private account-backed Bike Garage only. No hosted project is linked or provisioned.
 
 ## Run locally
@@ -10,36 +10,36 @@ Requirements: Node.js 20+ (for the Supabase CLI) and a Docker-compatible contain
 
 From the repository root:
 
-\`\`\`bash
+```bash
 supabase start
 supabase db reset --local
 supabase test db --local
-\`\`\`
+```
 
-The committed CLI configuration is \`supabase/config.toml\`; the local project uses PostgreSQL 17. The CLI v3 setup is pinned to the v3 major in GitHub Actions. The CI workflow starts a local stack, applies migrations to the local database, and runs pgTAP. It does not run \`supabase link\`, \`db push --remote\`, deploy functions, or use hosted credentials.
+The committed CLI configuration is `supabase/config.toml`; the local project uses PostgreSQL 17. The CLI v3 setup is pinned to the v3 major in GitHub Actions. The CI workflow starts a local stack, applies migrations to the local database, and runs pgTAP. It does not run `supabase link`, `db push --remote`, deploy functions, or use hosted credentials.
 
 ## Data boundary
 
-### \`public.bike_profiles\`
+### `public.bike_profiles`
 
 One row is a versioned Bike Profile aggregate:
 
-- \`owner_id\`: authenticated account UUID.
-- \`id\`: stable domain profile ID (text; matches the JSON document).
-- \`display_name\`, \`schema_version\`, \`revision\`.
-- \`profile_json\`: full Bike Profile document.
-- \`created_at\`, \`updated_at\`.
+- `owner_id`: authenticated account UUID.
+- `id`: stable domain profile ID (text; matches the JSON document).
+- `display_name`, `schema_version`, `revision`.
+- `profile_json`: full Bike Profile document.
+- `created_at`, `updated_at`.
 
-The composite primary key \`(owner_id, id)\` scopes IDs per account. A database trigger makes owner and ID immutable, increments revision and updates the server timestamp. The client must update using both owner/profile ID and its expected revision; a stale compare-and-swap update affects zero rows. The trigger does not trust client-supplied revision or timestamps.
+The composite primary key `(owner_id, id)` scopes IDs per account. A database trigger makes owner and ID immutable, increments revision and updates the server timestamp. The client must update using both owner/profile ID and its expected revision; a stale compare-and-swap update affects zero rows. The trigger does not trust client-supplied revision or timestamps.
 
-### \`public.analysis_runs\`
+### `public.analysis_runs`
 
 One row stores one immutable analysis snapshot:
 
-- \`owner_id\`, \`id\`, \`schema_version\`.
-- Optional \`source_profile_id\` and \`source_profile_revision\`.
-- \`solver_revision\`: exact 40-character Git commit SHA.
-- \`run_json\`, \`created_at\`.
+- `owner_id`, `id`, `schema_version`.
+- Optional `source_profile_id` and `source_profile_revision`.
+- `solver_revision`: exact 40-character Git commit SHA.
+- `run_json`, `created_at`.
 
 There is intentionally no foreign key from AnalysisRun to BikeProfile. A saved analysis must remain available when the source bike is renamed or deleted. On INSERT, RLS verifies that a non-null source profile belongs to the same authenticated user. After creation, clients can SELECT or DELETE their own analysis runs, but cannot UPDATE them.
 
@@ -56,13 +56,13 @@ There is intentionally no foreign key from AnalysisRun to BikeProfile. A saved a
 | AnalysisRun UPDATE | Denied at grant | Denied (immutable) | Denied |
 | AnalysisRun DELETE | Denied at grant | Own rows | No rows |
 
-RLS policies name the \`authenticated\` role explicitly. No policy includes an \`auth.uid() IS NULL\` allowance. Table grants are revoked from \`anon\` and \`authenticated\` first, then only required operations/columns are granted. Row policies and SQL grants are both part of the security boundary.
+RLS policies name the `authenticated` role explicitly. No policy includes an `auth.uid() IS NULL` allowance. Table grants are revoked from `anon` and `authenticated` first, then only required operations/columns are granted. Row policies and SQL grants are both part of the security boundary.
 
 ## pgTAP coverage
 
 - Anonymous requests cannot SELECT, INSERT, UPDATE or DELETE private bike profiles or AnalysisRuns.
 - Two test accounts cannot read, update or delete each other's rows.
-- Account A cannot INSERT a profile or analysis under account B's \`owner_id\`.
+- Account A cannot INSERT a profile or analysis under account B's `owner_id`.
 - Account A cannot attach an AnalysisRun to account B's bike.
 - A Bike Profile owner can update their own row, and the database trigger increments revision.
 - A stale expected revision produces no updated row.
@@ -71,6 +71,19 @@ RLS policies name the \`authenticated\` role explicitly. No policy includes an \
 - Deleting a source bike does not delete its immutable AnalysisRun.
 
 The test files run in transactions and roll back their fixture users and data. CI runs them against a newly started local Supabase stack, not a hosted account.
+
+## Verified local CI result
+
+GitHub Actions Run #214 (workflow run ID `51103944619`) completed successfully on commit `85677820e138a31bef72b94493c583ad00e5a2a5`:
+
+- Local Supabase CLI v3 stack startup: passed.
+- PostgreSQL 17 migration reset/apply: passed.
+- `bike_profiles_rls_test.sql`: passed.
+- `analysis_runs_rls_test.sql`: passed.
+- **2 test files / 36 pgTAP assertions: Result: PASS.**
+- The same run also passed the application typecheck, 81 unit tests, production build and 10 Chromium E2E tests.
+
+This is simulated two-account authorization at the local Postgres/JWT-role level. It is not a hosted two-account Auth/Data API test.
 
 ## Production gates — not yet passed
 
