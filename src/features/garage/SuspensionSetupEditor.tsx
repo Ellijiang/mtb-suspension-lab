@@ -288,9 +288,9 @@ function SuspensionSetupEditor({ record, onSaveProfile }: SuspensionSetupEditorP
       return
     }
     const buildEnvironment = (import.meta as ImportMeta & { readonly env?: { readonly VITE_GIT_COMMIT_SHA?: string } }).env
-    const solverRevision = buildEnvironment?.VITE_GIT_COMMIT_SHA || 'local-development-unpinned'
-    if (!/^(?:[0-9a-f]{40}|local-development-unpinned)$/i.test(solverRevision)) {
-      setError('Build revision is not recognized. Rebuild with VITE_GIT_COMMIT_SHA set to the source commit SHA.')
+    const solverRevision = buildEnvironment?.VITE_GIT_COMMIT_SHA
+    if (!solverRevision || !/^[0-9a-f]{40}$/i.test(solverRevision)) {
+      setError('This build has no exact Git commit embedded. For a reproducible Analysis Run, rebuild with VITE_GIT_COMMIT_SHA set to the 40-character source commit SHA.')
       return
     }
 
@@ -436,7 +436,7 @@ function SuspensionSetupEditor({ record, onSaveProfile }: SuspensionSetupEditorP
                 <div className="saved-analysis-row" key={run.id}>
                   <div><strong>{run.name}</strong><span>{new Date(run.createdAt).toLocaleString()} · {run.result.mechanism} · {run.result.solverResult.samples.length} samples</span></div>
                   <span className={run.result.solverResult.valid ? 'analysis-valid' : 'analysis-warning'}>
-                    {run.result.solverResult.valid ? 'VALID' : 'CHECK'}
+                    {run.result.solverResult.valid ? 'VALID' : 'CHECK'} · {run.solver.solverRevision.slice(0, 7)}
                   </span>
                 </div>
               ))}
