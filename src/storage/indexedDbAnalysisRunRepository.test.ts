@@ -17,7 +17,7 @@ const createRun = (
   const result = createKinematicAnalysisRun(profile, 1, configurationId, {
     id,
     name: id,
-    solverRevision: 'test-source-revision',
+    solverRevision: 'b'.repeat(40),
     sweepDegrees: 10,
   })
   if (!result.ok) throw new Error(result.issues.join('; '))
