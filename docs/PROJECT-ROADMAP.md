@@ -73,15 +73,20 @@ Complete this focused hardening slice before expanding into the next product are
 
 **Goal:** let each user create, organize, reuse and export their own bicycle geometry records.
 
-**Current implementation progress (2026-12-22):**
+**Current implementation progress (verified 2026-12-22):**
 
-- The versioned Bike Profile domain types and path-specific runtime validation are implemented on the 0.8.0 development branch.
-- A portable JSON Schema v1, synthetic multi-size/Single Pivot/Four-bar fixtures, validated JSON import/export and a solver adapter for the two currently supported mechanisms are present in source.
-- A local IndexedDB repository supports multiple profiles and revision-checked writes/deletes. This is local browser persistence only; the user-facing Garage UI is not yet implemented.
-- Legacy ProjectDocument v1 migration now creates an independent StandaloneStudy with a retained legacy snapshot; it does not invent missing bicycle identity or geometry.
-- A backend ADR recommends Supabase as the first proof-of-concept candidate, not yet as a provisioned/production backend. Cross-account RLS tests, backup/restore and network latency from intended user networks are still mandatory gates.
-- The adapter/repository additions are under CI verification. See [Implementation Status](IMPLEMENTATION-STATUS.md) for exact run/commit evidence.
+- Bike Profile v1 domain types, runtime validator and portable JSON Schema are implemented. The contract covers identity, frame sizes, coordinate systems, suspension topology, configuration states, installed components and geometry provenance.
+- The local Bike Garage UI is implemented: create/edit multiple bike records, add frame sizes, inspect geometry, import/export Bike Profile JSON and revision-protected deletion.
+- Suspension Setup is connected to Bike Garage. Users can enter Single Pivot or the currently supported Four-bar coupler-axle geometry and a known shock stroke; manual data remains labelled unverified.
+- Supported profiles are mapped into the actual kinematics solvers. Unsupported topology, missing shock stroke and non-top-out reference states are not silently converted into a calculation.
+- Immutable AnalysisRun snapshots are implemented with selected profile revision, geometry/component snapshots, observations, solver input, exact Git source SHA, metric definitions, result samples and diagnostics.
+- AnalysisRun local history and validated JSON export/import are implemented, with a separate versioned JSON Schema.
+- Legacy ProjectDocument v1 is migrated to StandaloneStudy with the original payload retained; no missing bicycle identity or coordinates are invented.
+- Local IndexedDB persistence is working. It is not account-backed storage, and no production cloud service is connected.
 
+**Verification:** GitHub Actions Run #203 (ID `51101997425`) passed on commit `a948c35e436619bd582c644e58a512a460fa91fc`: TypeScript typecheck, 81 unit tests, production build with exact source revision and 10 Chromium E2E tests. The browser suite includes Bike Garage creation, editing, import/export, suspension setup, solver execution, AnalysisRun save/export and a 390px responsive viewport check.
+
+**Remaining 0.8.0 gates:** account authentication/cloud repository, RLS and two-account isolation tests, conflict-aware sync, backup/export/delete flows and target-network latency POC. OEM pivot-coordinate verification remains separate from manufacturer-published frame geometry. Physical iPhone/iPad Safari and touch QA are still outstanding.
 
 **Personal bike creation and editing**
 
