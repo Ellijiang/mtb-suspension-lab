@@ -1121,34 +1121,106 @@ export class IndexedDbAccountWorkspaceRepository {
       throw new RangeError('Outbox limit must be an integer between 1 and 1000.')
     }
     return new Promise((resolve, reject) => {
-      const request = database.transaction(WORKSPACE_STORES.syncOutbox, 'readonly')
-        .objectStore(WORKSPACE_STORES.syncOutbox).getAll()
-      request.onsuccess = () => {
+      const transaction = database.transaction([
+        WORKSPACE_STORES.syncOutbox,
+        WORKSPACE_STORES.syncMetadata,
+      ], 'readonly')
+      const request = transaction.objectStore(WORKSPACE_STORES.syncOutbox).getAll()
+      const metadataRequest = transaction.objectStore(WORKSPACE_STORES.syncMetadata).getAll()
+      let pending = 2
+      let outboxValues: unknown[] = []
+      let metadataValues: unknown[] = []
+      let completed = false
+
+      const finish = () => {
+        pending -= 1
+        if (pending !== 0 || completed) return
+        completed = true
         try {
-          const operations = (request.result as unknown[])
-            .filter((value) => typeof value === 'object' && value !== null)
+          const metadataById = new Map<string, SyncMetadata>()
+          for (const value of metadataValues) {
+            if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
+            const wrapper = value as Record<string, unknown>
+            const checked = validateSyncMetadata(wrapper.metadata)
+            if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value) {
+              throw new Error('Stored sync metadata failed validation while reading the outbox.')
+            }
+            metadataById.set(wrapper.id, checked.value)
+          }
+
+          const ordered = outboxValues
+            .filter((value) => typeof value === 'object' && value !== null && !Array.isArray(value))
             .map((value) => {
               const wrapper = value as Record<string, unknown>
-              const validation = validateSyncOutboxOperation(wrapper.operation)
-              if (typeof wrapper.id !== 'string' || !validation.valid || !validation.value) {
+              const checked = validateSyncOutboxOperation(wrapper.operation)
+              if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value) {
                 throw new Error('Stored sync outbox operation failed validation.')
               }
-              return { id: wrapper.id, operation: validation.value }
+              return { id: wrapper.id, operation: checked.value }
             })
-            .filter(({ operation }) => operation.accountId === accountId)
-            .filter(({ operation }) => operation.nextAttemptAt === null || operation.nextAttemptAt <= readyAt)
+            .filter(({ operation }) =>
+              operation.accountId === accountId &&
+              (operation.nextAttemptAt === null || operation.nextAttemptAt <= readyAt),
+            )
+            .filter(({ operation }) => {
+              const key = metadataKey(accountId, operation.entityType, operation.entityId)
+              const metadata = metadataById.get(key)
+              if (!metadata || metadata.state === 'conflict' || metadata.state === 'blocked') return false
+
+              if (operation.entityType === 'bike-profile' && operation.action === 'delete') {
+                return operation.baseRemoteRevision !== null &&
+                  metadata.remoteRevision !== null
+              }
+              if (operation.entityType === 'analysis-run' && operation.action === 'delete') {
+                return metadata.lastSyncedAt !== null
+              }
+              if (operation.entityType === 'analysis-run' && operation.action === 'create') {
+                const sourceId = operation.payload.source.profileId
+                if (sourceId === null) return true
+                const sourceMetadata = metadataById.get(
+                  metadataKey(accountId, 'bike-profile', sourceId),
+                )
+                return !!sourceMetadata &&
+                  sourceMetadata.remoteRevision !== null &&
+                  sourceMetadata.state !== 'conflict' &&
+                  sourceMetadata.state !== 'blocked'
+              }
+              return true
+            })
             .sort((a, b) =>
               operationPriority(a.operation) - operationPriority(b.operation) ||
               a.operation.enqueuedAt.localeCompare(b.operation.enqueuedAt),
             )
-            .slice(0, limit)
-            .map((item) => item.operation)
-          resolve(operations)
+
+          // Only one operation per entity is returned at a time. In particular,
+          // profile updates must be acknowledged and rebased before the next
+          // revision is sent; a dependent AnalysisRun must wait for its source
+          // Bike Profile to exist remotely.
+          const seenEntities = new Set<string>()
+          const ready = ordered.filter(({ operation }) => {
+            const key = metadataKey(accountId, operation.entityType, operation.entityId)
+            if (seenEntities.has(key)) return false
+            seenEntities.add(key)
+            return true
+          }).slice(0, limit).map((item) => item.operation)
+          resolve(ready)
         } catch (error) {
           reject(error)
         }
       }
+
+      request.onsuccess = () => {
+        outboxValues = request.result as unknown[]
+        finish()
+      }
+      metadataRequest.onsuccess = () => {
+        metadataValues = metadataRequest.result as unknown[]
+        finish()
+      }
       request.onerror = () => reject(request.error ?? new Error('Unable to list sync outbox.'))
+      metadataRequest.onerror = () => reject(
+        metadataRequest.error ?? new Error('Unable to inspect sync metadata for outbox readiness.'),
+      )
     })
   }
 
