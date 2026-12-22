@@ -6,6 +6,7 @@ import { solveSinglePivot } from './engine/kinematics/singlePivot'
 import type { KinematicsResult, Point2, SinglePivotModel } from './engine/kinematics/types'
 import { IndexedDbProjectStore } from './storage/indexedDbProjectStore'
 import type { ProjectDocument } from './storage/projectSchema'
+import BikeGarage from './features/garage/BikeGarage'
 
 type Mechanism = 'single-pivot' | 'four-bar'
 type Segment = { from: Point2; to: Point2; kind: 'frame' | 'link' | 'shock' }
@@ -53,6 +54,7 @@ const rotate = (point: Point2, angle: number): Point2 => ({
 
 function App() {
   const projectStore = useMemo(() => new IndexedDbProjectStore(), [])
+  const [activeModule, setActiveModule] = useState<'kinematics' | 'garage'>('kinematics')
   const [projectStatus, setProjectStatus] = useState('LOCAL PROJECT')
   const [projectCreatedAt, setProjectCreatedAt] = useState(() => new Date().toISOString())
   const [mechanism, setMechanism] = useState<Mechanism>('single-pivot')
@@ -405,6 +407,10 @@ function App() {
       : 'At infinity / undefined'
     : `${fmt(singlePivotModel.pivot.x)}, ${fmt(singlePivotModel.pivot.y)} mm`
 
+  if (activeModule === 'garage') {
+    return <BikeGarage onOpenKinematics={() => setActiveModule('kinematics')} />
+  }
+
   return (
     <main className="app-shell" data-drag-target={dragTarget ?? undefined}>
       <header className="topbar">
@@ -417,7 +423,7 @@ function App() {
             <button onClick={saveCurrentProject}>Save</button>
             <button onClick={loadSavedProject}>Load</button>
           </div>
-          <div className="topbar-meta"><span className="status-dot" /> {projectStatus} <span className="version">0.7.0 DEV</span></div>
+          <div className="topbar-meta"><span className="status-dot" /> {projectStatus} <span className="version">0.8.0 DEV</span></div>
         </div>
       </header>
 
@@ -428,7 +434,8 @@ function App() {
       </section>
 
       <nav className="module-nav" aria-label="Product modules">
-        <span className="active">Kinematics Lab</span>
+        <button type="button" className="active" onClick={() => setActiveModule('kinematics')}>Kinematics Lab</button>
+        <button type="button" onClick={() => setActiveModule('garage')}>Bike Garage</button>
         <span>Geometry Lab <small>PLANNED</small></span>
         <span>Suspension Lab <small>PLANNED</small></span>
         <span>Learn & Explore <small>PLANNED</small></span>
@@ -561,7 +568,7 @@ function App() {
         </div>
       )}
 
-      <footer className="footer"><span>MTB SUSPENSION LAB</span><span>ENGINEERING FOUNDATION · 0.7.0</span><span>MORE MECHANISMS COMING NEXT</span></footer>
+      <footer className="footer"><span>MTB SUSPENSION LAB</span><span>ENGINEERING FOUNDATION · 0.8.0 DEV</span><span>MORE MECHANISMS COMING NEXT</span></footer>
     </main>
   )
 }
