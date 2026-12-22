@@ -72,13 +72,16 @@ export class SupabaseAnalysisRunRepository implements AnalysisRunRepository {
     return { run, savedAt: row.created_at }
   }
 
-  async create(run: KinematicAnalysisRunDocument): Promise<StoredAnalysisRun> {
+  async create(
+    run: KinematicAnalysisRunDocument,
+    sessionOverride?: SupabaseSessionSnapshot,
+  ): Promise<StoredAnalysisRun> {
     const validation = validateKinematicAnalysisRun(run)
     if (!validation.valid) {
       throw new InvalidAnalysisRunRecordError(run.id || 'unknown', validation.issues)
     }
 
-    const session = await this.client.getCurrentSession()
+    const session = sessionOverride ?? await this.client.getCurrentSession()
     const params = new URLSearchParams({
       select: 'id,owner_id,schema_version,source_profile_id,source_profile_revision,solver_revision,run_json,created_at',
     })
@@ -146,8 +149,8 @@ export class SupabaseAnalysisRunRepository implements AnalysisRunRepository {
     })
   }
 
-  async get(id: string): Promise<StoredAnalysisRun | null> {
-    const session = await this.client.getCurrentSession()
+  async get(id: string, sessionOverride?: SupabaseSessionSnapshot): Promise<StoredAnalysisRun | null> {
+    const session = sessionOverride ?? await this.client.getCurrentSession()
     const rows = await this.fetchRows(session, undefined, id)
     return rows.length > 0 ? this.decode(rows[0]) : null
   }
@@ -158,8 +161,8 @@ export class SupabaseAnalysisRunRepository implements AnalysisRunRepository {
     return rows.map((row) => this.decode(row))
   }
 
-  async delete(id: string): Promise<void> {
-    const session = await this.client.getCurrentSession()
+  async delete(id: string, sessionOverride?: SupabaseSessionSnapshot): Promise<void> {
+    const session = sessionOverride ?? await this.client.getCurrentSession()
     const params = new URLSearchParams({
       select: 'id',
       owner_id: 'eq.' + session.userId,
