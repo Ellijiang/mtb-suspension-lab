@@ -23,7 +23,7 @@ The active development branch contains a working local-first Bike Garage and reu
 - Loss-preserving migration of legacy ProjectDocument v1 into standalone studies.
 - A local Supabase PostgreSQL 17 / RLS / Auth / PostgREST proof of concept, plus least-privilege provider repositories that are not yet wired into the UI.
 
-**Latest fully verified baseline:** GitHub Actions Run #266 (ID `51112242600`) passed typecheck, 95 unit tests across 14 files, production build, 10 Chromium E2E tests, 2 pgTAP files / 36 assertions and a local two-account Auth + PostgREST HTTP integration test. The newer Ajv JSON Schema validation slice is being verified separately; see the Implementation Status document for the confirmed test baseline.
+**Latest fully verified baseline:** GitHub Actions Run #284 (ID `51118428911`) passed typecheck, 109 unit tests across 16 files, production build, 10 Chromium E2E tests, 2 pgTAP files / 36 assertions and a local two-account Auth + PostgREST HTTP integration test. It also validates the full Bike Profile and AnalysisRun JSON Schemas with Ajv 2020-12 and exercises the new account-scoped sync metadata/outbox domain contracts.
 
 The local Supabase proof of concept lives in `supabase/`. Two temporary Auth accounts exercise local Auth + PostgREST. The application contains a least-privilege PostgREST client, a structural Auth session-provider adapter, a revision-aware Bike Profile repository and a create-only AnalysisRun repository, each covered by tests. These cloud repositories are **not yet connected to Bike Garage**; the UI still uses IndexedDB, and no hosted project is linked.
 
