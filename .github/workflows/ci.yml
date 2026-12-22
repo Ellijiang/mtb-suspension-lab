@@ -45,18 +45,27 @@ jobs:
         run: supabase test db --local
       - name: Export ephemeral local API credentials
         run: |
-          supabase status --env --output-format json > "$RUNNER_TEMP/local-supabase-env.json"
-          SUPABASE_STATUS_FILE="$RUNNER_TEMP/local-supabase-env.json" node --input-type=module <<'NODE'
+          supabase status -o env > "$RUNNER_TEMP/local-supabase-env"
+          SUPABASE_STATUS_FILE="$RUNNER_TEMP/local-supabase-env" node --input-type=module <<'NODE'
           import { appendFileSync, readFileSync } from 'node:fs'
-          const parsed = JSON.parse(readFileSync(process.env.SUPABASE_STATUS_FILE, 'utf8'))
-          const values = parsed.env ?? parsed
+          const values = {}
+          for (const line of readFileSync(process.env.SUPABASE_STATUS_FILE, 'utf8').split(/\\r?\\n/)) {
+            const match = line.match(/^([A-Z0-9_]+)=(.*)$/)
+            if (!match) continue
+            values[match[1]] = match[2].replace(/^['"]|['"]$/g, '')
+          }
           const apiUrl = values.API_URL
           const publishableKey = values.PUBLISHABLE_KEY ?? values.ANON_KEY
           const secretKey = values.SECRET_KEY ?? values.SERVICE_ROLE_KEY
           if (!apiUrl || !publishableKey || !secretKey) {
-            throw new Error('Local Supabase status did not provide API_URL, PUBLISHABLE_KEY and SECRET_KEY.')
+            throw new Error('Local Supabase env output missing API_URL, PUBLISHABLE_KEY/ANON_KEY or SECRET_KEY/SERVICE_ROLE_KEY. Available variable names: ' + Object.keys(values).join(', '))
           }
-          appendFileSync(process.env.GITHUB_ENV, [`API_URL=${apiUrl}`, `PUBLISHABLE_KEY=${publishableKey}`, `SECRET_KEY=${secretKey}`, ''].join(String.fromCharCode(10)))
+          appendFileSync(process.env.GITHUB_ENV, [
+            'API_URL=' + apiUrl,
+            'PUBLISHABLE_KEY=' + publishableKey,
+            'SECRET_KEY=' + secretKey,
+            '',
+          ].join(String.fromCharCode(10)))
           NODE
       - name: Test real Auth and PostgREST with two temporary accounts
         run: node --test supabase/tests/api/private_garage_api.test.mjs
