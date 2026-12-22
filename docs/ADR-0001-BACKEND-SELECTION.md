@@ -70,6 +70,17 @@ The same Run #230 also passed the full application pipeline: TypeScript typechec
 
 This is stronger than a SQL-only test: it exercises local Auth and the actual PostgREST HTTP surface. It is still a local proof of concept, not a production provider approval. It does not test a hosted Supabase project, real user sessions on separate browser devices, regional network quality, production backups or restore. No hosted project is linked and no secret key is present in the browser.
 
+## Latest CI baseline — 2026-12-23
+
+GitHub Actions Run #284 (workflow run ID `51118428911`) passed on commit `9fbef04b62b8034a5b9bf16d1dd6828cd6e30d41`:
+
+- 109 unit tests across 16 files, TypeScript, production build and 10 Chromium E2E tests.
+- Local Supabase CLI v3 / PostgreSQL 17 migration and pgTAP: 2 files / 36 assertions.
+- Local Auth + PostgREST two-account HTTP integration: 1 passed / 0 failed.
+- Ajv 2020-12 full-schema fixture validation and sync metadata/outbox contract tests are included in the unit test count.
+
+The new sync metadata/outbox code is only a validated domain contract. It is not a durable IndexedDB outbox, sync engine, account switch flow or conflict-resolution UI. Supabase repository adapters remain disconnected from Bike Garage.
+
 ## Security design requirements
 
 The following are mandatory before any real private user data is stored:
