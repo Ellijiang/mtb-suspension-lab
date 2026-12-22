@@ -1438,8 +1438,8 @@ export class IndexedDbAccountWorkspaceRepository {
           }
 
           const current = metaValidation.value
-          const acknowledgedOperation = targetOperation
-          if (!acknowledgedOperation || acknowledgedOperation.action !== 'upsert') {
+          const acknowledgedOperation = targetOperation as Extract<SyncOutboxOperation, { entityType: 'bike-profile'; action: 'upsert' }> | null
+          if (!acknowledgedOperation) {
             fail(new Error('The acknowledged profile operation must be an upsert.'))
             return
           }
