@@ -1,0 +1,253 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
+import type { Session } from '@supabase/supabase-js'
+import { createSupabaseAccountSyncRuntime } from '../storage/createSupabaseAccountSyncRuntime'
+import { IndexedDbAccountWorkspaceRepository } from '../storage/indexedDbAccountWorkspaceRepository'
+import { SupabaseAuthSessionProvider } from '../storage/supabaseRestClient'
+import {
+  getSupabaseBrowserClient,
+  readSupabaseBrowserConfig,
+} from '../storage/supabaseBrowserClient'
+
+export interface AccountAccessPanelProps {
+  readonly workspace: IndexedDbAccountWorkspaceRepository
+  readonly onAccountChange: (accountId: string | null) => void
+  readonly onSyncComplete: () => void
+}
+
+type AuthMode = 'sign-in' | 'sign-up'
+
+function accountLabel(email: string | null | undefined, userId: string): string {
+  return email?.trim() || userId.slice(0, 8)
+}
+
+function sessionSummary(session: Session | null): { readonly id: string; readonly email: string | null } | null {
+  if (!session?.user?.id) return null
+  return { id: session.user.id, email: session.user.email ?? null }
+}
+
+export default function AccountAccessPanel({
+  workspace,
+  onAccountChange,
+  onSyncComplete,
+}: AccountAccessPanelProps) {
+  const config = useMemo(() => readSupabaseBrowserConfig(), [])
+  const client = useMemo(() => getSupabaseBrowserClient(config), [config])
+  const authSessionProvider = useMemo(
+    () => client ? new SupabaseAuthSessionProvider(client.auth) : null,
+    [client],
+  )
+  const [account, setAccount] = useState<{ readonly id: string; readonly email: string | null } | null>(null)
+  const [mode, setMode] = useState<AuthMode>('sign-in')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [syncBusy, setSyncBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [syncMessage, setSyncMessage] = useState('')
+
+  const runtime = useMemo(() => {
+    if (!client || !config || !authSessionProvider || !account) return null
+    return createSupabaseAccountSyncRuntime({
+      url: config.url,
+      publishableKey: config.publishableKey,
+      accountId: account.id,
+      authSessionProvider,
+      workspace,
+    })
+  }, [account?.id, authSessionProvider, client, config, workspace])
+
+  useEffect(() => {
+    if (!client) {
+      setAccount(null)
+      onAccountChange(null)
+      return
+    }
+
+    let active = true
+    const publishSession = (session: Session | null) => {
+      if (!active) return
+      const next = sessionSummary(session)
+      setAccount(next)
+      onAccountChange(next?.id ?? null)
+      setError('')
+    }
+
+    const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
+      // Keep this callback synchronous. Supabase may emit auth events while
+      // refreshing a token; asynchronous work belongs outside this callback.
+      publishSession(session)
+    })
+
+    void client.auth.getSession()
+      .then(({ data, error: sessionError }) => {
+        if (!active) return
+        if (sessionError) {
+          setError(sessionError.message)
+          publishSession(null)
+          return
+        }
+        publishSession(data.session)
+      })
+      .catch((reason: unknown) => {
+        if (!active) return
+        setError(reason instanceof Error ? reason.message : 'Unable to restore the account session.')
+        publishSession(null)
+      })
+
+    return () => {
+      active = false
+      subscription.unsubscribe()
+      onAccountChange(null)
+    }
+  }, [client, onAccountChange])
+
+  const submitAuth = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!client) return
+    if (!email.trim() || !password) {
+      setError('Enter an email address and password.')
+      return
+    }
+
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      if (mode === 'sign-in') {
+        const { error: authError } = await client.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        })
+        if (authError) throw authError
+        setNotice('Signed in. Your private account workspace is ready on this device.')
+        setPassword('')
+      } else {
+        const { data, error: authError } = await client.auth.signUp({
+          email: email.trim(),
+          password,
+        })
+        if (authError) throw authError
+        if (data.session) {
+          setNotice('Account created and signed in.')
+          setPassword('')
+        } else {
+          setNotice('Account created. Check your email to confirm the address, then sign in.')
+          setMode('sign-in')
+          setPassword('')
+        }
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Account authentication failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const signOut = async () => {
+    if (!client) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      // Local sign-out affects this device only; other devices keep their own sessions.
+      const { error: authError } = await client.auth.signOut({ scope: 'local' })
+      if (authError) throw authError
+      setNotice('Signed out on this device. Account data remains partitioned and private.')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to sign out.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const syncNow = async () => {
+    if (!runtime || syncBusy) return
+    setSyncBusy(true)
+    setError('')
+    setSyncMessage('')
+    try {
+      const result = await runtime.coordinator.run()
+      const parts: string[] = [
+        result.pullSucceeded ? 'Pull complete' : 'Pull not complete',
+        result.pullSummary
+          ? String(result.pullSummary.importedProfiles) + ' bikes imported, ' +
+            String(result.pullSummary.updatedProfiles) + ' bikes updated, ' +
+            String(result.pullSummary.importedAnalysisRuns) + ' analyses imported'
+          : result.pullError ?? '',
+        String(result.acknowledged) + ' of ' + String(result.attempted) + ' queued changes acknowledged',
+      ].filter(Boolean)
+      if (result.conflicts > 0) parts.push(String(result.conflicts) + ' conflicts need review')
+      if (result.blocked > 0) parts.push(String(result.blocked) + ' blocked items need attention')
+      if (result.transientFailures > 0) parts.push(String(result.transientFailures) + ' temporary failures')
+      if (result.authenticationRequired) parts.push('Sign in again to continue')
+      if (result.pendingRemaining > 0) parts.push(String(result.pendingRemaining) + ' pending items remain')
+      setSyncMessage(parts.join(' · '))
+      onSyncComplete()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Account sync failed.')
+    } finally {
+      setSyncBusy(false)
+    }
+  }
+
+  if (!config || !client) {
+    return (
+      <details className="account-access account-access-unconfigured">
+        <summary>Account sync · not configured</summary>
+        <div className="account-access-popover">
+          <strong>Private account sync is optional.</strong>
+          <p>Add your Supabase project URL and publishable key to a local <code>.env</code> file using <code>.env.example</code> as a template. Never put a service-role or secret key in browser variables.</p>
+          <span className="account-hint">The device-only Bike Garage continues to work without an account.</span>
+        </div>
+      </details>
+    )
+  }
+
+  return (
+    <details className="account-access">
+      <summary>
+        {account
+          ? 'Private account · ' + accountLabel(account.email, account.id)
+          : 'Sign in · private account'}
+      </summary>
+      <div className="account-access-popover">
+        {account ? (
+          <>
+            <div className="account-connected">
+              <span className="status-dot" />
+              <div>
+                <strong>Private account connected</strong>
+                <span>{account.email ?? account.id}</span>
+              </div>
+            </div>
+            <p className="account-hint">Your private Bike Garage is stored in a separate account partition on this device. Changes are queued locally until you sync.</p>
+            <button type="button" className="account-primary" disabled={syncBusy || busy} onClick={() => void syncNow()}>
+              {syncBusy ? 'Syncing…' : 'Sync now'}
+            </button>
+            {syncMessage && <p className="account-sync-message" role="status">{syncMessage}</p>}
+            <button type="button" className="account-secondary" disabled={busy || syncBusy} onClick={() => void signOut()}>
+              Sign out on this device
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="account-mode-switch" role="group" aria-label="Account action">
+              <button type="button" className={mode === 'sign-in' ? 'selected' : ''} onClick={() => { setMode('sign-in'); setError(''); setNotice('') }}>Sign in</button>
+              <button type="button" className={mode === 'sign-up' ? 'selected' : ''} onClick={() => { setMode('sign-up'); setError(''); setNotice('') }}>Create account</button>
+            </div>
+            <form className="account-auth-form" onSubmit={submitAuth}>
+              <label>Email<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+              <label>Password<input type="password" autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'} value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
+              <button type="submit" className="account-primary" disabled={busy}>{busy ? 'Please wait…' : mode === 'sign-in' ? 'Sign in' : 'Create private account'}</button>
+            </form>
+            <p className="account-hint">Device-only storage does not require an account. Local bikes are never uploaded or assigned to an account automatically.</p>
+          </>
+        )}
+        {notice && <p className="account-notice" role="status">{notice}</p>}
+        {error && <p className="account-error" role="alert">{error}</p>}
+      </div>
+    </details>
+  )
+}
