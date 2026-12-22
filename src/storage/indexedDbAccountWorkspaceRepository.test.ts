@@ -33,11 +33,13 @@ const makeRun = (id: string, sourceProfile = syntheticSinglePivotProfile) => {
 let repository: IndexedDbAccountWorkspaceRepository
 let databaseSequence = 0
 let idSequence = 0
+let currentDatabaseName = ''
 beforeEach(() => {
   databaseSequence += 1
   idSequence = 0
+  currentDatabaseName = 'mtb-suspension-lab-account-workspace-test-' + databaseSequence
   repository = new IndexedDbAccountWorkspaceRepository({
-    databaseName: 'mtb-suspension-lab-account-workspace-test-' + databaseSequence,
+    databaseName: currentDatabaseName,
     idFactory: (prefix) => prefix + '-test-' + (++idSequence),
   })
 })
@@ -96,6 +98,29 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
       state: 'synced', localRevision: 2, remoteRevision: 2,
     })
     expect(await repository.listOutbox(accountA)).toEqual([])
+  })
+
+  it('retains account cache, metadata and outbox operations across repository restart', async () => {
+    const source = profile('bike-survives-restart', 'Persistent Account Bike')
+    await repository.saveBikeProfile(source, null, accountA)
+    const queuedBeforeRestart = await repository.listOutbox(accountA)
+    expect(queuedBeforeRestart).toHaveLength(1)
+
+    await repository.close()
+    repository = new IndexedDbAccountWorkspaceRepository({
+      databaseName: currentDatabaseName,
+      idFactory: (prefix) => prefix + '-restart-' + (++idSequence),
+    })
+
+    expect((await repository.getBikeProfile(accountA, source.id))?.profile.name)
+      .toBe('Persistent Account Bike')
+    expect(await repository.listOutbox(accountA)).toEqual(queuedBeforeRestart)
+    expect(await repository.getSyncMetadata(accountA, 'bike-profile', source.id))
+      .toMatchObject({
+        state: 'pending-upload',
+        localRevision: 1,
+        remoteRevision: null,
+      })
   })
 
   it('rejects stale account-local writes without adding a partial outbox operation', async () => {
