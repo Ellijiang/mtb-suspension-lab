@@ -40,7 +40,7 @@ function makeHarness() {
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : null
     calls.push({ url, method, headers, body })
 
-    const ownerId = url.searchParams.get('owner_id')?.replace(/^eq\./, '') ?? null
+    const authenticatedOwnerId = headers.get('authorization') === 'Bearer user-a-jwt' ? 'user-a-id' : null
     const id = url.searchParams.get('id')?.replace(/^eq\./, '') ?? null
     const revision = Number(url.searchParams.get('revision')?.replace(/^eq\./, ''))
 
