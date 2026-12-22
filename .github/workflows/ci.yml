@@ -56,7 +56,7 @@ jobs:
           if (!apiUrl || !publishableKey || !secretKey) {
             throw new Error('Local Supabase status did not provide API_URL, PUBLISHABLE_KEY and SECRET_KEY.')
           }
-          appendFileSync(process.env.GITHUB_ENV, `API_URL=${apiUrl}\\nPUBLISHABLE_KEY=${publishableKey}\\nSECRET_KEY=${secretKey}\\n`)
+          appendFileSync(process.env.GITHUB_ENV, [`API_URL=${apiUrl}`, `PUBLISHABLE_KEY=${publishableKey}`, `SECRET_KEY=${secretKey}`, ''].join(String.fromCharCode(10)))
           NODE
       - name: Test real Auth and PostgREST with two temporary accounts
         run: node --test supabase/tests/api/private_garage_api.test.mjs
