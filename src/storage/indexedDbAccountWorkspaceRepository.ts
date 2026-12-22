@@ -142,10 +142,10 @@ function requireAccountId(accountId: string): void {
   }
 }
 
-function decodeAccountBikeProfile(
+function decodeAccountBikeProfileRecord(
   value: unknown,
   expectedAccountId: string,
-): AccountStoredBikeProfile {
+): AccountBikeProfileRecord {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new InvalidBikeProfileRecordError('unknown', [
       { path: '$', message: 'Expected an account-scoped Bike Profile cache record.' },
@@ -154,10 +154,8 @@ function decodeAccountBikeProfile(
   const row = value as Record<string, unknown>
   const validation = validateBikeProfile(row.profile)
   const profile = row.profile as Record<string, unknown> | null
-  const syncValidation = validateSyncMetadata(row.sync)
   if (
     !validation.valid ||
-    !syncValidation.valid ||
     typeof row.id !== 'string' ||
     row.accountId !== expectedAccountId ||
     typeof row.entityId !== 'string' ||
@@ -168,33 +166,50 @@ function decodeAccountBikeProfile(
     typeof row.revision !== 'number' ||
     row.revision < 1 ||
     typeof row.savedAt !== 'string' ||
-    !Number.isFinite(Date.parse(row.savedAt)) ||
-    syncValidation.value?.accountId !== expectedAccountId ||
-    syncValidation.value?.entityType !== 'bike-profile' ||
-    syncValidation.value?.entityId !== row.entityId ||
-    syncValidation.value?.localRevision !== row.revision
+    !Number.isFinite(Date.parse(row.savedAt))
   ) {
     throw new InvalidBikeProfileRecordError(
       typeof row.entityId === 'string' ? row.entityId : 'unknown',
       validation.issues.length > 0
         ? validation.issues
-        : [{ path: '$', message: 'Account cache columns and sync metadata do not match the Bike Profile.' }],
+        : [{ path: '$', message: 'Account Bike Profile cache row is inconsistent.' }],
     )
   }
+  return row as unknown as AccountBikeProfileRecord
+}
 
+function decodeAccountBikeProfile(
+  value: unknown,
+  syncValue: unknown,
+  expectedAccountId: string,
+): AccountStoredBikeProfile {
+  const row = decodeAccountBikeProfileRecord(value, expectedAccountId)
+  const syncValidation = validateSyncMetadata(syncValue)
+  if (
+    !syncValidation.valid ||
+    !syncValidation.value ||
+    syncValidation.value.accountId !== expectedAccountId ||
+    syncValidation.value.entityType !== 'bike-profile' ||
+    syncValidation.value.entityId !== row.entityId ||
+    syncValidation.value.localRevision !== row.revision
+  ) {
+    throw new InvalidBikeProfileRecordError(row.entityId, [
+      { path: '$', message: 'Bike Profile cache and sync metadata do not match.' },
+    ])
+  }
   return {
     accountId: expectedAccountId,
-    profile: row.profile as BikeProfileDocument,
+    profile: row.profile,
     revision: row.revision,
     savedAt: row.savedAt,
     sync: syncValidation.value,
   }
 }
 
-function decodeAccountAnalysisRun(
+function decodeAccountAnalysisRunRecord(
   value: unknown,
   expectedAccountId: string,
-): AccountStoredAnalysisRun {
+): AccountAnalysisRunRecord {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new InvalidAnalysisRunRecordError('unknown', [
       { path: '$', message: 'Expected an account-scoped AnalysisRun cache record.' },
@@ -202,11 +217,9 @@ function decodeAccountAnalysisRun(
   }
   const row = value as Record<string, unknown>
   const validation = validateKinematicAnalysisRun(row.run)
-  const syncValidation = validateSyncMetadata(row.sync)
   const run = row.run as Record<string, unknown> | null
   if (
     !validation.valid ||
-    !syncValidation.valid ||
     typeof row.id !== 'string' ||
     row.accountId !== expectedAccountId ||
     typeof row.entityId !== 'string' ||
@@ -214,23 +227,41 @@ function decodeAccountAnalysisRun(
     run.id !== row.entityId ||
     row.id !== analysisCacheKey(expectedAccountId, row.entityId) ||
     typeof row.savedAt !== 'string' ||
-    !Number.isFinite(Date.parse(row.savedAt)) ||
-    syncValidation.value?.accountId !== expectedAccountId ||
-    syncValidation.value?.entityType !== 'analysis-run' ||
-    syncValidation.value?.entityId !== row.entityId ||
-    syncValidation.value?.localRevision !== null ||
-    syncValidation.value?.remoteRevision !== null
+    !Number.isFinite(Date.parse(row.savedAt))
   ) {
     throw new InvalidAnalysisRunRecordError(
       typeof row.entityId === 'string' ? row.entityId : 'unknown',
       validation.issues.length > 0
         ? validation.issues
-        : [{ path: '$', message: 'Account cache columns and sync metadata do not match the AnalysisRun.' }],
+        : [{ path: '$', message: 'Account AnalysisRun cache row is inconsistent.' }],
     )
+  }
+  return row as unknown as AccountAnalysisRunRecord
+}
+
+function decodeAccountAnalysisRun(
+  value: unknown,
+  syncValue: unknown,
+  expectedAccountId: string,
+): AccountStoredAnalysisRun {
+  const row = decodeAccountAnalysisRunRecord(value, expectedAccountId)
+  const syncValidation = validateSyncMetadata(syncValue)
+  if (
+    !syncValidation.valid ||
+    !syncValidation.value ||
+    syncValidation.value.accountId !== expectedAccountId ||
+    syncValidation.value.entityType !== 'analysis-run' ||
+    syncValidation.value.entityId !== row.entityId ||
+    syncValidation.value.localRevision !== null ||
+    syncValidation.value.remoteRevision !== null
+  ) {
+    throw new InvalidAnalysisRunRecordError(row.entityId, [
+      { path: '$', message: 'AnalysisRun cache and sync metadata do not match.' },
+    ])
   }
   return {
     accountId: expectedAccountId,
-    run: row.run as KinematicAnalysisRunDocument,
+    run: row.run,
     savedAt: row.savedAt,
     sync: syncValidation.value,
   }
@@ -434,7 +465,7 @@ export class IndexedDbAccountWorkspaceRepository {
         const value = profileRequest.result as unknown
         if (value !== undefined) {
           try {
-            const decoded = decodeAccountBikeProfile(value, accountId)
+            const decoded = decodeAccountBikeProfileRecord(value, accountId)
             existingProfile = {
               id: profileKey,
               accountId,
@@ -597,7 +628,7 @@ export class IndexedDbAccountWorkspaceRepository {
       profileRequest.onsuccess = () => {
         if (profileRequest.result !== undefined) {
           try {
-            const decoded = decodeAccountBikeProfile(profileRequest.result, accountId)
+            const decoded = decodeAccountBikeProfileRecord(profileRequest.result, accountId)
             profileRecord = {
               id: cacheKey,
               accountId,
@@ -949,7 +980,7 @@ export class IndexedDbAccountWorkspaceRepository {
       analysisRequest.onsuccess = () => {
         if (analysisRequest.result !== undefined) {
           try {
-            decodeAccountAnalysisRun(analysisRequest.result, accountId)
+            decodeAccountAnalysisRunRecord(analysisRequest.result, accountId)
             const row = analysisRequest.result as AccountAnalysisRunRecord
             analysisRecord = row
           } catch (error) {
