@@ -136,6 +136,17 @@ function metadataKey(accountId: string, entityType: SyncEntityType, entityId: st
   })
 }
 
+function metadataMatches(
+  metadata: SyncMetadata,
+  accountId: string,
+  entityType: SyncEntityType,
+  entityId: string,
+): boolean {
+  return metadata.accountId === accountId &&
+    metadata.entityType === entityType &&
+    metadata.entityId === entityId
+}
+
 const INDEX_UPPER_BOUND = String.fromCharCode(0xffff)
 
 function outboxAccountRange(accountId: string): IDBKeyRange {
@@ -853,7 +864,13 @@ export class IndexedDbAccountWorkspaceRepository {
           if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
           const wrapper = value as Record<string, unknown>
           const opValidation = validateSyncOutboxOperation(wrapper.operation)
-          if (typeof wrapper.id !== 'string' || !opValidation.valid || !opValidation.value) {
+          if (
+            typeof wrapper.id !== 'string' ||
+            !opValidation.valid ||
+            !opValidation.value ||
+            opValidation.value.operationId !== wrapper.id ||
+            opValidation.value.accountId !== accountId
+          ) {
             fail(new Error('Stored sync outbox contains a malformed operation.'))
             break
           }
@@ -888,9 +905,7 @@ export class IndexedDbAccountWorkspaceRepository {
               'bike-profile',
               run.source.profileId as string,
             ) && checked.valid && !!checked.value &&
-              checked.value.accountId === accountId &&
-              checked.value.entityType === 'bike-profile' &&
-              checked.value.entityId === run.source.profileId &&
+              metadataMatches(checked.value, accountId, 'bike-profile', run.source.profileId as string) &&
               checked.value.state !== 'pending-delete' &&
               checked.value.state !== 'conflict' &&
               checked.value.state !== 'blocked'
@@ -1031,7 +1046,13 @@ export class IndexedDbAccountWorkspaceRepository {
           if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
           const wrapper = value as Record<string, unknown>
           const checked = validateSyncOutboxOperation(wrapper.operation)
-          if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value) {
+          if (
+            typeof wrapper.id !== 'string' ||
+            !checked.valid ||
+            !checked.value ||
+            checked.value.operationId !== wrapper.id ||
+            checked.value.accountId !== accountId
+          ) {
             fail(new Error('Stored sync outbox contains a malformed operation.'))
             break
           }
@@ -1124,6 +1145,7 @@ export class IndexedDbAccountWorkspaceRepository {
             const wrapper = value as Record<string, unknown>
             const checked = validateSyncMetadata(wrapper.metadata)
             if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value ||
+              wrapper.id !== metadataKey(accountId, checked.value.entityType, checked.value.entityId) ||
               checked.value.accountId !== accountId) {
               throw new Error('Stored sync metadata failed validation while listing account Bike Profiles.')
             }
@@ -1287,7 +1309,8 @@ export class IndexedDbAccountWorkspaceRepository {
         }
         const wrapper = request.result as StoredSyncMetadata
         const validation = validateSyncMetadata(wrapper.metadata)
-        if (wrapper.id !== key || !validation.valid || !validation.value) {
+        if (wrapper.id !== key || !validation.valid || !validation.value ||
+          !metadataMatches(validation.value, accountId, entityType, entityId)) {
           reject(new Error('Stored sync metadata failed validation.'))
           return
         }
