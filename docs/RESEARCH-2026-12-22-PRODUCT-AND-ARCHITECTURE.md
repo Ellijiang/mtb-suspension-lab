@@ -577,3 +577,40 @@ M(q) qdd + C(q, qd) + G(q) = Q_spring + Q_damper + Q_tire + Q_external
 - Appwrite table and row permissions：https://appwrite.io/docs/products/databases/tablesdb/permissions
 - Firebase Firestore auth conditions：https://firebase.google.com/docs/firestore/security/rules-conditions
 
+
+
+### 10.10 真实车型公开数据可获得性：初步样本
+
+这轮检索进一步证明：厂商通常会公开车架几何、行程、避震器规格、配置档位和零件爆炸图，但不一定公开可直接还原机构的尺寸化 pivot 坐标。应将“厂商确认的车辆规格”和“可求解的悬架坐标模型”作为两种不同的数据成熟度。
+
+| 样本 | 官方公开资料能确认的内容 | 尚未确认的内容 | 建议用途 |
+|---|---|---|---|
+| COMMENCAL Meta SX V5 | 165 mm 后行程、230×65 mm 避震器、轮径/多尺码几何表、上下连杆及零件编号 | 没有公开完整尺寸化铰点坐标图 | 用户个人档案首个真实资料案例；不能直接当作可求解 OEM linkage |
+| COMMENCAL Supreme DH V5.2 | 220 mm 后行程、250×75 mm shock、五种尺码和 Low/High 几何、四档 shock-anchor 位置、独立几何 flip-chip | 公开页面未提供所有 pivot/anchor 的精确尺寸化坐标 | 测试多配置数据模型，重点验证四档 shock-anchor 与几何 flip-chip 不被合并 |
+| Dartmoor Rocbird Trail 2024 | 官方发布 suspension curves PDF，公开 anti-rise、anti-squat 与 leverage ratio 曲线 | PDF 曲线并不等于完整 pivot 坐标或 CAD | 可作为官方曲线数字化的对照样本；数字化曲线须记录像素读取误差 |
+| Jamis Hardline / 3VO（2019 产品目录） | 厂商产品目录中公开 3VO suspension leverage curve | 目录曲线不提供全部机构点位及精确模型文件 | 测试“只有厂家曲线、没有铰点”时的参考数据存储方式 |
+
+第三方 PMB Suspension 页面列出多种自行车的平均杠杆比、进程百分比、SAG 和 SAG 处杠杆比，包括 Commencal Supreme DH V5、Santa Cruz V10、Specialized Demo 等。该网页未给出每个数字的点位模型、尺码、计算假设或独立验证方法。因此它可以成为交叉核验的低置信度参考，但不能作为 OEM 几何模型或金标准。
+
+**当前结论：** 真实车型库不能只追求录入车辆数量。每个条目应清楚展示“已确认规格”“已知曲线”“机构点位未知”“已重建但未验证”等状态。即便 Reach/Stack 和后行程来自官方页面，也不意味着 pivot 坐标已知。
+
+### 10.11 首批车型与样本策略
+
+建议首批只建立少量、证据互补的样本：
+
+1. **Meta SX V5 用户车型档案**：用来验证用户填写官方尺寸、组件实例、个人车架信息和“内部 pivot 坐标待补”的场景。
+2. **Supreme DH V5.2 平台记录**：用来验证 multi-size、Low/High 几何 flip-chip、四档 shock-anchor 和后续组件配置的分层。
+3. **Dartmoor Rocbird Trail 2024 曲线参考**：用来验证官方公开 leverage/anti 曲线的数字化、来源和误差存储。
+4. **Jamis 3VO 曲线参考**：用来验证非单调/多阶段 leverage curve 的显示和来源标注。
+5. **一个单转点合成基准模型 + 一个四连杆解析基准模型**：用于 solver 数学测试，清楚标为 synthetic，不伪装真实车型。
+
+对 COMMENCAL 两个车型，如果以后有可测实车或高质量侧视照片，可以把点位模型追加到原始 BikeProfile 的一个明确版本中；不得静默覆盖先前只包含官方规格的档案。
+
+### 10.12 本轮补充官方/公开来源
+
+- COMMENCAL Meta SX V5 官方技术页（尺码几何、后行程、shock 规格及上下连杆零件信息）：https://www.commencal.com/en/tech-meta-sx-v5.html
+- COMMENCAL Supreme DH V5.2 官方技术页（后行程、shock 尺寸、四档 shock-anchor、几何配置）：https://www.commencal.com/us/en/tech-supreme-dh-v5-2.html
+- COMMENCAL Supreme DH V5.2 官方几何与 flip-chip 信息：https://www.commencal.com/us/en/landing-supreme-dh-v52.html
+- Dartmoor 2024 Rocbird Trail 官方悬架曲线 PDF：https://dartmoor-bikes.com/sites/default/files/2023-11/2024_Dartmoor_Rocbird-Trail_suspension-curves.pdf
+- Jamis 2019 产品目录（含 3VO / Hardline leverage information）：https://www.jamisbikes.com/wp-content/uploads/2022/02/19_JAMIS_CATALOG.pdf
+- PMB Suspension 第三方杠杆比/Progression 汇总（只作低置信度交叉核验）：https://www.pmbswiss.ch/pages/leverage-ratios-progression
