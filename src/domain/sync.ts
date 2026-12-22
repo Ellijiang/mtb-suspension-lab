@@ -362,40 +362,64 @@ export function validateSyncConflictRecord(
   if (value.resolutionState !== 'unresolved') {
     issues.push(issue('resolutionState', 'New sync conflicts must begin unresolved.'))
   }
+  if (!Object.prototype.hasOwnProperty.call(value, 'remotePayload')) {
+    issues.push(issue('remotePayload', 'Remote payload must be present or explicitly null.'))
+  }
 
   if (value.entityType === 'bike-profile') {
-    const localValidation = validateBikeProfile(value.localPayload)
-    if (!localValidation.valid) {
-      issues.push(...appendDomainIssues('localPayload.', localValidation.issues))
-    } else if (!isRecord(value.localPayload) || value.localPayload.id !== value.entityId) {
-      issues.push(issue('localPayload.id', 'Local Bike Profile ID must match entityId.'))
+    const localPayload = value.localPayload
+    if (!isRecord(localPayload)) {
+      issues.push(issue('localPayload', 'Expected a Bike Profile document object.'))
+    } else {
+      const localValidation = validateBikeProfile(localPayload)
+      if (!localValidation.valid) {
+        issues.push(...appendDomainIssues('localPayload.', localValidation.issues))
+      } else if (localPayload.id !== value.entityId) {
+        issues.push(issue('localPayload.id', 'Local Bike Profile ID must match entityId.'))
+      }
     }
 
-    if (value.remotePayload !== null) {
-      const remoteValidation = validateBikeProfile(value.remotePayload)
-      if (!remoteValidation.valid) {
-        issues.push(...appendDomainIssues('remotePayload.', remoteValidation.issues))
-      } else if (!isRecord(value.remotePayload) || value.remotePayload.id !== value.entityId) {
-        issues.push(issue('remotePayload.id', 'Remote Bike Profile ID must match entityId.'))
+    const remotePayload = value.remotePayload
+    if (remotePayload !== null) {
+      if (!isRecord(remotePayload)) {
+        issues.push(issue('remotePayload', 'Expected a Bike Profile document object or null.'))
+      } else {
+        const remoteValidation = validateBikeProfile(remotePayload)
+        if (!remoteValidation.valid) {
+          issues.push(...appendDomainIssues('remotePayload.', remoteValidation.issues))
+        } else if (remotePayload.id !== value.entityId) {
+          issues.push(issue('remotePayload.id', 'Remote Bike Profile ID must match entityId.'))
+        }
       }
     }
   } else if (value.entityType === 'analysis-run') {
     if (value.baseRemoteRevision !== null || value.observedRemoteRevision !== null) {
       issues.push(issue('$', 'AnalysisRun snapshots are immutable and do not use remote revisions.'))
     }
-    const localValidation = validateKinematicAnalysisRun(value.localPayload)
-    if (!localValidation.valid) {
-      issues.push(...appendDomainIssues('localPayload.', localValidation.issues))
-    } else if (!isRecord(value.localPayload) || value.localPayload.id !== value.entityId) {
-      issues.push(issue('localPayload.id', 'Local AnalysisRun ID must match entityId.'))
+
+    const localPayload = value.localPayload
+    if (!isRecord(localPayload)) {
+      issues.push(issue('localPayload', 'Expected an immutable AnalysisRun document object.'))
+    } else {
+      const localValidation = validateKinematicAnalysisRun(localPayload)
+      if (!localValidation.valid) {
+        issues.push(...appendDomainIssues('localPayload.', localValidation.issues))
+      } else if (localPayload.id !== value.entityId) {
+        issues.push(issue('localPayload.id', 'Local AnalysisRun ID must match entityId.'))
+      }
     }
 
-    if (value.remotePayload !== null) {
-      const remoteValidation = validateKinematicAnalysisRun(value.remotePayload)
-      if (!remoteValidation.valid) {
-        issues.push(...appendDomainIssues('remotePayload.', remoteValidation.issues))
-      } else if (!isRecord(value.remotePayload) || value.remotePayload.id !== value.entityId) {
-        issues.push(issue('remotePayload.id', 'Remote AnalysisRun ID must match entityId.'))
+    const remotePayload = value.remotePayload
+    if (remotePayload !== null) {
+      if (!isRecord(remotePayload)) {
+        issues.push(issue('remotePayload', 'Expected an immutable AnalysisRun document object or null.'))
+      } else {
+        const remoteValidation = validateKinematicAnalysisRun(remotePayload)
+        if (!remoteValidation.valid) {
+          issues.push(...appendDomainIssues('remotePayload.', remoteValidation.issues))
+        } else if (remotePayload.id !== value.entityId) {
+          issues.push(issue('remotePayload.id', 'Remote AnalysisRun ID must match entityId.'))
+        }
       }
     }
   }
