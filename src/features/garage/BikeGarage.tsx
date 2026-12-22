@@ -432,7 +432,7 @@ function BikeGarage({ onOpenKinematics }: BikeGarageProps) {
           <span>MTB <strong>SUSPENSION LAB</strong></span>
         </a>
         <div className="topbar-right">
-          <button className="garage-nav-back" onClick={onOpenKinematics}>Kinematics Lab</button>
+          <button className="garage-nav-back" onClick={onOpenKinematics}>Back to Kinematics Lab</button>
           <div className="topbar-meta"><span className="status-dot" /> LOCAL ONLY <span className="version">0.8.0 DEV</span></div>
         </div>
       </header>
