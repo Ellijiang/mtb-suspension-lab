@@ -17,6 +17,7 @@ import type {
   KinematicAnalysisRunDocument,
 } from '../domain/analysisRun'
 import type {
+  SyncConflictRecord,
   SyncErrorSnapshot,
   SyncOutboxOperation,
 } from '../domain/sync'
@@ -83,10 +84,11 @@ export interface AccountSyncRunResult {
   readonly transientFailures: number
   readonly authenticationRequired: boolean
   readonly readyRemaining: number
+  readonly pendingRemaining: number
   readonly completedAt: string
 }
 
-type OperationOutcome = 'acknowledged' | 'recovered'
+type OperationOutcome = 'acknowledged' | 'recovered' | 'conflict'
 
 function canonicalizeJson(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalizeJson)
@@ -138,7 +140,7 @@ function classifyFailure(error: unknown): SyncFailureKind {
 
   if (error instanceof SupabaseRestError) {
     if (error.status === 409) return 'conflict'
-    if (error.status === 429 || error.status >= 500) return 'transient'
+    if (error.status === 408 || error.status === 425 || error.status === 429 || error.status >= 500) return 'transient'
     return 'blocked'
   }
 
@@ -234,8 +236,11 @@ export class AccountSyncCoordinator {
         attempted += 1
         try {
           const outcome = await this.execute(operation, session)
-          acknowledged += 1
-          if (outcome === 'recovered') recoveredIdempotentWrites += 1
+          if (outcome === 'conflict') conflicts += 1
+          else {
+            acknowledged += 1
+            if (outcome === 'recovered') recoveredIdempotentWrites += 1
+          }
         } catch (error) {
           if (isAuthenticationFailure(error)) {
             authenticationRequired = true
@@ -270,6 +275,9 @@ export class AccountSyncCoordinator {
         this.options.accountId,
         { readyAt: this.now().toISOString(), limit: 1000 },
       )).length
+      const pendingRemaining = (await this.options.workspace.listAllOutbox(
+        this.options.accountId,
+      )).length
 
       return {
         accountId: this.options.accountId,
@@ -281,11 +289,44 @@ export class AccountSyncCoordinator {
         transientFailures,
         authenticationRequired,
         readyRemaining,
+        pendingRemaining,
         completedAt: this.now().toISOString(),
       }
     } finally {
       this.running = false
     }
+  }
+
+  private async recordConflict(
+    operation: SyncOutboxOperation,
+    localPayload: BikeProfileDocument | KinematicAnalysisRunDocument,
+    remotePayload: BikeProfileDocument | KinematicAnalysisRunDocument | null,
+    baseRemoteRevision: number | null,
+    observedRemoteRevision: number | null,
+    reason: string,
+  ): Promise<void> {
+    const detectedAt = this.now().toISOString()
+    const conflict: SyncConflictRecord = {
+      documentType: 'mtb-suspension-lab/sync-conflict',
+      schemaVersion: 1,
+      conflictId: operation.operationId + ':' + detectedAt,
+      accountId: operation.accountId,
+      entityType: operation.entityType,
+      entityId: operation.entityId,
+      operationId: operation.operationId,
+      detectedAt,
+      baseRemoteRevision,
+      observedRemoteRevision,
+      localPayload,
+      remotePayload,
+      reason,
+      resolutionState: 'unresolved',
+    }
+    await this.options.workspace.recordConflict(
+      this.options.accountId,
+      operation.operationId,
+      conflict,
+    )
   }
 
   private async execute(
@@ -331,7 +372,15 @@ export class AccountSyncCoordinator {
               )
               return 'recovered'
             }
-            throw error
+            await this.recordConflict(
+              operation,
+              operation.payload,
+              remote?.profile ?? null,
+              operation.baseRemoteRevision,
+              remote?.revision ?? null,
+              'The remote Bike Profile differs from the local queued snapshot.',
+            )
+            return 'conflict'
           }
         }
 
@@ -347,7 +396,22 @@ export class AccountSyncCoordinator {
         } catch (error) {
           if (!(error instanceof BikeProfileRevisionConflictError)) throw error
           const remote = await this.options.bikeProfiles.get(operation.entityId, session)
-          if (remote !== null) throw error
+          if (remote !== null) {
+            const local = await this.options.workspace.getBikeProfile(
+              operation.accountId,
+              operation.entityId,
+            )
+            if (!local) throw error
+            await this.recordConflict(
+              operation,
+              local.profile,
+              remote.profile,
+              operation.baseRemoteRevision,
+              remote.revision,
+              'The remote Bike Profile changed before the pending delete could be applied.',
+            )
+            return 'conflict'
+          }
         }
         await this.options.workspace.acknowledgeBikeProfileDelete(
           operation.accountId,
@@ -369,13 +433,23 @@ export class AccountSyncCoordinator {
           } catch (error) {
             if (!(error instanceof AnalysisRunAlreadyExistsError)) throw error
             const remote = await this.options.analysisRuns.get(operation.entityId, session)
-            if (!remote || !equalJsonSnapshots(remote.run, operation.payload)) throw error
-            await this.options.workspace.acknowledgeAnalysisRunCreate(
-              operation.accountId,
-              operation.operationId,
-              this.now().toISOString(),
+            if (remote && equalJsonSnapshots(remote.run, operation.payload)) {
+              await this.options.workspace.acknowledgeAnalysisRunCreate(
+                operation.accountId,
+                operation.operationId,
+                this.now().toISOString(),
+              )
+              return 'recovered'
+            }
+            await this.recordConflict(
+              operation,
+              operation.payload,
+              remote?.run ?? null,
+              null,
+              null,
+              'A different immutable AnalysisRun exists with this ID.',
             )
-            return 'recovered'
+            return 'conflict'
           }
         }
 
