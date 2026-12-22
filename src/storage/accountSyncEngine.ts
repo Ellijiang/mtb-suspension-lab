@@ -34,6 +34,7 @@ export type AccountSyncWorkspace = Pick<
   | 'acknowledgeBikeProfileDelete'
   | 'acknowledgeAnalysisRunDelete'
   | 'markOperationFailure'
+  | 'listAllOutbox'
 >
 
 export interface AccountSyncEngineOptions {
@@ -72,7 +73,6 @@ export interface AccountSyncResult {
 const DEFAULT_BASE_RETRY_DELAY_MS = 2_000
 const DEFAULT_MAX_RETRY_DELAY_MS = 5 * 60_000
 const MAX_SYNC_BATCH_SIZE = 100
-const ALL_PENDING_OPERATIONS_CUTOFF = '9999-12-31T23:59:59.999Z'
 
 function stableJson(value: unknown): string {
   const normalize = (item: unknown): unknown => {
@@ -244,10 +244,7 @@ export class AccountSyncEngine {
 
     let pending = 0
     try {
-      pending = (await this.options.workspace.listOutbox(this.options.accountId, {
-        readyAt: ALL_PENDING_OPERATIONS_CUTOFF,
-        limit: 1000,
-      })).length
+      pending = (await this.options.workspace.listAllOutbox(this.options.accountId)).length
     } catch (error) {
       lastError = lastError ?? errorMessage(error)
       blocked += 1
