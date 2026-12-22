@@ -57,7 +57,7 @@ function makeHarness() {
 
     if (method === 'GET') {
       const found = rows.filter((row) =>
-        row.owner_id === ownerId &&
+        row.owner_id === authenticatedOwnerId &&
         (id === null || row.id === id) &&
         (sourceProfileId === null || row.source_profile_id === sourceProfileId),
       )
@@ -65,7 +65,7 @@ function makeHarness() {
     }
 
     if (method === 'DELETE') {
-      const found = rows.filter((row) => row.owner_id === ownerId && row.id === id)
+      const found = rows.filter((row) => row.owner_id === authenticatedOwnerId && row.id === id)
       rows = rows.filter((row) => !found.includes(row))
       return Response.json(found.map((row) => ({ id: row.id })), { status: 200 })
     }
@@ -134,8 +134,9 @@ describe('SupabaseAnalysisRunRepository', () => {
     await harness.repository.create(runA)
     await harness.repository.create(detachedRun)
 
-    expect((await harness.repository.list(syntheticSinglePivotProfile.id)).map((item) => item.run.id))
-      .toEqual(['run-filter-a'])
+    const filtered = await harness.repository.list(syntheticSinglePivotProfile.id)
+    expect(harness.calls.at(-1)?.url.searchParams.get('owner_id')).toBe('eq.user-a-id')
+    expect(filtered.map((item) => item.run.id)).toEqual(['run-filter-a'])
     expect((await harness.repository.list()).length).toBe(2)
 
     await harness.repository.delete(runA.id)
