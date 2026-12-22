@@ -22,7 +22,7 @@
 ### Verification
 
 - GitHub Actions Run #136 (workflow run ID `51091772734`) passed typecheck, unit tests, production build and all five Chromium E2E tests on commit `0b9089cedfa200e13bef382ffcd11f2ab6910d42`. That run reported 58 unit tests and 5 E2E tests.
-- Additional solver-adapter code and regression tests were committed after Run #136. Run #139 (workflow run ID `51092133108`) is the verification gate for the newer commit `45d7366a29df6a9996ff2759107d1ab0c07d8f6c`; do not treat this newer slice as verified until that run completes.
+- The solver-adapter code, revision-aware IndexedDB repository, import/export path and regression tests passed GitHub Actions Run #139 (workflow run ID `51092133108`) on commit `45d7366a29df6a9996ff2759107d1ab0c07d8f6c`: typecheck, 63 unit tests, production build and all 5 Chromium E2E tests completed successfully.
 - The current local IndexedDB repository is private to the browser profile only. It is not account-backed cloud storage.
 - The Bike Garage UI, account authentication, cloud sync, two-account RLS tests, AnalysisRun persistence, full dynamic ride simulation and real-device iOS Safari QA are not implemented yet.
 - `main` remains unchanged; no PR or merge has been opened.
