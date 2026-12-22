@@ -1,6 +1,6 @@
 # MTB Suspension Lab — Project Roadmap
 
-**Updated:** 2026-12-22  
+**Updated:** 2026-12-23  
 **Current development line:** 0.8.0 Domain Foundation (`0.8.0-domain-foundation` branch)  
 **Current public preview:** 0.6.0 standalone HTML
 
@@ -73,7 +73,7 @@ Complete this focused hardening slice before expanding into the next product are
 
 **Goal:** let each user create, organize, reuse and export their own bicycle geometry records.
 
-**Current implementation progress (verified 2026-12-22):**
+**Current implementation progress (verified 2026-12-23):**
 
 - Bike Profile v1 domain types, runtime validator and portable JSON Schema are implemented. The contract covers identity, frame sizes, coordinate systems, suspension topology, configuration states, components and geometry provenance.
 - The local Bike Garage UI is implemented: create/edit multiple bike records, add frame sizes, inspect geometry, import/export Bike Profile JSON and revision-protected deletion.
@@ -81,13 +81,13 @@ Complete this focused hardening slice before expanding into the next product are
 - Supported profiles are mapped into the actual kinematics solvers. Unsupported topology, missing shock stroke and non-top-out reference states are refused.
 - Immutable AnalysisRun snapshots preserve selected profile revision, geometry/component snapshots, observations, solver input, exact Git source SHA, metric definitions, result samples and diagnostics. Local history and validated JSON import/export are implemented.
 - Legacy ProjectDocument v1 is migrated to StandaloneStudy with the original payload retained; no missing bicycle identity or coordinates are invented.
-- Local IndexedDB persistence is working. It is not account-backed storage.
-- **Supabase local database + API POC has passed:** local CLI v3 / PostgreSQL 17, private Bike Profile and immutable AnalysisRun tables, explicit grants/RLS, server-managed revision trigger and source-profile owner check. Run #214 (ID `51103944619`) passed migration and 2 pgTAP files / 36 assertions.
-- **Local Auth + PostgREST integration has passed:** Run #230 (ID `51106834907`) created two temporary Auth users, signed them in with separate JWTs, and tested real HTTP requests for profile ownership, CRUD isolation, revision CAS, anonymous denial, owner/source tampering, immutable AnalysisRun and source-bike deletion survival. The single Node integration test passed; temporary users were deleted after the test.
+- Local IndexedDB is still the active UI storage.
+- **Supabase local database + API POC passed:** local CLI v3 / PostgreSQL 17, private Bike Profile and immutable AnalysisRun tables, explicit grants/RLS, server-managed revision trigger and source-profile owner check. Run #214 (ID `51103944619`) passed migration and 2 pgTAP files / 36 assertions.
+- **Local Auth + PostgREST integration passed:** Run #230 (ID `51106834907`) created two temporary Auth users, signed them in with separate JWTs, and exercised actual REST requests for profile CRUD isolation, revision CAS, anonymous denial, owner/source tampering, immutable AnalysisRun and source-bike deletion survival.
+- **Supabase client storage adapters are now implemented and unit-tested, but not connected to Bike Garage:** an injected session provider supplies current user ID/JWT; Bike Profile repository uses server-managed revision CAS; AnalysisRun repository is create-only. No service-role key is used by the adapters.
+- **Latest verified CI:** Run #253 (ID `51110568054`), commit `5a1303a820dd0233b7cd2bea519370f0de08e279`, passed typecheck, 89 unit tests / 13 files, production build, 10 Chromium E2E tests, 2 pgTAP files / 36 assertions and 1 local two-account Auth/PostgREST integration test.
 
-**Application verification:** Run #230 passed the combined application and security pipeline: typecheck, 81 unit tests across 11 files, production build, 10 Chromium E2E tests, 2 pgTAP files / 36 assertions and 1 local Auth/PostgREST integration test.
-
-**Remaining 0.8.0 gates:** hosted Supabase Auth/Data API verification, conflict-aware multi-device sync, account export/delete and production backup/restore, region/network latency measurements and private object-storage policy if reference images are added. No hosted project is linked and no cloud sync is live. OEM pivot-coordinate verification remains separate from manufacturer-published frame geometry. Physical iPhone/iPad Safari and touch QA are still outstanding.
+**Remaining 0.8.0 gates:** hosted Supabase Auth/Data API verification, real session/login UI, wiring the cloud repositories into Bike Garage, IndexedDB offline outbox and conflict-aware sync, account export/delete and production backup/restore, region/network latency measurements and private object-storage policy if reference images are added. No hosted project is linked and no cloud sync is live. OEM pivot-coordinate verification remains separate from manufacturer-published frame geometry. Physical iPhone/iPad Safari and touch QA are still outstanding.
 
 **Personal bike creation and editing**
 
@@ -222,7 +222,7 @@ Revisit broader suspension setup and community capabilities only after the perso
 ## Execution plan
 
 - Detailed next-milestone plan: [EXECUTION-PLAN-NEXT-MILESTONES.md](EXECUTION-PLAN-NEXT-MILESTONES.md). It defines P0–P8, 0.7.x hardening, 0.8.0 private account garage, 0.9.0 kinematic playback and dynamic-model validation, cross-cutting UI/localization/QA, risks and acceptance gates.
-- Initial P0 data-contract work has moved into source code on `0.8.0-domain-foundation`: Bike Profile v1, schema/fixtures, legacy migration and a provisional backend ADR are committed. Remaining P0/P1 gates include full JSON Schema validation, AnalysisRun contract, live backend/network/security proof-of-concept, solver branch-continuity and physical touch QA.
+- P0 data-contract work is in source: Bike Profile v1, AnalysisRun v1, JSON Schemas, fixtures, legacy migration and runtime validators. A local Supabase database + Auth/PostgREST security POC has passed; provider adapters are implemented but not wired into the UI. Remaining gates include full external JSON Schema validation, hosted Auth/Data API/security verification, sync design, solver branch-continuity and physical touch QA.
 
 ## Research records
 
