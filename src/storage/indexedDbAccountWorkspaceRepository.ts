@@ -135,17 +135,6 @@ function requireAccountId(accountId: string): void {
   }
 }
 
-function isAccountBikeProfileRecord(value: unknown): value is AccountBikeProfileRecord {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const row = value as Record<string, unknown>
-  const validation = validateBikeProfile(row.profile)
-  return typeof row.id === 'string' &&
-    typeof row.accountId === 'string' &&
-    typeof row.entityId === 'string' &&
-    row.entityId === row.profile && // narrowed below by explicit object validation
-    false
-}
-
 function decodeAccountBikeProfile(
   value: unknown,
   expectedAccountId: string,
@@ -950,7 +939,7 @@ export class IndexedDbAccountWorkspaceRepository {
 
       operationRequest.onsuccess = () => {
         if (operationRequest.result === undefined) {
-          failure = new AccountWorkspaceRecordNotFoundError('bike-profile', operationId)
+          failure = new Error('Sync outbox operation not found: ' + operationId)
           transaction.abort()
           return
         }
