@@ -13,7 +13,7 @@ import type {
 import type { Point2 } from '../../engine/kinematics/types'
 import type { StoredBikeProfile } from '../../storage/bikeProfileRepository'
 import { IndexedDbAnalysisRunRepository } from '../../storage/indexedDbAnalysisRunRepository'
-import type { AnalysisRunRepository } from '../../storage/analysisRunRepository'
+import type { StoredAnalysisRun } from '../../storage/analysisRunRepository'
 
 type Mechanism = 'single-pivot' | 'four-bar'
 
@@ -176,7 +176,7 @@ const buildTopology = (mechanism: Mechanism, fields: SetupFields): {
 }
 
 function SuspensionSetupEditor({ record, onSaveProfile }: SuspensionSetupEditorProps) {
-  const analysisRepository = useMemo<AnalysisRunRepository>(() => new IndexedDbAnalysisRunRepository(), [])
+  const analysisRepository = useMemo(() => new IndexedDbAnalysisRunRepository(), [])
   const [mechanism, setMechanism] = useState<Mechanism>('single-pivot')
   const [frameSizeId, setFrameSizeId] = useState(record.profile.frameSizes[0]?.id ?? '')
   const [modelName, setModelName] = useState('Rear suspension')
@@ -185,7 +185,7 @@ function SuspensionSetupEditor({ record, onSaveProfile }: SuspensionSetupEditorP
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
-  const [analysisHistory, setAnalysisHistory] = useState<readonly string[]>([])
+  const [analysisHistory, setAnalysisHistory] = useState<readonly StoredAnalysisRun[]>([])
 
   const updateField = (key: string, value: string) => {
     setFields((current) => ({ ...current, [key]: value }))
@@ -309,7 +309,7 @@ function SuspensionSetupEditor({ record, onSaveProfile }: SuspensionSetupEditorP
     try {
       await analysisRepository.create(created.run)
       const history = await analysisRepository.list(record.profile.id)
-      setAnalysisHistory(history.map((entry) => entry.run.id))
+      setAnalysisHistory(history)
       const valid = created.run.result.solverResult.valid
       const sampleCount = created.run.result.solverResult.samples.length
       setMessage(
@@ -330,14 +330,15 @@ function SuspensionSetupEditor({ record, onSaveProfile }: SuspensionSetupEditorP
     })
   }, [record.profile])
 
-  const [analysisCount, setAnalysisCount] = useState<number | null>(null)
   useEffect(() => {
     let cancelled = false
     void analysisRepository.list(record.profile.id)
-      .then((runs) => { if (!cancelled) setAnalysisCount(runs.length) })
-      .catch(() => { if (!cancelled) setAnalysisCount(null) })
+      .then((runs) => { if (!cancelled) setAnalysisHistory(runs) })
+      .catch(() => { if (!cancelled) setAnalysisHistory([]) })
     return () => { cancelled = true }
-  }, [analysisRepository, record.profile.id, record.revision, analysisHistory])
+  }, [analysisRepository, record.profile.id, record.revision])
+
+  useEffect(() => () => { void analysisRepository.close() }, [analysisRepository])
 
   const selectedFrames = record.profile.frameSizes
 
@@ -417,7 +418,7 @@ function SuspensionSetupEditor({ record, onSaveProfile }: SuspensionSetupEditorP
           <div className="garage-subheading"><strong>Saved configurations</strong><span>{currentAnalyses.length} CONFIGURATION(S)</span></div>
           <div className="garage-form-grid suspension-analysis-controls">
             <label>Analysis sweep · °<input aria-label="Analysis sweep" type="number" min="0" max="360" step="0.5" value={sweepDegrees} onChange={(event) => setSweepDegrees(event.target.value)} /></label>
-            <div className="analysis-count"><span>Saved analysis snapshots</span><strong>{analysisCount ?? '—'}</strong></div>
+            <div className="analysis-count"><span>Saved analysis snapshots</span><strong>{analysisHistory.length}</strong></div>
           </div>
           {currentAnalyses.map(({ configuration, suspension }) => (
             <div className="suspension-configuration-row" key={configuration.id}>
@@ -427,6 +428,20 @@ function SuspensionSetupEditor({ record, onSaveProfile }: SuspensionSetupEditorP
               </button>
             </div>
           ))}
+
+          {analysisHistory.length > 0 && (
+            <div className="saved-analysis-history">
+              <div className="garage-subheading"><strong>Analysis history</strong><span>IMMUTABLE SNAPSHOTS</span></div>
+              {analysisHistory.map(({ run }) => (
+                <div className="saved-analysis-row" key={run.id}>
+                  <div><strong>{run.name}</strong><span>{new Date(run.createdAt).toLocaleString()} · {run.result.mechanism} · {run.result.solverResult.samples.length} samples</span></div>
+                  <span className={run.result.solverResult.valid ? 'analysis-valid' : 'analysis-warning'}>
+                    {run.result.solverResult.valid ? 'VALID' : 'CHECK'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
       {error && <div className="garage-error" role="alert">{error}</div>}
