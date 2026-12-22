@@ -415,3 +415,165 @@ JSON 导出应保留单位、坐标系、来源、不确定度、版本和必要
 ---
 
 **报告结论：** 研究支持先把 Bike Profile / Configuration / Suspension Topology / Component / Analysis Run / Provenance 建立为明确的独立领域对象；动态演示则按运动学播放与力学响应两种模式分阶段设计。现有 0.7.0 代码可以作为专用求解器基础，但不应直接扩张为完整车型数据结构或全车动态模型。
+
+
+## 10. 第二轮核验与架构细化（2026-12-22）
+
+### 10.1 竞品能力边界：动画、准静态力学与时域动态不可混称
+
+进一步核对官方产品页和文档后，需要把几个能力层级分开：
+
+| 层级 | 输入与计算 | 可以回答的问题 | 不应声称的能力 |
+|---|---|---|---|
+| 运动学 | 机构几何、输入行程/姿态 | 车轴、连杆、避震器如何移动 | 弹簧或阻尼对冲击响应的真实影响 |
+| 准静态弹簧/轮端分析 | 杠杆曲线 + 弹簧力—行程曲线 | 某一行程位置的弹簧支撑力、轮端力、轮端刚度 | 动态过障碍时的峰值/时域响应 |
+| 多体运动学动画 | 机构求解结果随输入变化的动画 | 让用户观察机构动作 | 未经动态方程求解的惯性、阻尼和轮胎冲击响应 |
+| 时域动力学 | 质量/惯量、弹簧、阻尼、轮胎接触、道路输入、速度及耦合求解 | 车辆随时间通过地形的动态响应 | 在缺少实测参数和验证时，不能声称等于真实骑行表现 |
+
+Linkage X3 官方详情列出 2D 悬架分析、结果动画、弹簧特性编辑、模板/照片建模、机构力计算和公开模型库；但功能列表本身不足以证明其动画使用整车/车手/轮胎的时间域动力学积分。对我们的竞品记录应标为“明确有机构分析与动画；完整冲击动态求解范围待核实”，不推断未公开的内部实现。
+
+syn 的文档区分运动学曲线、实测弹簧 force–displacement、线性 coil、轮端力和轮端刚度。它还会根据固定 rate 或 shock sag 等输入计算静态支撑关系。这些能力适合做后续 Suspension Lab 的准静态基础，但不是完整的地形冲击模拟。
+
+Kinema 官网公开列出前后悬架同视图、前叉独立建模、照片标定与全行程运动学；公开说明中没有足够证据确认完整前后轮动态冲击求解器。应归为“全车前后端运动学分析参照”，而非已确认的时域动态模拟竞品。
+
+### 10.2 个人车库的数据对象进一步收敛
+
+不建议在第一版引入过多层级。推荐按以下最小可扩展领域模型启动：
+
+1. **BikeProfile**：用户可独立创建和拥有的完整自行车档案。品牌、型号、年份等身份字段可以为空，因此自定义车架也能建立档案。
+2. **FrameSize**：该车架平台的尺码几何。所有几何字段带单位、参考系及来源；可以定义一个或多个尺码。
+3. **BikeConfiguration**：某个可分析的具体配置，如轮径/mullet、前叉 A2C/行程、几何 flip-chip、悬架 anchor/flip-chip 位置、轮胎外径等。离散设置应使用有名称的枚举/档位，而非一个含糊的 boolean。
+4. **ComponentInstance**：这辆车上实际安装的 fork、shock、wheel/tyre 等组件。组件目录数据与某用户安装的实例分开。
+5. **SuspensionModel**：具体的刚体/关节拓扑、点位附件、参考位姿、自由度和求解器兼容标记。
+6. **GeometryObservation**：一个已输入或测量的几何字段/点位及其 provenance、测量方法、时间和不确定度。
+7. **AnalysisRun**：某次计算的不可变快照，包含 BikeProfile、尺寸、配置、组件、模型、solver 和 metric version；允许没有 BikeProfile 的独立研究模型。
+
+第一版不要求用户知道这些内部对象。简单向导把它们组合在一个“我的自行车”里；高级视图才显示结构树和精确坐标。
+
+用户个人档案是用户拥有的记录；未来经核验的公共车型资料应另设来源/版本记录，再由用户选择“复制到我的车库”。不要让公共目录的更新自动覆盖用户修改过的私人几何。
+
+### 10.3 尺码和配置不能被简单合并
+
+syn 的公开文档示例中，连杆铰点可以跨尺码共享，而中轴和前后轮点位随尺码几何变化；这是一种可用的工作流，不是所有车架都适用。
+
+我们的模型应支持两类情况：
+- **Shared linkage geometry**：多尺码共用同一套机构点位，但 BB、轮轴或其它坐标跟随尺码几何改变。
+- **Size-specific linkage geometry**：每个尺码拥有独立点位或覆盖数据。
+
+同样，Supreme DH V5.2 一类车架的四档 shock-anchor 位置与独立几何 flip-chip，必须作为不同的 configuration parameter 保存。若一次配置改变了 pivot/anchor 的实际位置，分析快照要保存最终坐标和配置来源，不能只保存一个 UI 标签。
+
+### 10.4 几何模板与创建向导的推荐流程
+
+综合 Linkage X3、syn、Kinema 与 BikeCAD，建议创建流程不是一页超长表格，而是一个可随时返回的向导：
+
+- Step A — 身份：品牌/型号/年份/车架尺码（都允许未知或自定义）。
+- Step B — 车架几何：用户可选择关键尺寸填写、完整尺寸表或“先跳过”。
+- Step C — 悬架类型：只显示当前求解器支持的模板，并标出“可编辑但尚不支持计算”的研究模板。
+- Step D — 几何来源：手工坐标、照片底图标定、模板起点、导入文件。
+- Step E — 组件与配置：前叉、后避震器、车轮/轮胎及 flip-chip/anchor 状态。
+- Step F — 验证：显示缺失值、闭环/自由度/可达性诊断、来源覆盖和可信度状态，再保存到私人车库。
+
+创建后进入工作区，图形节点编辑和数字输入应始终相互同步。模板只给一个结构起点，不得暗示它已匹配真实车型。
+
+### 10.5 照片标定的准确性边界
+
+Linkage X3 FAQ 明确建议尽可能使用正侧面、相机平面垂直于车架侧面并避免透视/桶形畸变的图像；BikeCAD 与 syn 也提供照片作为背景和尺度标定工作流。syn 文档还说明来源照片可能需要按非驱动侧镜像处理。
+
+因此我们的 Photo Trace 只应是“辅助标注/测量流程”：
+- 校正车身朝向与左右镜像；
+- 使用已知长度建立尺度（优先同平面、已知规格的轮胎外径或其它可靠尺寸）；
+- 用第二个独立已知尺寸检验尺度和透视误差；
+- 标注坐标时允许范围/误差，遮挡点不强行精确化；
+- 保留原图、标定参数和点位标注版本；
+- 对透视明显、相机斜拍、车架不在同一平面或轮胎外径未确认的图像降低可信度。
+
+单一参考长度只能确定像素尺度，不能消除透视；普通单张侧照也不能证明后悬架所有 pivot 的真实三维位置。
+
+### 10.6 账号与后端：技术倾向及必须验证的控制
+
+目前最值得先做概念验证的是 Supabase（Postgres + Auth + RLS），Appwrite 为第二候选。Firebase 保留比较，不先锁定。
+
+原因：
+- BikeProfile / FrameSize / Configuration / Component / AnalysisRun 有清楚的实体关系，Postgres 外键和事务适合保证一致性；
+- 变化较大的 linkage topology、point arrays 和来源元数据可以放在经过版本化的 JSONB 字段，避免整个数据库退化为一个无法查询的大 JSON 文档；
+- RLS 可以将每条用户拥有的数据限制为 auth.uid() = owner_id，并对 SELECT / INSERT / UPDATE / DELETE 分别定义与测试策略；
+- Appwrite 提供表级与行级权限，但必须理解启用 Row Security 的条件，以及表级权限会覆盖其所有行的访问；
+- Firestore 的文档权限与 rules 也可做到用户隔离，但车型、尺寸、组件、配置、分析历史之间的关系和跨实体事务需要额外设计。
+
+选型 POC 必须通过以下安全/数据验收：
+1. User A 无法读取、枚举、更新或删除 User B 的 BikeProfile、组件、配置或分析记录；
+2. 故意篡改 owner_id / parent_id 的写入被服务器拒绝；
+3. 匿名用户没有任何私人记录读取权限；
+4. 导出只返回当前用户可访问的完整档案；
+5. 删除/归档行为和历史分析保留策略明确；
+6. 并发保存有版本冲突处理；
+7. 云端断线时本地工作可继续，恢复后能检测同步冲突；
+8. 浏览器内绝不存放可绕过 RLS/权限体系的 service-role / server API key。
+
+本地 IndexedDB 可以继续作为第一阶段工作副本，但要加上用户/工作区隔离和文件 schema migration；在真正实现登录与云端前，不称为“账号存储”。
+
+### 10.7 动态模拟候选模型：先建立最低可用物理边界
+
+第一版 Dynamic Ride Simulation 候选是一个**二维前后轮耦合、简化整车模型**，而不是对现有后悬架扫角动画附加几条弹簧曲线。
+
+候选广义坐标可以从四个自由度开始：
+- 车架/车手簧上质量的垂向位移 z；
+- 车架/车手俯仰角 theta；
+- 前轮/前叉下部的前端悬架相对行程 q_f；
+- 后轮/后部运动组件的后端悬架广义坐标 q_r。
+
+地形以沿行驶方向定义的轮廓函数 h(x) 表示；前后轮在给定前进速度 v 下依次遇到同一地形。前轮轴由车架姿态、转向轴方向和前叉行程决定；后轮轴由车架姿态和真实后悬架运动学 A(q_r) 决定。轮胎接触力由轮胎压缩、速度和非穿透条件计算。
+
+系统形式可写为：
+
+M(q) qdd + C(q, qd) + G(q) = Q_spring + Q_damper + Q_tire + Q_external
+
+质量矩阵不能只用车手总重量直接代替。至少需要簧上质量、前后簧下等效质量、车架/车手俯仰惯量和关键质量位置。若暂时忽略运动连杆质量或人体主动调节，必须明确标为简化假设。
+
+四自由度只是可研究的候选，不是已经证明足够的最终模型。前后轮 tire contact、杆件质量/惯量、非线性前叉力曲线、接触切换和阻尼模型会影响实际自由度和数值稳定性。应先做单前叉 quarter-car 验证，再扩展到前后轮耦合模型，最后才加骑手主动控制或更完整多体结构。
+
+参数输入建议：
+- Fork / shock spring：优先载入实测 force–displacement 曲线；无曲线时使用明确命名的线性/简化空气弹簧近似。
+- Damping：优先使用对应速度、方向、温度和调节配置的实测 force–velocity 曲线；只有 click 数而没有力学数据时，不能转换成真实阻尼系数。
+- Tyre：使用实测或明确假设的径向刚度/阻尼；初步 Kelvin–Voigt 只是一阶近似，轮胎接触为单边约束，不能承受拉力。
+- Terrain：先用可重复的圆弧凸包、阶跃/台阶和连续波形；需明确障碍高度、长度和前进速度。
+
+### 10.8 动态模拟文献日期和证据强度修正
+
+需更正第一版报告中的参考文献年份：
+- *Development of a freeride mountain bike suspension fork* 的正式首次在线发表日期为 **2008-09-18**，不是 2007。论文模型将双气室空气弹簧、阀门流量/油液、弹簧与机械止挡、簧上/簧下质量、轮胎柔顺性及变化地形输入组合为耦合非线性微分方程，并以实验测试资源进行验证讨论。这说明高保真叉模型的工作量非常大，不应成为第一版模拟器的起步目标。
+- *Radial stiffness and damping of mountain bike tires subject to impact...* 于 **2024-09-02** 在线发表，正式期刊卷期为 *Vehicle System Dynamics* 63 卷（2025 年，第 10 期）。引用时应同时注明 online-first 与卷期年份，避免把期刊卷期误当成首次发表年份。
+- 2023 前叉子系统论文使用 quarter-car + fork/tire Kelvin–Voigt 层级，并将复杂度不同的响应与 impact sled 测试对比；这更适合作为我们的第一阶段动态原型验证参照。
+- 2022 IOP Conference Series 论文使用 SOLIDWORKS Motion、旋转凸轮式障碍和轮胎接触，描述特定试验装置下的簧上/簧下响应。这是有用的仿真工作流参考，但不能单独证明它对真实山地骑行具有普适预测精度。
+- 1997 off-road cyclist 动态模型通过对七名经验骑手做振动测试，识别手臂、腿部和躯干相关响应，用集中参数弹簧/阻尼模型拟合人体动力学。把 rider 仅作为一个刚性质量将是明确的模型简化。
+
+### 10.9 第一阶段实施重点重新排序
+
+结合上述证据，推荐把下一轮工程优先级进一步收敛成：
+
+1. 保持并稳定当前 solver；完成 branch continuity / near-toggle 和现有交互的可靠性收尾。
+2. 先定 BikeProfile / FrameSize / BikeConfiguration / SuspensionModel / Component / GeometryObservation / AnalysisRun 的最小 schema，提供可读 JSON fixture。
+3. 保留旧 ProjectDocument v1 作为 StandaloneStudy 迁移来源，不破坏已有保存数据。
+4. 做 Bike Garage 的本地多记录工作流和 JSON import/export；同时为未来云端 repository 定义接口。不要先做社区。
+5. 构建几辆经过来源分级的数据样本，以真实流程检验 schema 和 photo tracing，不以车型数量为目标。
+6. 做 Kinematic Playback 交互原型：调用同一个 solver 输出驱动动画，先不引入弹簧/阻尼动态响应。
+7. 独立建立前叉 quarter-car 动力学原型和参数识别/参考测试，再决定 full-bike dynamic model 是否可行。
+8. 最后完成云端账号/权限 POC；只有在私有数据隔离通过测试后才接入正式用户数据。
+
+### 新增官方参考链接
+
+- Linkage X3 官方功能边界：https://www.bikechecker.com/details.php
+- Linkage X3 官方照片建模 FAQ：https://www.bikechecker.com/faq.php
+- syn Geometry / linkage / frame-size workflow：https://syn.bike/docs/creating-linkages
+- syn private/public/team database and file import/export：https://syn.bike/docs/loading-and-saving-bikes
+- syn kinematic coordinates and ground/bike reference：https://syn.bike/docs/definitions
+- syn measured spring curves and spring setup：https://syn.bike/docs/springs
+- Kinema front/rear kinematics and photo tracing：https://www.kinema.bike/
+- BikeCAD geometry editing / photo reference / dimensions：https://www.bikecad.ca/intro_to_website
+- BikeCAD photo underlay workflow：https://www.bikecad.ca/import_photo
+- BikeCAD Pro user-defined dimensions and output：https://www.bikecad.ca/bikecadpro
+- Supabase JSON/JSONB data guide：https://supabase.com/docs/guides/database/json
+- Supabase RLS and user-owned rows：https://supabase.com/docs/guides/database/postgres/row-level-security
+- Appwrite table and row permissions：https://appwrite.io/docs/products/databases/tablesdb/permissions
+- Firebase Firestore auth conditions：https://firebase.google.com/docs/firestore/security/rules-conditions
+
