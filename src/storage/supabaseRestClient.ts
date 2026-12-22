@@ -88,6 +88,13 @@ export class SupabaseAccountMismatchError extends Error {
   }
 }
 
+export class SupabaseTransportError extends Error {
+  constructor(message: string, readonly originalError: unknown) {
+    super(message)
+    this.name = 'SupabaseTransportError'
+  }
+}
+
 /**
  * Pins every PostgREST request to one account workspace. A tab/session switch
  * cannot silently send account A's queued payload using account B's JWT.
@@ -170,9 +177,10 @@ export class SupabaseRestClient {
         ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
       })
     } catch (error) {
-      throw new Error(
+      throw new SupabaseTransportError(
         'Supabase request failed before receiving an HTTP response: ' +
         (error instanceof Error ? error.message : String(error)),
+        error,
       )
     }
 
