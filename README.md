@@ -11,21 +11,25 @@ A local-first mountain-bike geometry and suspension engineering workspace.
 
 ## 0.8.0 domain foundation
 
-The current development slice adds the first reusable bicycle domain layer:
+The active development branch now contains a working local-first Bike Garage and reusable bicycle domain layer:
 
-- Versioned Bike Profile documents with frame sizes, coordinate systems, suspension topology, configurations, components and geometry provenance.
-- Runtime validation and a portable JSON Schema.
-- Explicit mapping from supported Single Pivot and four-bar Bike Profiles into the existing solvers. Unsupported topology can be saved as a draft but cannot be calculated.
-- Multi-profile local IndexedDB persistence with revision conflict protection.
-- Validated JSON import/export.
-- Loss-preserving migration of legacy ProjectDocument v1 workspaces into standalone studies.
+- Versioned Bike Profile documents with multiple frame sizes, per-size coordinate systems, suspension topology, configurations, components and geometry provenance.
+- Runtime validation plus portable JSON Schemas for Bike Profile v1 and AnalysisRun v1.
+- A responsive Bike Garage UI to create/edit bikes, add frame sizes, import/export profiles and manage local records.
+- A Suspension Setup editor for the implemented Single Pivot and initial four-bar coupler-axle models. User-entered geometry is clearly marked unverified.
+- An explicit bridge from selected profile configurations to the tested kinematics solvers.
+- Immutable AnalysisRun snapshots with exact Git commit SHA, solver adapter, metric-definition version, inputs, results and diagnostics; local history and JSON export are available.
+- Revision-aware IndexedDB persistence for bike profiles and create-only AnalysisRun history.
+- Loss-preserving migration of legacy ProjectDocument v1 into standalone studies.
 
-The profile fixtures are synthetic test data, not manufacturer-verified models. The local repository is not a user account or cloud sync service. Personal Garage UI, authentication, cloud storage/RLS, and dynamic whole-bike ride simulation remain future milestones.
+**Verified CI:** Run #203 (ID `51101997425`) passed on commit `a948c35e436619bd582c644e58a512a460fa91fc`: typecheck, 81 unit tests, production build and 10 Chromium E2E tests.
+
+**Important limits:** this is still a development branch, not a published 0.8.0 release. Bike Garage data is stored locally in the current browser only; there is no account/cloud sync yet. Synthetic fixtures and user-entered geometry are not OEM-verified bicycle models. Real iPhone/iPad Safari, cloud authorization and dynamic whole-bike simulation remain future work.
 
 See:
 - [Bike Profile data model v1](docs/DATA-MODEL-V1.md)
 - [Backend selection ADR and security gates](docs/ADR-0001-BACKEND-SELECTION.md)
-- [Implementation status](docs/IMPLEMENTATION-STATUS.md)
+- [Implementation status and CI evidence](docs/IMPLEMENTATION-STATUS.md)
 - [Execution plan](docs/EXECUTION-PLAN-NEXT-MILESTONES.md)
 
 ## 0.7.0 development
