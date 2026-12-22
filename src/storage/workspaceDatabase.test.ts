@@ -119,6 +119,26 @@ describe('shared IndexedDB workspace', () => {
         .toEqual(['metadata.accountId', 'metadata.entityType', 'metadata.entityId'])
       expect(outboxStore.index('by-account-enqueued').keyPath)
         .toEqual(['operation.accountId', 'operation.enqueuedAt'])
+      const accountBikeStore = database.transaction(WORKSPACE_STORES.accountBikeProfiles, 'readonly')
+        .objectStore(WORKSPACE_STORES.accountBikeProfiles)
+      const accountRunStore = database.transaction(WORKSPACE_STORES.accountAnalysisRuns, 'readonly')
+        .objectStore(WORKSPACE_STORES.accountAnalysisRuns)
+      expect(accountBikeStore.index('by-account-domain-id').keyPath).toEqual(['accountId', 'entityId'])
+      expect(accountRunStore.index('by-account-domain-id').keyPath).toEqual(['accountId', 'entityId'])
+      const indexedBikes = await new Promise<unknown[]>((resolve, reject) => {
+        const request = accountBikeStore.index('by-account-domain-id')
+          .getAll(IDBKeyRange.only(['account-a', 'bike-a']))
+        request.onsuccess = () => resolve(request.result as unknown[])
+        request.onerror = () => reject(request.error ?? new Error('Unable to query upgraded account bike index.'))
+      })
+      expect(indexedBikes).toEqual([legacyAccountBike])
+      const indexedRuns = await new Promise<unknown[]>((resolve, reject) => {
+        const request = accountRunStore.index('by-account-domain-id')
+          .getAll(IDBKeyRange.only(['account-a', 'run-a']))
+        request.onsuccess = () => resolve(request.result as unknown[])
+        request.onerror = () => reject(request.error ?? new Error('Unable to query upgraded account AnalysisRun index.'))
+      })
+      expect(indexedRuns).toEqual([legacyAccountRun])
       expect(outboxStore.index('by-account-next-attempt').keyPath)
         .toEqual(['operation.accountId', 'operation.nextAttemptAt'])
       const accountBikeStore = database.transaction(WORKSPACE_STORES.accountBikeProfiles)
@@ -199,6 +219,18 @@ describe('shared IndexedDB workspace', () => {
         nextAttemptAt: '2026-12-24T00:00:00.000Z',
       },
     }
+    const legacyAccountBike = {
+      id: 'account-bike-a',
+      accountId: 'account-a',
+      entityId: 'bike-a',
+      profile: { id: 'bike-a' },
+    }
+    const legacyAccountRun = {
+      id: 'account-run-a',
+      accountId: 'account-a',
+      entityId: 'run-a',
+      run: { id: 'run-a' },
+    }
 
     await new Promise<void>((resolve, reject) => {
       const request = indexedDB.open(name, 3)
@@ -218,15 +250,21 @@ describe('shared IndexedDB workspace', () => {
           .createIndex('by-account-domain-id', ['accountId', 'domainId'], { unique: true })
         request.transaction?.objectStore(WORKSPACE_STORES.accountAnalysisRuns)
           .createIndex('by-account-domain-id', ['accountId', 'domainId'], { unique: true })
+        request.transaction?.objectStore(WORKSPACE_STORES.accountBikeProfiles)
+          .createIndex('by-account-domain-id', ['accountId', 'domainId'], { unique: true })
       }
       request.onsuccess = () => {
         const database = request.result
         const transaction = database.transaction([
           WORKSPACE_STORES.syncMetadata,
           WORKSPACE_STORES.syncOutbox,
+          WORKSPACE_STORES.accountBikeProfiles,
+          WORKSPACE_STORES.accountAnalysisRuns,
         ], 'readwrite')
         transaction.objectStore(WORKSPACE_STORES.syncMetadata).put(legacyMetadata)
         transaction.objectStore(WORKSPACE_STORES.syncOutbox).put(legacyOperation)
+        transaction.objectStore(WORKSPACE_STORES.accountBikeProfiles).put(legacyAccountBike)
+        transaction.objectStore(WORKSPACE_STORES.accountAnalysisRuns).put(legacyAccountRun)
         transaction.oncomplete = () => {
           database.close()
           resolve()
