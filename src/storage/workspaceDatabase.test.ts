@@ -106,6 +106,73 @@ describe('shared IndexedDB workspace', () => {
     await deleteDatabase('mtb-suspension-lab-workspace-schema-test')
   })
 
+  it('creates account partition and ordered outbox indexes', async () => {
+    const database = await openWorkspaceDatabase('mtb-suspension-lab-workspace-index-test')
+    try {
+      expect(database.version).toBe(WORKSPACE_DATABASE_VERSION)
+      expect(Array.from(database.transaction(WORKSPACE_STORES.syncMetadata)
+        .objectStore(WORKSPACE_STORES.syncMetadata).indexNames)).toContain('by-account-entity')
+      expect(Array.from(database.transaction(WORKSPACE_STORES.syncOutbox)
+        .objectStore(WORKSPACE_STORES.syncOutbox).indexNames)).toEqual(
+          expect.arrayContaining(['by-account-enqueued', 'by-account-next-attempt']),
+        )
+      expect(Array.from(database.transaction(WORKSPACE_STORES.accountBikeProfiles)
+        .objectStore(WORKSPACE_STORES.accountBikeProfiles).indexNames)).toContain('by-account-domain-id')
+      expect(Array.from(database.transaction(WORKSPACE_STORES.accountAnalysisRuns)
+        .objectStore(WORKSPACE_STORES.accountAnalysisRuns).indexNames)).toContain('by-account-domain-id')
+    } finally {
+      database.close()
+    }
+    await deleteDatabase('mtb-suspension-lab-workspace-index-test')
+  })
+
+  it('upgrades an existing v2 workspace without losing local records', async () => {
+    const name = 'mtb-suspension-lab-workspace-v2-upgrade-test'
+    await createDatabase(name, Object.values(WORKSPACE_STORES), {
+      [WORKSPACE_STORES.bikeProfiles]: [{
+        id: 'retained-v2-bike',
+        revision: 2,
+        savedAt: '2026-12-22T00:00:00.000Z',
+        profile: { id: 'retained-v2-bike', name: 'Retained v2 bike' },
+      }],
+      [WORKSPACE_STORES.syncOutbox]: [{
+        id: 'retained-v2-operation',
+        accountId: 'account-a',
+        enqueuedAt: '2026-12-22T00:00:00.000Z',
+      }],
+    })
+    // Re-open the database at v2 to remove indexes introduced in v3.
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open(name, 2)
+      request.onsuccess = () => {
+        request.result.close()
+        resolve()
+      }
+      request.onerror = () => reject(request.error ?? new Error('Unable to seed a v2 workspace.'))
+    })
+
+    const database = await openWorkspaceDatabase(name)
+    try {
+      expect(database.version).toBe(3)
+      expect(await readAll(database, WORKSPACE_STORES.bikeProfiles)).toEqual([{
+        id: 'retained-v2-bike',
+        revision: 2,
+        savedAt: '2026-12-22T00:00:00.000Z',
+        profile: { id: 'retained-v2-bike', name: 'Retained v2 bike' },
+      }])
+      expect(await readAll(database, WORKSPACE_STORES.syncOutbox)).toEqual([{
+        id: 'retained-v2-operation',
+        accountId: 'account-a',
+        enqueuedAt: '2026-12-22T00:00:00.000Z',
+      }])
+      expect(Array.from(database.transaction(WORKSPACE_STORES.syncOutbox)
+        .objectStore(WORKSPACE_STORES.syncOutbox).indexNames)).toContain('by-account-enqueued')
+    } finally {
+      database.close()
+    }
+    await deleteDatabase(name)
+  })
+
   it('copies legacy stores, preserves collisions and keeps original databases intact', async () => {
     const profile = {
       id: 'legacy-bike-a',
