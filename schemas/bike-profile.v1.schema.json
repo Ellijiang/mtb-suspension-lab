@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://mtb-suspension-lab.invalid/schemas/bike-profile.v1.schema.json",
+  "$id": "urn:mtb-suspension-lab:schema:bike-profile:1",
   "title": "MTB Suspension Lab Bike Profile",
   "description": "Versioned, portable bicycle profile. Ownership and sync metadata live outside this document.",
   "type": "object",
