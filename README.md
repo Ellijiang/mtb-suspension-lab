@@ -31,6 +31,7 @@ The local Supabase proof of concept lives in `supabase/`. Two temporary Auth acc
 See:
 - [Bike Profile data model v1](docs/DATA-MODEL-V1.md)
 - [Backend selection ADR and security gates](docs/ADR-0001-BACKEND-SELECTION.md)
+- [Local-first sync and conflict-resolution proposal](docs/ADR-0002-LOCAL-FIRST-SYNC.md)
 - [Implementation status and CI evidence](docs/IMPLEMENTATION-STATUS.md)
 - [Execution plan](docs/EXECUTION-PLAN-NEXT-MILESTONES.md)
 
