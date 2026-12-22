@@ -1,0 +1,175 @@
+import {
+  validateKinematicAnalysisRun,
+  type KinematicAnalysisRunDocument,
+} from '../domain/analysisRun'
+import {
+  AnalysisRunAlreadyExistsError,
+  InvalidAnalysisRunRecordError,
+} from './analysisRunRepository'
+import type {
+  AnalysisRunRepository,
+  StoredAnalysisRun,
+} from './analysisRunRepository'
+import { SupabaseRestClient, SupabaseRestError } from './supabaseRestClient'
+import type { SupabaseSessionSnapshot } from './supabaseRestClient'
+
+interface SupabaseAnalysisRunRow {
+  readonly id: string
+  readonly owner_id: string
+  readonly schema_version: number
+  readonly source_profile_id: string | null
+  readonly source_profile_revision: number | null
+  readonly solver_revision: string
+  readonly run_json: unknown
+  readonly created_at: string
+}
+
+function isAnalysisRunRow(value: unknown): value is SupabaseAnalysisRunRow {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const row = value as Record<string, unknown>
+  return typeof row.id === 'string' &&
+    typeof row.owner_id === 'string' &&
+    row.schema_version === 1 &&
+    (row.source_profile_id === null || typeof row.source_profile_id === 'string') &&
+    (row.source_profile_revision === null ||
+      (typeof row.source_profile_revision === 'number' &&
+        Number.isInteger(row.source_profile_revision) &&
+        row.source_profile_revision > 0)) &&
+    typeof row.solver_revision === 'string' &&
+    /^[0-9a-f]{40}$/i.test(row.solver_revision) &&
+    typeof row.created_at === 'string' &&
+    Number.isFinite(Date.parse(row.created_at))
+}
+
+export class SupabaseAnalysisRunRepository implements AnalysisRunRepository {
+  constructor(private readonly client: SupabaseRestClient) {}
+
+  private decode(row: unknown): StoredAnalysisRun {
+    if (!isAnalysisRunRow(row)) {
+      throw new InvalidAnalysisRunRecordError('unknown', [
+        { path: '$', message: 'Supabase returned an invalid AnalysisRun row.' },
+      ])
+    }
+
+    const validation = validateKinematicAnalysisRun(row.run_json)
+    if (!validation.valid) {
+      throw new InvalidAnalysisRunRecordError(row.id, validation.issues)
+    }
+
+    const run = row.run_json as KinematicAnalysisRunDocument
+    if (
+      run.id !== row.id ||
+      run.schemaVersion !== row.schema_version ||
+      run.source.profileId !== row.source_profile_id ||
+      run.source.profileRevision !== row.source_profile_revision ||
+      run.solver.solverRevision !== row.solver_revision
+    ) {
+      throw new InvalidAnalysisRunRecordError(row.id, [
+        { path: '$', message: 'Relational columns do not match the AnalysisRun JSON snapshot.' },
+      ])
+    }
+
+    return { run, savedAt: row.created_at }
+  }
+
+  async create(run: KinematicAnalysisRunDocument): Promise<StoredAnalysisRun> {
+    const validation = validateKinematicAnalysisRun(run)
+    if (!validation.valid) {
+      throw new InvalidAnalysisRunRecordError(run.id || 'unknown', validation.issues)
+    }
+
+    const session = await this.client.getCurrentSession()
+    const params = new URLSearchParams({
+      select: 'id,owner_id,schema_version,source_profile_id,source_profile_revision,solver_revision,run_json,created_at',
+    })
+
+    try {
+      const rows = await this.client.request<unknown[]>(
+        'analysis_runs',
+        params,
+        {
+          method: 'POST',
+          prefer: 'return=representation',
+          body: {
+            owner_id: session.userId,
+            id: run.id,
+            schema_version: run.schemaVersion,
+            source_profile_id: run.source.profileId,
+            source_profile_revision: run.source.profileRevision,
+            solver_revision: run.solver.solverRevision,
+            run_json: run,
+          },
+        },
+        session,
+      )
+      if (rows.length !== 1) {
+        throw new Error('Supabase did not return the created AnalysisRun row.')
+      }
+      return this.decode(rows[0])
+    } catch (error) {
+      if (error instanceof SupabaseRestError && error.status === 409) {
+        throw new AnalysisRunAlreadyExistsError(run.id)
+      }
+      throw error
+    }
+  }
+
+  private async fetchRows(
+    session: SupabaseSessionSnapshot,
+    profileId?: string,
+    runId?: string,
+  ): Promise<readonly SupabaseAnalysisRunRow[]> {
+    const params = new URLSearchParams({
+      select: 'id,owner_id,schema_version,source_profile_id,source_profile_revision,solver_revision,run_json,created_at',
+      owner_id: 'eq.' + session.userId,
+      order: 'created_at.desc',
+    })
+    if (profileId !== undefined) params.set('source_profile_id', 'eq.' + profileId)
+    if (runId !== undefined) params.set('id', 'eq.' + runId)
+
+    const rows = await this.client.request<unknown[]>(
+      'analysis_runs',
+      params,
+      { method: 'GET' },
+      session,
+    )
+    return rows.map((row) => {
+      if (!isAnalysisRunRow(row)) {
+        throw new InvalidAnalysisRunRecordError(
+          typeof row === 'object' && row !== null && 'id' in row && typeof row.id === 'string'
+            ? row.id
+            : 'unknown',
+          [{ path: '$', message: 'Supabase returned a malformed AnalysisRun row.' }],
+        )
+      }
+      return row
+    })
+  }
+
+  async get(id: string): Promise<StoredAnalysisRun | null> {
+    const session = await this.client.getCurrentSession()
+    const rows = await this.fetchRows(session, undefined, id)
+    return rows.length > 0 ? this.decode(rows[0]) : null
+  }
+
+  async list(profileId?: string): Promise<readonly StoredAnalysisRun[]> {
+    const session = await this.client.getCurrentSession()
+    const rows = await this.fetchRows(session, profileId)
+    return rows.map((row) => this.decode(row))
+  }
+
+  async delete(id: string): Promise<void> {
+    const session = await this.client.getCurrentSession()
+    const params = new URLSearchParams({
+      select: 'id',
+      owner_id: 'eq.' + session.userId,
+      id: 'eq.' + id,
+    })
+    await this.client.request<unknown[]>(
+      'analysis_runs',
+      params,
+      { method: 'DELETE', prefer: 'return=representation' },
+      session,
+    )
+  }
+}
