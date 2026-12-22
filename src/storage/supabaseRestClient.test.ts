@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  AccountScopedSupabaseSessionProvider,
+  SupabaseAccountMismatchError,
   SupabaseAuthSessionProvider,
   SupabaseRestClient,
   SupabaseRestError,
@@ -51,6 +53,32 @@ describe('SupabaseAuthSessionProvider', () => {
     await expect(providerWithInvalidSession.getSession()).rejects.toThrow(
       'incomplete session',
     )
+  })
+})
+
+describe('AccountScopedSupabaseSessionProvider', () => {
+  it('permits only the account whose local outbox is being synchronized', async () => {
+    const source = {
+      getSession: async () => ({
+        accessToken: 'account-a-token',
+        userId: 'account-a',
+      }),
+    }
+    const scoped = new AccountScopedSupabaseSessionProvider(source, 'account-a')
+    await expect(scoped.getSession()).resolves.toEqual({
+      accessToken: 'account-a-token',
+      userId: 'account-a',
+    })
+
+    const otherAccount = new AccountScopedSupabaseSessionProvider(source, 'account-b')
+    await expect(otherAccount.getSession()).rejects.toBeInstanceOf(SupabaseAccountMismatchError)
+  })
+
+  it('preserves signed-out state without assigning the account cache to another session', async () => {
+    const scoped = new AccountScopedSupabaseSessionProvider({
+      getSession: async () => null,
+    }, 'account-a')
+    await expect(scoped.getSession()).resolves.toBeNull()
   })
 })
 
