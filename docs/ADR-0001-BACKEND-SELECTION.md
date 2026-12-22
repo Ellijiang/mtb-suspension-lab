@@ -1,6 +1,6 @@
 # ADR-0001 — Private account backend for Bike Garage
 
-**Status:** Recommended; implementation gated by a live proof of concept  
+**Status:** Supabase local security POC passed; production backend remains gated by hosted verification  
 **Date:** 2026-12-22  
 **Scope:** 0.8.0 private account-backed Bike Garage  
 **Decision owner:** Product/engineering
@@ -43,6 +43,21 @@ This avoids duplicating the same profile structure across SQL child tables and e
 | Backup evidence | Daily backups on paid plans; free projects should arrange their own exports | Managed backup features vary by plan; Pro/Enterprise backup automation documented | Managed service; export/restore approach depends on product and project configuration |
 | Portability | Strongest fit through standard Postgres tooling | Improved in Appwrite 2.0, including managed native databases; platform APIs/permissions still add abstraction | Highest migration friction if application logic and data shape become Firestore-specific |
 
+## Local proof-of-concept result — 2026-12-22
+
+A local-only Supabase CLI v3 / PostgreSQL 17 proof of concept is now committed under `supabase/`:
+
+- `supabase/migrations/20261223000000_private_bike_garage.sql` creates owner-scoped Bike Profile and immutable AnalysisRun tables.
+- Bike Profile updates use server-managed revisions; clients perform compare-and-swap using an expected revision filter.
+- AnalysisRun has no foreign key to the source Bike Profile so a snapshot survives source-profile deletion. Its insert policy verifies that a non-null source profile belongs to the same authenticated owner.
+- `anon` grants are revoked. Policies explicitly target `authenticated`, and permissions are granted by operation/column.
+- AnalysisRun has no UPDATE grant or UPDATE policy.
+- pgTAP tests simulate anonymous access and two independent authenticated JWT subjects.
+
+GitHub Actions Run #214 (workflow run ID `51103944619`) passed on commit `85677820e138a31bef72b94493c583ad00e5a2a5`: the normal application pipeline passed, the local Supabase stack started, the migration applied, and **2 pgTAP files / 36 assertions passed**.
+
+This is a local database policy proof, not a production provider approval. It does not test the hosted Supabase Data API, real signup/login, separate browser sessions, regional network quality, production backups, or restore. No hosted project is linked and no service-role secret exists in the browser.
+
 ## Security design requirements
 
 The following are mandatory before any real private user data is stored:
@@ -63,20 +78,19 @@ IndexedDB remains the local cache and outbox. Each queued mutation records a sta
 
 The first sync implementation must not silently overwrite a cloud revision with a stale local revision. On a conflict, preserve both versions and require a deterministic merge or user choice. Avoid claiming Firestore's default last-write-wins semantics as equivalent to conflict-aware synchronization.
 
-## Required proof of concept
+## Remaining proof of concept before production integration
 
-Before committing the production backend integration:
+The local database-level gate has passed. These production-level gates remain:
 
-- Create two throwaway accounts and a minimal BikeProfile fixture.
-- Verify each account can create, list, read, update, export and delete only its own records.
-- Attempt cross-user read/write/delete by changing IDs and owner_id values.
-- Verify anonymous read/write denial.
-- Verify parent-child and AnalysisRun ownership checks.
-- Verify revision conflict behavior under two simultaneous editors.
-- Verify private file storage policies for reference images.
-- Export, delete and restore test data.
-- Measure DNS, TLS, login and CRUD latency (median and p95) from the target networks, including mainland-China mobile and fixed broadband paths where possible.
-- Record exact deployment region. Supabase region cannot be changed in place, so region selection is a migration decision, not a casual setting.
+- Run two real test accounts through the hosted Auth and Data API in separate browser sessions, using only a publishable key in the browser.
+- Verify each account can create, list, read, update, export and delete only its own records through the actual API.
+- Attempt cross-user read/write/delete and owner/source ID tampering via direct HTTP requests, not only UI controls.
+- Verify anonymous read/write denial against the hosted API.
+- Verify parent-child ownership checks and stale-write conflicts with two concurrent clients.
+- Verify account export/delete, independent backup and restore.
+- Verify private object-storage policies if calibrated reference images are introduced.
+- Measure DNS, TLS, signup/login and CRUD latency (median and p95) from the target networks, including mainland-China mobile and fixed broadband paths.
+- Record the exact deployment region and test connectivity from intended networks before choosing a paid plan. Supabase region cannot be changed in place, so region selection is a migration decision, not a casual setting.
 
 ## Cost and operational caveats
 
@@ -90,7 +104,7 @@ Prices and plan limits are snapshots, not long-term promises. Re-check before pr
 
 ## Exit criteria
 
-Supabase becomes the production backend only after all security tests pass and the measured network path is acceptable. If it cannot be reached reliably from target users' networks, compare Appwrite Singapore and self-hosted options before storing real user profiles. The domain schema and repository interface must remain exportable and portable either way.
+Supabase becomes the production backend only after the hosted API authorization tests, recovery/export checks and target-network latency checks pass. If it cannot be reached reliably from target users' networks, compare Appwrite Singapore and self-hosted options before storing real user profiles. The domain schema and repository interface must remain exportable and portable either way.
 
 ## Official references
 
