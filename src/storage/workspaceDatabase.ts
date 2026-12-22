@@ -120,7 +120,7 @@ function openRawDatabase(
         if (!database.objectStoreNames.contains(definition.store)) continue
         const store = request.transaction?.objectStore(definition.store)
         if (store && !store.indexNames.contains(definition.name)) {
-          store.createIndex(definition.name, [...definition.keyPath], {
+          store.createIndex(definition.name, Array.from(definition.keyPath), {
             unique: definition.unique,
           })
         }
