@@ -8,12 +8,14 @@ import {
   syntheticSinglePivotProfile,
 } from './fixtures/syntheticBikeProfiles'
 
-const ajv = new Ajv2020({ allErrors: true, strict: true })
-addFormats(ajv)
-
-async function loadSchema(path: string): Promise<object> {
+async function loadValidator(path: string) {
   const text = await readFile(new URL(path, import.meta.url), 'utf8')
-  return JSON.parse(text) as object
+  const schema = JSON.parse(text) as object
+  // `then.required` references a property declared in its parent schema.
+  // That is valid JSON Schema 2020-12; Ajv's strictRequired guard is narrower.
+  const ajv = new Ajv2020({ allErrors: true, strict: true, strictRequired: false })
+  addFormats(ajv)
+  return ajv.compile(schema)
 }
 
 function createRun(
@@ -35,8 +37,7 @@ function createRun(
 
 describe('portable JSON Schema contracts (draft 2020-12)', () => {
   it('validates complete Single Pivot and Four-bar Bike Profile fixtures', async () => {
-    const schema = await loadSchema('../../schemas/bike-profile.v1.schema.json')
-    const validate = ajv.compile(schema)
+    const validate = await loadValidator('../../schemas/bike-profile.v1.schema.json')
 
     for (const profile of [syntheticSinglePivotProfile, syntheticFourBarProfile]) {
       expect(
@@ -60,8 +61,7 @@ describe('portable JSON Schema contracts (draft 2020-12)', () => {
   })
 
   it('validates both Single Pivot and Four-bar AnalysisRun result branches', async () => {
-    const schema = await loadSchema('../../schemas/analysis-run.v1.schema.json')
-    const validate = ajv.compile(schema)
+    const validate = await loadValidator('../../schemas/analysis-run.v1.schema.json')
     const fixtures = [
       createRun(syntheticSinglePivotProfile, 'config-m-low', 'schema-single-pivot-run'),
       createRun(syntheticFourBarProfile, 'config-demo', 'schema-four-bar-run'),
