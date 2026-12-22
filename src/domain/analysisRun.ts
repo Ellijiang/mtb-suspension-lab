@@ -166,6 +166,9 @@ const isPositiveNumber = (value: unknown): value is number =>
 const isTimestamp = (value: unknown): value is string =>
   typeof value === 'string' && Number.isFinite(Date.parse(value))
 
+const isGitCommitSha = (value: unknown): value is string =>
+  typeof value === 'string' && /^[0-9a-f]{40}$/i.test(value)
+
 const isPoint = (value: unknown): value is Point2 =>
   isRecord(value) && isFiniteNumber(value.x) && isFiniteNumber(value.y)
 
@@ -496,7 +499,7 @@ export function validateKinematicAnalysisRun(
   const solver = value.solver
   if (!isRecord(solver) ||
     !['single-pivot-v1', 'four-bar-coupler-axle-v1'].includes(String(solver.adapterId)) ||
-    !isNonEmptyString(solver.solverRevision)) {
+    !isGitCommitSha(solver.solverRevision)) {
     issue('solver', 'Solver adapter id and exact source revision are required.')
   } else if (expectedMechanism === 'single-pivot' && solver.adapterId !== 'single-pivot-v1') {
     issue('solver.adapterId', 'Solver adapter does not match the Single Pivot input.')
@@ -576,8 +579,8 @@ export function createKinematicAnalysisRun(
   if (!isNonEmptyString(options.id) || !isNonEmptyString(options.name)) {
     return { ok: false, issues: ['Analysis Run id and name are required.'] }
   }
-  if (!isNonEmptyString(options.solverRevision)) {
-    return { ok: false, issues: ['Exact solver source revision is required for reproducibility.'] }
+  if (!isGitCommitSha(options.solverRevision)) {
+    return { ok: false, issues: ['Exact solver source revision must be a 40-character hexadecimal Git commit SHA.'] }
   }
   if (profileRevision !== null && (!Number.isInteger(profileRevision) || profileRevision < 1)) {
     return { ok: false, issues: ['Profile revision must be null or a positive integer.'] }
