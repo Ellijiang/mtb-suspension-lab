@@ -1,0 +1,299 @@
+import {
+  validateBikeProfile,
+  type BikeProfileDocument,
+  type ValidationIssue,
+} from './bikeProfile'
+import {
+  validateKinematicAnalysisRun,
+  type KinematicAnalysisRunDocument,
+  type AnalysisRunValidationIssue,
+} from './analysisRun'
+
+export type SyncEntityType = 'bike-profile' | 'analysis-run'
+
+export type SyncState =
+  | 'local-only'
+  | 'pending-upload'
+  | 'synced'
+  | 'pending-delete'
+  | 'conflict'
+  | 'blocked'
+
+export interface SyncErrorSnapshot {
+  readonly code: string
+  readonly message: string
+}
+
+export interface SyncMetadata {
+  readonly accountId: string | null
+  readonly entityType: SyncEntityType
+  readonly entityId: string
+  /** Local profile revision; AnalysisRun snapshots are immutable and use null. */
+  readonly localRevision: number | null
+  /** Remote profile revision; AnalysisRun rows do not have a mutable revision. */
+  readonly remoteRevision: number | null
+  readonly state: SyncState
+  readonly lastSyncedAt: string | null
+  readonly updatedAt: string
+  readonly lastError: SyncErrorSnapshot | null
+}
+
+interface SyncOutboxBase {
+  readonly documentType: 'mtb-suspension-lab/sync-operation'
+  readonly schemaVersion: 1
+  readonly operationId: string
+  readonly accountId: string
+  readonly enqueuedAt: string
+  readonly attemptCount: number
+  readonly nextAttemptAt: string | null
+  readonly lastError: SyncErrorSnapshot | null
+}
+
+export interface UpsertBikeProfileOperation extends SyncOutboxBase {
+  readonly entityType: 'bike-profile'
+  readonly action: 'upsert'
+  readonly entityId: string
+  readonly localRevision: number
+  /** null means insert; a positive value means update exactly that remote revision. */
+  readonly baseRemoteRevision: number | null
+  /** Immutable payload snapshot captured when the outbox operation was enqueued. */
+  readonly payload: BikeProfileDocument
+}
+
+export interface DeleteBikeProfileOperation extends SyncOutboxBase {
+  readonly entityType: 'bike-profile'
+  readonly action: 'delete'
+  readonly entityId: string
+  readonly baseRemoteRevision: number
+}
+
+export interface CreateAnalysisRunOperation extends SyncOutboxBase {
+  readonly entityType: 'analysis-run'
+  readonly action: 'create'
+  readonly entityId: string
+  /** Full immutable AnalysisRun snapshot. */
+  readonly payload: KinematicAnalysisRunDocument
+}
+
+export interface DeleteAnalysisRunOperation extends SyncOutboxBase {
+  readonly entityType: 'analysis-run'
+  readonly action: 'delete'
+  readonly entityId: string
+}
+
+export type SyncOutboxOperation =
+  | UpsertBikeProfileOperation
+  | DeleteBikeProfileOperation
+  | CreateAnalysisRunOperation
+  | DeleteAnalysisRunOperation
+
+export interface SyncValidationIssue {
+  readonly path: string
+  readonly message: string
+}
+
+export interface SyncValidationResult<T> {
+  readonly valid: boolean
+  readonly value?: T
+  readonly issues: readonly SyncValidationIssue[]
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function isOptionalTimestamp(value: unknown): value is string | null {
+  return value === null ||
+    (typeof value === 'string' && Number.isFinite(Date.parse(value)))
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0
+}
+
+function isNullablePositiveInteger(value: unknown): value is number | null {
+  return value === null || isPositiveInteger(value)
+}
+
+function isSyncError(value: unknown): value is SyncErrorSnapshot {
+  return value === null || (
+    isRecord(value) &&
+    isNonEmptyString(value.code) &&
+    isNonEmptyString(value.message)
+  )
+}
+
+function issue(path: string, message: string): SyncValidationIssue {
+  return { path, message }
+}
+
+function appendDomainIssues(
+  prefix: string,
+  issues: readonly (ValidationIssue | AnalysisRunValidationIssue)[],
+): SyncValidationIssue[] {
+  return issues.map((item) => ({
+    path: prefix + item.path,
+    message: item.message,
+  }))
+}
+
+export function validateSyncMetadata(value: unknown): SyncValidationResult<SyncMetadata> {
+  const issues: SyncValidationIssue[] = []
+  if (!isRecord(value)) {
+    return { valid: false, issues: [issue('$', 'Expected a SyncMetadata object.')] }
+  }
+
+  if (value.accountId !== null && !isNonEmptyString(value.accountId)) {
+    issues.push(issue('accountId', 'Expected a non-empty account ID or null for an unclaimed local record.'))
+  }
+  if (value.entityType !== 'bike-profile' && value.entityType !== 'analysis-run') {
+    issues.push(issue('entityType', 'Unsupported sync entity type.'))
+  }
+  if (!isNonEmptyString(value.entityId)) {
+    issues.push(issue('entityId', 'Entity ID is required.'))
+  }
+  if (!isNullablePositiveInteger(value.localRevision)) {
+    issues.push(issue('localRevision', 'Expected a positive local revision or null.'))
+  }
+  if (!isNullablePositiveInteger(value.remoteRevision)) {
+    issues.push(issue('remoteRevision', 'Expected a positive remote revision or null.'))
+  }
+  if (
+    value.state !== 'local-only' &&
+    value.state !== 'pending-upload' &&
+    value.state !== 'synced' &&
+    value.state !== 'pending-delete' &&
+    value.state !== 'conflict' &&
+    value.state !== 'blocked'
+  ) {
+    issues.push(issue('state', 'Unsupported sync state.'))
+  }
+  if (!isOptionalTimestamp(value.lastSyncedAt)) {
+    issues.push(issue('lastSyncedAt', 'Expected a valid timestamp or null.'))
+  }
+  if (typeof value.updatedAt !== 'string' || !Number.isFinite(Date.parse(value.updatedAt))) {
+    issues.push(issue('updatedAt', 'Expected a valid updatedAt timestamp.'))
+  }
+  if (!isSyncError(value.lastError)) {
+    issues.push(issue('lastError', 'Expected a structured error snapshot or null.'))
+  }
+
+  if (value.entityType === 'bike-profile' && value.localRevision !== null &&
+    !isPositiveInteger(value.localRevision)) {
+    issues.push(issue('localRevision', 'Bike Profile metadata requires a positive local revision.'))
+  }
+  if (value.entityType === 'analysis-run' &&
+    (value.localRevision !== null || value.remoteRevision !== null)) {
+    issues.push(issue('$', 'AnalysisRun snapshots are immutable and do not use local or remote revisions.'))
+  }
+  if (value.accountId === null && value.state !== 'local-only') {
+    issues.push(issue('accountId', 'An unclaimed local record cannot enter an account sync state.'))
+  }
+  if (value.state === 'local-only' &&
+    (value.accountId !== null || value.remoteRevision !== null || value.lastSyncedAt !== null)) {
+    issues.push(issue('state', 'local-only metadata must not claim an account or remote synchronization.'))
+  }
+  if (value.state === 'synced') {
+    if (value.accountId === null || value.lastSyncedAt === null) {
+      issues.push(issue('state', 'synced metadata requires an account and lastSyncedAt timestamp.'))
+    }
+    if (value.entityType === 'bike-profile' && value.remoteRevision === null) {
+      issues.push(issue('remoteRevision', 'A synced Bike Profile requires a remote revision.'))
+    }
+  }
+  if (value.state === 'pending-delete' && value.accountId === null) {
+    issues.push(issue('state', 'A pending remote delete requires an account owner.'))
+  }
+  if (value.state === 'blocked' && value.lastError === null) {
+    issues.push(issue('lastError', 'A blocked operation requires a diagnostic error.'))
+  }
+
+  if (issues.length > 0) return { valid: false, issues }
+  return { valid: true, value: value as unknown as SyncMetadata, issues: [] }
+}
+
+export function validateSyncOutboxOperation(
+  value: unknown,
+): SyncValidationResult<SyncOutboxOperation> {
+  const issues: SyncValidationIssue[] = []
+  if (!isRecord(value)) {
+    return { valid: false, issues: [issue('$', 'Expected a SyncOutboxOperation object.')] }
+  }
+
+  if (value.documentType !== 'mtb-suspension-lab/sync-operation') {
+    issues.push(issue('documentType', 'Unsupported sync operation document type.'))
+  }
+  if (value.schemaVersion !== 1) {
+    issues.push(issue('schemaVersion', 'Only sync operation schema version 1 is supported.'))
+  }
+  if (!isNonEmptyString(value.operationId)) {
+    issues.push(issue('operationId', 'Operation ID is required.'))
+  }
+  if (!isNonEmptyString(value.accountId)) {
+    issues.push(issue('accountId', 'Outbox operations must belong to a signed-in account.'))
+  }
+  if (!isNonEmptyString(value.entityId)) {
+    issues.push(issue('entityId', 'Entity ID is required.'))
+  }
+  if (typeof value.enqueuedAt !== 'string' || !Number.isFinite(Date.parse(value.enqueuedAt))) {
+    issues.push(issue('enqueuedAt', 'Expected a valid enqueue timestamp.'))
+  }
+  if (!Number.isInteger(value.attemptCount) || typeof value.attemptCount !== 'number' || value.attemptCount < 0) {
+    issues.push(issue('attemptCount', 'Attempt count must be a non-negative integer.'))
+  }
+  if (!isOptionalTimestamp(value.nextAttemptAt)) {
+    issues.push(issue('nextAttemptAt', 'Expected a retry timestamp or null.'))
+  }
+  if (!isSyncError(value.lastError)) {
+    issues.push(issue('lastError', 'Expected a structured error snapshot or null.'))
+  }
+
+  if (value.entityType === 'bike-profile' && value.action === 'upsert') {
+    if (!isPositiveInteger(value.localRevision)) {
+      issues.push(issue('localRevision', 'Profile upsert requires a positive local revision.'))
+    }
+    if (!isNullablePositiveInteger(value.baseRemoteRevision)) {
+      issues.push(issue('baseRemoteRevision', 'Profile upsert base revision must be null or positive.'))
+    }
+    const validation = validateBikeProfile(value.payload)
+    if (!validation.valid) {
+      issues.push(...appendDomainIssues('payload.', validation.issues))
+    } else if (value.payload.id !== value.entityId) {
+      issues.push(issue('payload.id', 'Profile payload ID must match entityId.'))
+    }
+  } else if (value.entityType === 'bike-profile' && value.action === 'delete') {
+    if (!isPositiveInteger(value.baseRemoteRevision)) {
+      issues.push(issue('baseRemoteRevision', 'Profile delete requires the last known remote revision.'))
+    }
+  } else if (value.entityType === 'analysis-run' && value.action === 'create') {
+    const validation = validateKinematicAnalysisRun(value.payload)
+    if (!validation.valid) {
+      issues.push(...appendDomainIssues('payload.', validation.issues))
+    } else if (value.payload.id !== value.entityId) {
+      issues.push(issue('payload.id', 'AnalysisRun payload ID must match entityId.'))
+    }
+  } else if (value.entityType === 'analysis-run' && value.action === 'delete') {
+    // AnalysisRun IDs are immutable; deletion addresses only the exact saved ID.
+  } else {
+    issues.push(issue('$', 'Action is not valid for this entity type.'))
+  }
+
+  if (issues.length > 0) return { valid: false, issues }
+  return { valid: true, value: value as unknown as SyncOutboxOperation, issues: [] }
+}
+
+export function syncOperationKey(operation: SyncOutboxOperation): string {
+  return operation.operationId
+}
+
+export function syncEntityKey(metadata: SyncMetadata): string {
+  return [
+    metadata.accountId ?? 'unclaimed-local',
+    metadata.entityType,
+    metadata.entityId,
+  ].join(':')
+}
