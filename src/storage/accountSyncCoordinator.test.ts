@@ -21,7 +21,6 @@ import {
 } from './indexedDbAccountWorkspaceRepository'
 import {
   SupabaseAccountMismatchError,
-  SupabaseSessionRequiredError,
 } from './supabaseRestClient'
 import type {
   SupabaseSessionProvider,
