@@ -271,6 +271,7 @@ export class AccountSyncCoordinator {
               remoteRuns,
               this.now().toISOString(),
             )
+            conflicts += pullSummary.detectedConflicts
             pullSucceeded = true
           } catch (error) {
             if (error instanceof SupabaseAccountMismatchError) throw error
