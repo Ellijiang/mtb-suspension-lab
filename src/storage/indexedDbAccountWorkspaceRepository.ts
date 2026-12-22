@@ -3233,7 +3233,13 @@ export class IndexedDbAccountWorkspaceRepository {
             const metaId = metadataKey(accountId, 'bike-profile', entityId)
             const metadata = metadataById.get(metaId)
             if (!metadata) throw new Error('Local Bike Profile is missing sync metadata: ' + entityId)
-            if (metadata.state === 'synced' || metadata.state === 'pending-delete') {
+            if (
+              metadata.state === 'synced' ||
+              (metadata.state === 'pending-delete' && metadata.remoteRevision !== null)
+            ) {
+              // A pending-delete profile with no remote revision may still
+              // need to be created so queued dependent AnalysisRuns can retain
+              // their original source identity before the delete is sent.
               profiles.delete(local.id)
               metadataStore.delete(metaId)
               for (const item of operationsByEntity.get(metaId) ?? []) outbox.delete(item.id)
@@ -3314,7 +3320,13 @@ export class IndexedDbAccountWorkspaceRepository {
             const metaId = metadataKey(accountId, 'analysis-run', entityId)
             const metadata = metadataById.get(metaId)
             if (!metadata) throw new Error('Local AnalysisRun is missing sync metadata: ' + entityId)
-            if (metadata.state === 'synced' || metadata.state === 'pending-delete') {
+            if (
+              metadata.state === 'synced' ||
+              (metadata.state === 'pending-delete' && metadata.lastSyncedAt !== null)
+            ) {
+              // An unsynced create followed by a local delete is still sent in
+              // order as create -> delete. Only a confirmed remote snapshot
+              // absence may retire a previously synchronized AnalysisRun.
               runs.delete(local.id)
               metadataStore.delete(metaId)
               for (const item of operationsByEntity.get(metaId) ?? []) outbox.delete(item.id)
