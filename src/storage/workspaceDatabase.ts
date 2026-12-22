@@ -1,5 +1,5 @@
 export const WORKSPACE_DATABASE_NAME = 'mtb-suspension-lab-workspace'
-export const WORKSPACE_DATABASE_VERSION = 3
+export const WORKSPACE_DATABASE_VERSION = 4
 
 export const WORKSPACE_STORES = {
   bikeProfiles: 'bike-profiles',
@@ -66,19 +66,19 @@ const WORKSPACE_INDEXES = [
   {
     store: WORKSPACE_STORES.syncMetadata,
     name: 'by-account-entity',
-    keyPath: ['accountId', 'entityType', 'entityId'],
+    keyPath: ['metadata.accountId', 'metadata.entityType', 'metadata.entityId'],
     unique: true,
   },
   {
     store: WORKSPACE_STORES.syncOutbox,
     name: 'by-account-enqueued',
-    keyPath: ['accountId', 'enqueuedAt'],
+    keyPath: ['operation.accountId', 'operation.enqueuedAt'],
     unique: false,
   },
   {
     store: WORKSPACE_STORES.syncOutbox,
     name: 'by-account-next-attempt',
-    keyPath: ['accountId', 'nextAttemptAt'],
+    keyPath: ['operation.accountId', 'operation.nextAttemptAt'],
     unique: false,
   },
   {
