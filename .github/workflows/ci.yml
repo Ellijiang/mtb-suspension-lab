@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 0.7.0-engineering-foundation]
+    branches: [main, 0.7.0-engineering-foundation, 0.8.0-domain-foundation]
   pull_request:
     branches: [main]
 
