@@ -76,7 +76,11 @@ describe('AnalysisRun JSON exchange', () => {
     expect(schema.properties?.documentType?.const).toBe('mtb-suspension-lab/analysis-run')
     expect(schema.properties?.schemaVersion?.const).toBe(1)
     expect(schema.properties?.solver?.properties?.solverRevision?.pattern)
-      .toBe('^[0-9a-fA-F]{40})
+      .toBe('^[0-9a-fA-F]{40}
+  })
+
+})
+)
   })
 
 })
