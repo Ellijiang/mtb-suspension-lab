@@ -1,0 +1,1033 @@
+import {
+  validateBikeProfile,
+  type BikeProfileDocument,
+} from '../domain/bikeProfile'
+import {
+  validateKinematicAnalysisRun,
+  type KinematicAnalysisRunDocument,
+} from '../domain/analysisRun'
+import {
+  BikeProfileRevisionConflictError,
+  InvalidBikeProfileRecordError,
+} from './bikeProfileRepository'
+import {
+  AnalysisRunAlreadyExistsError,
+  InvalidAnalysisRunRecordError,
+} from './analysisRunRepository'
+import {
+  syncEntityKey,
+  validateSyncMetadata,
+  validateSyncOutboxOperation,
+} from '../domain/sync'
+import type {
+  SyncErrorSnapshot,
+  SyncMetadata,
+  SyncOutboxOperation,
+  SyncState,
+  SyncEntityType,
+} from '../domain/sync'
+import { openWorkspaceDatabase, WORKSPACE_DATABASE_NAME, WORKSPACE_STORES } from './workspaceDatabase'
+
+interface AccountBikeProfileRecord {
+  readonly id: string
+  readonly accountId: string
+  readonly entityId: string
+  readonly profile: BikeProfileDocument
+  readonly revision: number
+  readonly savedAt: string
+}
+
+interface AccountAnalysisRunRecord {
+  readonly id: string
+  readonly accountId: string
+  readonly entityId: string
+  readonly run: KinematicAnalysisRunDocument
+  readonly savedAt: string
+}
+
+interface StoredSyncMetadata {
+  readonly id: string
+  readonly metadata: SyncMetadata
+}
+
+interface StoredSyncOperation {
+  readonly id: string
+  readonly operation: SyncOutboxOperation
+}
+
+export interface AccountStoredBikeProfile {
+  readonly accountId: string
+  readonly profile: BikeProfileDocument
+  readonly revision: number
+  readonly savedAt: string
+  readonly sync: SyncMetadata
+}
+
+export interface AccountStoredAnalysisRun {
+  readonly accountId: string
+  readonly run: KinematicAnalysisRunDocument
+  readonly savedAt: string
+  readonly sync: SyncMetadata
+}
+
+export type SyncFailureKind = 'transient' | 'conflict' | 'blocked'
+
+export class AccountWorkspaceDependencyError extends Error {
+  constructor(
+    readonly entityType: SyncEntityType,
+    readonly entityId: string,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'AccountWorkspaceDependencyError'
+  }
+}
+
+export class AccountWorkspaceRecordNotFoundError extends Error {
+  constructor(
+    readonly entityType: SyncEntityType,
+    readonly entityId: string,
+  ) {
+    super('Account workspace record not found: ' + entityType + '/' + entityId)
+    this.name = 'AccountWorkspaceRecordNotFoundError'
+  }
+}
+
+export interface IndexedDbAccountWorkspaceOptions {
+  readonly databaseName?: string
+  readonly idFactory?: (prefix: string) => string
+}
+
+const cloneJson = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+
+const defaultIdFactory = (prefix: string) => {
+  const randomId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)
+  return prefix + '-' + randomId
+}
+
+function profileCacheKey(accountId: string, profileId: string): string {
+  return JSON.stringify([accountId, 'bike-profile', profileId])
+}
+
+function analysisCacheKey(accountId: string, runId: string): string {
+  return JSON.stringify([accountId, 'analysis-run', runId])
+}
+
+function metadataKey(accountId: string, entityType: SyncEntityType, entityId: string): string {
+  return syncEntityKey({
+    accountId,
+    entityType,
+    entityId,
+    localRevision: entityType === 'bike-profile' ? 1 : null,
+    remoteRevision: null,
+    state: 'local-only',
+    lastSyncedAt: null,
+    updatedAt: new Date(0).toISOString(),
+    lastError: null,
+  })
+}
+
+function requireAccountId(accountId: string): void {
+  if (typeof accountId !== 'string' || accountId.trim().length === 0) {
+    throw new TypeError('An authenticated non-empty account ID is required.')
+  }
+}
+
+function isAccountBikeProfileRecord(value: unknown): value is AccountBikeProfileRecord {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const row = value as Record<string, unknown>
+  const validation = validateBikeProfile(row.profile)
+  return typeof row.id === 'string' &&
+    typeof row.accountId === 'string' &&
+    typeof row.entityId === 'string' &&
+    row.entityId === row.profile && // narrowed below by explicit object validation
+    false
+}
+
+function decodeAccountBikeProfile(
+  value: unknown,
+  expectedAccountId: string,
+): AccountStoredBikeProfile {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new InvalidBikeProfileRecordError('unknown', [
+      { path: '$', message: 'Expected an account-scoped Bike Profile cache record.' },
+    ])
+  }
+  const row = value as Record<string, unknown>
+  const validation = validateBikeProfile(row.profile)
+  const profile = row.profile as Record<string, unknown> | null
+  const syncValidation = validateSyncMetadata(row.sync)
+  if (
+    !validation.valid ||
+    !syncValidation.valid ||
+    typeof row.id !== 'string' ||
+    row.accountId !== expectedAccountId ||
+    typeof row.entityId !== 'string' ||
+    !profile ||
+    profile.id !== row.entityId ||
+    row.id !== profileCacheKey(expectedAccountId, row.entityId) ||
+    !Number.isInteger(row.revision) ||
+    typeof row.revision !== 'number' ||
+    row.revision < 1 ||
+    typeof row.savedAt !== 'string' ||
+    !Number.isFinite(Date.parse(row.savedAt)) ||
+    syncValidation.value?.accountId !== expectedAccountId ||
+    syncValidation.value?.entityType !== 'bike-profile' ||
+    syncValidation.value?.entityId !== row.entityId ||
+    syncValidation.value?.localRevision !== row.revision
+  ) {
+    throw new InvalidBikeProfileRecordError(
+      typeof row.entityId === 'string' ? row.entityId : 'unknown',
+      validation.issues.length > 0
+        ? validation.issues
+        : [{ path: '$', message: 'Account cache columns and sync metadata do not match the Bike Profile.' }],
+    )
+  }
+
+  return {
+    accountId: expectedAccountId,
+    profile: row.profile as BikeProfileDocument,
+    revision: row.revision,
+    savedAt: row.savedAt,
+    sync: syncValidation.value,
+  }
+}
+
+function decodeAccountAnalysisRun(
+  value: unknown,
+  expectedAccountId: string,
+): AccountStoredAnalysisRun {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new InvalidAnalysisRunRecordError('unknown', [
+      { path: '$', message: 'Expected an account-scoped AnalysisRun cache record.' },
+    ])
+  }
+  const row = value as Record<string, unknown>
+  const validation = validateKinematicAnalysisRun(row.run)
+  const syncValidation = validateSyncMetadata(row.sync)
+  const run = row.run as Record<string, unknown> | null
+  if (
+    !validation.valid ||
+    !syncValidation.valid ||
+    typeof row.id !== 'string' ||
+    row.accountId !== expectedAccountId ||
+    typeof row.entityId !== 'string' ||
+    !run ||
+    run.id !== row.entityId ||
+    row.id !== analysisCacheKey(expectedAccountId, row.entityId) ||
+    typeof row.savedAt !== 'string' ||
+    !Number.isFinite(Date.parse(row.savedAt)) ||
+    syncValidation.value?.accountId !== expectedAccountId ||
+    syncValidation.value?.entityType !== 'analysis-run' ||
+    syncValidation.value?.entityId !== row.entityId ||
+    syncValidation.value?.localRevision !== null ||
+    syncValidation.value?.remoteRevision !== null
+  ) {
+    throw new InvalidAnalysisRunRecordError(
+      typeof row.entityId === 'string' ? row.entityId : 'unknown',
+      validation.issues.length > 0
+        ? validation.issues
+        : [{ path: '$', message: 'Account cache columns and sync metadata do not match the AnalysisRun.' }],
+    )
+  }
+  return {
+    accountId: expectedAccountId,
+    run: row.run as KinematicAnalysisRunDocument,
+    savedAt: row.savedAt,
+    sync: syncValidation.value,
+  }
+}
+
+function makeSyncMetadata(input: SyncMetadata): SyncMetadata {
+  const result = validateSyncMetadata(input)
+  if (!result.valid || !result.value) {
+    throw new TypeError('Invalid sync metadata: ' + result.issues.map((item) =>
+      item.path + ' ' + item.message,
+    ).join('; '))
+  }
+  return result.value
+}
+
+function validateOperation(operation: SyncOutboxOperation): SyncOutboxOperation {
+  const result = validateSyncOutboxOperation(operation)
+  if (!result.valid || !result.value) {
+    throw new TypeError('Invalid sync outbox operation: ' + result.issues.map((item) =>
+      item.path + ' ' + item.message,
+    ).join('; '))
+  }
+  return result.value
+}
+
+function makeOperationId(factory: (prefix: string) => string): string {
+  return factory('sync')
+}
+
+function isMatchingOperation(
+  operation: SyncOutboxOperation,
+  accountId: string,
+  entityType: SyncEntityType,
+  entityId: string,
+): boolean {
+  return operation.accountId === accountId &&
+    operation.entityType === entityType &&
+    operation.entityId === entityId
+}
+
+function operationPriority(operation: SyncOutboxOperation): number {
+  if (operation.entityType === 'bike-profile' && operation.action === 'upsert') return 0
+  if (operation.entityType === 'analysis-run' && operation.action === 'create') return 1
+  if (operation.entityType === 'analysis-run' && operation.action === 'delete') return 2
+  return 3
+}
+
+export class IndexedDbAccountWorkspaceRepository {
+  private databasePromise: Promise<IDBDatabase> | null = null
+  private readonly databaseName: string
+  private readonly idFactory: (prefix: string) => string
+
+  constructor(options: IndexedDbAccountWorkspaceOptions = {}) {
+    this.databaseName = options.databaseName ?? WORKSPACE_DATABASE_NAME
+    this.idFactory = options.idFactory ?? defaultIdFactory
+  }
+
+  private openDatabase(): Promise<IDBDatabase> {
+    if (this.databasePromise) return this.databasePromise
+    this.databasePromise = openWorkspaceDatabase(this.databaseName)
+    return this.databasePromise
+  }
+
+  /**
+   * Account-owned Bike Profile writes, metadata and an immutable outbox
+   * payload are committed in one IndexedDB transaction.
+   */
+  async saveBikeProfile(
+    profile: BikeProfileDocument,
+    expectedLocalRevision: number | null,
+    accountId: string,
+  ): Promise<AccountStoredBikeProfile> {
+    requireAccountId(accountId)
+    const validation = validateBikeProfile(profile)
+    if (!validation.valid) {
+      throw new InvalidBikeProfileRecordError(profile.id || 'unknown', validation.issues)
+    }
+    if (expectedLocalRevision !== null &&
+      (!Number.isInteger(expectedLocalRevision) || expectedLocalRevision < 1)) {
+      throw new RangeError('Expected local revision must be null or a positive integer.')
+    }
+
+    const database = await this.openDatabase()
+    const profileKey = profileCacheKey(accountId, profile.id)
+    const metaId = metadataKey(accountId, 'bike-profile', profile.id)
+    const now = new Date().toISOString()
+    const operationId = makeOperationId(this.idFactory)
+
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction([
+        WORKSPACE_STORES.accountBikeProfiles,
+        WORKSPACE_STORES.syncMetadata,
+        WORKSPACE_STORES.syncOutbox,
+      ], 'readwrite')
+      const profiles = transaction.objectStore(WORKSPACE_STORES.accountBikeProfiles)
+      const metadataStore = transaction.objectStore(WORKSPACE_STORES.syncMetadata)
+      const outbox = transaction.objectStore(WORKSPACE_STORES.syncOutbox)
+
+      const profileRequest = profiles.get(profileKey)
+      const metadataRequest = metadataStore.get(metaId)
+      const outboxRequest = outbox.getAll()
+
+      let pending = 3
+      let existingProfile: AccountBikeProfileRecord | null = null
+      let existingMetadata: SyncMetadata | null = null
+      let existingOperations: StoredSyncOperation[] = []
+      let result: AccountStoredBikeProfile | null = null
+      let failure: Error | null = null
+      let writesStarted = false
+
+      const fail = (error: Error) => {
+        if (failure) return
+        failure = error
+        try { transaction.abort() } catch { /* transaction may already be inactive */ }
+      }
+
+      const maybeWrite = () => {
+        if (pending !== 0 || writesStarted || failure) return
+        writesStarted = true
+
+        const actualRevision = existingProfile?.revision ?? null
+        if (actualRevision !== expectedLocalRevision) {
+          fail(new BikeProfileRevisionConflictError(
+            profile.id,
+            expectedLocalRevision,
+            actualRevision,
+          ))
+          return
+        }
+
+        if (existingMetadata && existingMetadata.accountId !== accountId) {
+          fail(new Error('Account ownership mismatch in local sync metadata.'))
+          return
+        }
+
+        const localRevision = actualRevision === null ? 1 : actualRevision + 1
+        const remoteRevision = existingMetadata?.remoteRevision ?? null
+        const storedAt = now
+        const operation: SyncOutboxOperation = validateOperation({
+          documentType: 'mtb-suspension-lab/sync-operation',
+          schemaVersion: 1,
+          operationId,
+          accountId,
+          enqueuedAt: now,
+          attemptCount: 0,
+          nextAttemptAt: null,
+          lastError: null,
+          entityType: 'bike-profile',
+          action: 'upsert',
+          entityId: profile.id,
+          localRevision,
+          baseRemoteRevision: remoteRevision,
+          payload: cloneJson(profile),
+        })
+
+        const metadata = makeSyncMetadata({
+          accountId,
+          entityType: 'bike-profile',
+          entityId: profile.id,
+          localRevision,
+          remoteRevision,
+          state: 'pending-upload',
+          lastSyncedAt: existingMetadata?.lastSyncedAt ?? null,
+          updatedAt: now,
+          lastError: null,
+        })
+
+        const record: AccountBikeProfileRecord = {
+          id: profileKey,
+          accountId,
+          entityId: profile.id,
+          profile: cloneJson(profile),
+          revision: localRevision,
+          savedAt: storedAt,
+        }
+        profiles.put(record)
+        metadataStore.put({ id: metaId, metadata } satisfies StoredSyncMetadata)
+
+        for (const item of existingOperations) {
+          if (isMatchingOperation(item.operation, accountId, 'bike-profile', profile.id)) {
+            outbox.delete(item.id)
+          }
+        }
+        outbox.add({ id: operationId, operation } satisfies StoredSyncOperation)
+
+        result = {
+          accountId,
+          profile: record.profile,
+          revision: localRevision,
+          savedAt: storedAt,
+          sync: metadata,
+        }
+      }
+
+      const complete = () => {
+        pending -= 1
+        maybeWrite()
+      }
+
+      profileRequest.onsuccess = () => {
+        const value = profileRequest.result as unknown
+        if (value !== undefined) {
+          try {
+            const decoded = decodeAccountBikeProfile(value, accountId)
+            existingProfile = {
+              id: profileKey,
+              accountId,
+              entityId: profile.id,
+              profile: decoded.profile,
+              revision: decoded.revision,
+              savedAt: decoded.savedAt,
+            }
+          } catch (error) {
+            fail(error instanceof Error ? error : new Error(String(error)))
+          }
+        }
+        complete()
+      }
+      metadataRequest.onsuccess = () => {
+        const value = metadataRequest.result as unknown
+        if (value !== undefined) {
+          const wrapper = value as StoredSyncMetadata
+          const metaValidation = validateSyncMetadata(wrapper.metadata)
+          if (wrapper.id !== metaId || !metaValidation.valid || !metaValidation.value) {
+            fail(new Error('Stored sync metadata failed validation before profile update.'))
+          } else {
+            existingMetadata = metaValidation.value
+          }
+        }
+        complete()
+      }
+      outboxRequest.onsuccess = () => {
+        const values = outboxRequest.result as unknown[]
+        for (const value of values) {
+          if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
+          const wrapper = value as Record<string, unknown>
+          const opValidation = validateSyncOutboxOperation(wrapper.operation)
+          if (typeof wrapper.id !== 'string' || !opValidation.valid || !opValidation.value) {
+            fail(new Error('Stored sync outbox contains a malformed operation.'))
+            break
+          }
+          existingOperations.push({
+            id: wrapper.id,
+            operation: opValidation.value,
+          })
+        }
+        complete()
+      }
+
+      profileRequest.onerror = () => fail(profileRequest.error ?? new Error('Unable to read account Bike Profile.'))
+      metadataRequest.onerror = () => fail(metadataRequest.error ?? new Error('Unable to read profile sync metadata.'))
+      outboxRequest.onerror = () => fail(outboxRequest.error ?? new Error('Unable to read sync outbox.'))
+      transaction.oncomplete = () => {
+        if (result) resolve(result)
+        else reject(failure ?? new Error('Account profile save completed without a result.'))
+      }
+      transaction.onerror = () => reject(failure ?? transaction.error ?? new Error('Account profile save failed.'))
+      transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('Account profile save was aborted.'))
+    })
+  }
+
+  async createAnalysisRun(
+    run: KinematicAnalysisRunDocument,
+    accountId: string,
+  ): Promise<AccountStoredAnalysisRun> {
+    requireAccountId(accountId)
+    const validation = validateKinematicAnalysisRun(run)
+    if (!validation.valid) {
+      throw new InvalidAnalysisRunRecordError(run.id || 'unknown', validation.issues)
+    }
+
+    const database = await this.openDatabase()
+    const analysisKey = analysisCacheKey(accountId, run.id)
+    const metaId = metadataKey(accountId, 'analysis-run', run.id)
+    const now = new Date().toISOString()
+    const operationId = makeOperationId(this.idFactory)
+    const profileKey = run.source.profileId === null
+      ? null
+      : profileCacheKey(accountId, run.source.profileId)
+
+    return new Promise((resolve, reject) => {
+      const stores = [
+        WORKSPACE_STORES.accountAnalysisRuns,
+        WORKSPACE_STORES.syncMetadata,
+        WORKSPACE_STORES.syncOutbox,
+        ...(profileKey ? [WORKSPACE_STORES.accountBikeProfiles] : []),
+      ]
+      const transaction = database.transaction(stores, 'readwrite')
+      const analysisStore = transaction.objectStore(WORKSPACE_STORES.accountAnalysisRuns)
+      const metadataStore = transaction.objectStore(WORKSPACE_STORES.syncMetadata)
+      const outbox = transaction.objectStore(WORKSPACE_STORES.syncOutbox)
+
+      const analysisRequest = analysisStore.get(analysisKey)
+      const metadataRequest = metadataStore.get(metaId)
+      const outboxRequest = outbox.getAll()
+      const profileRequest = profileKey
+        ? transaction.objectStore(WORKSPACE_STORES.accountBikeProfiles).get(profileKey)
+        : null
+
+      let pending = profileRequest ? 4 : 3
+      let existingMetadata: SyncMetadata | null = null
+      let existingOperations: StoredSyncOperation[] = []
+      let sourceProfileExists = profileKey === null
+      let result: AccountStoredAnalysisRun | null = null
+      let failure: Error | null = null
+      let writesStarted = false
+
+      const fail = (error: Error) => {
+        if (failure) return
+        failure = error
+        try { transaction.abort() } catch { /* transaction may already be inactive */ }
+      }
+
+      const maybeWrite = () => {
+        if (pending !== 0 || writesStarted || failure) return
+        writesStarted = true
+
+        if (!sourceProfileExists) {
+          fail(new AccountWorkspaceDependencyError(
+            'bike-profile',
+            run.source.profileId ?? 'unknown',
+            'An AnalysisRun can only be queued under an account after its source Bike Profile has been explicitly added to that account workspace.',
+          ))
+          return
+        }
+
+        if (existingMetadata) {
+          fail(new AnalysisRunAlreadyExistsError(run.id))
+          return
+        }
+
+        const operation: SyncOutboxOperation = validateOperation({
+          documentType: 'mtb-suspension-lab/sync-operation',
+          schemaVersion: 1,
+          operationId,
+          accountId,
+          enqueuedAt: now,
+          attemptCount: 0,
+          nextAttemptAt: null,
+          lastError: null,
+          entityType: 'analysis-run',
+          action: 'create',
+          entityId: run.id,
+          payload: cloneJson(run),
+        })
+
+        const metadata = makeSyncMetadata({
+          accountId,
+          entityType: 'analysis-run',
+          entityId: run.id,
+          localRevision: null,
+          remoteRevision: null,
+          state: 'pending-upload',
+          lastSyncedAt: null,
+          updatedAt: now,
+          lastError: null,
+        })
+        const record: AccountAnalysisRunRecord = {
+          id: analysisKey,
+          accountId,
+          entityId: run.id,
+          run: cloneJson(run),
+          savedAt: now,
+        }
+
+        analysisStore.add(record)
+        metadataStore.add({ id: metaId, metadata } satisfies StoredSyncMetadata)
+        for (const item of existingOperations) {
+          if (isMatchingOperation(item.operation, accountId, 'analysis-run', run.id)) {
+            outbox.delete(item.id)
+          }
+        }
+        outbox.add({ id: operationId, operation } satisfies StoredSyncOperation)
+
+        result = {
+          accountId,
+          run: record.run,
+          savedAt: record.savedAt,
+          sync: metadata,
+        }
+      }
+
+      const complete = () => {
+        pending -= 1
+        maybeWrite()
+      }
+
+      analysisRequest.onsuccess = () => {
+        if (analysisRequest.result !== undefined) {
+          fail(new AnalysisRunAlreadyExistsError(run.id))
+        }
+        complete()
+      }
+      metadataRequest.onsuccess = () => {
+        const value = metadataRequest.result as unknown
+        if (value !== undefined) {
+          const wrapper = value as StoredSyncMetadata
+          const metaValidation = validateSyncMetadata(wrapper.metadata)
+          if (wrapper.id !== metaId || !metaValidation.valid || !metaValidation.value) {
+            fail(new Error('Stored sync metadata failed validation before AnalysisRun creation.'))
+          } else {
+            existingMetadata = metaValidation.value
+          }
+        }
+        complete()
+      }
+      outboxRequest.onsuccess = () => {
+        for (const value of outboxRequest.result as unknown[]) {
+          if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
+          const wrapper = value as Record<string, unknown>
+          const opValidation = validateSyncOutboxOperation(wrapper.operation)
+          if (typeof wrapper.id !== 'string' || !opValidation.valid || !opValidation.value) {
+            fail(new Error('Stored sync outbox contains a malformed operation.'))
+            break
+          }
+          existingOperations.push({ id: wrapper.id, operation: opValidation.value })
+        }
+        complete()
+      }
+      if (profileRequest) {
+        profileRequest.onsuccess = () => {
+          if (profileRequest.result !== undefined) {
+            const row = profileRequest.result as Record<string, unknown>
+            sourceProfileExists = row.accountId === accountId &&
+              row.entityId === run.source.profileId &&
+              row.id === profileKey
+          }
+          complete()
+        }
+        profileRequest.onerror = () => fail(
+          profileRequest.error ?? new Error('Unable to verify AnalysisRun source Bike Profile.'),
+        )
+      }
+
+      analysisRequest.onerror = () => fail(analysisRequest.error ?? new Error('Unable to check duplicate AnalysisRun.'))
+      metadataRequest.onerror = () => fail(metadataRequest.error ?? new Error('Unable to read AnalysisRun sync metadata.'))
+      outboxRequest.onerror = () => fail(outboxRequest.error ?? new Error('Unable to read sync outbox.'))
+      transaction.oncomplete = () => {
+        if (result) resolve(result)
+        else reject(failure ?? new Error('Account AnalysisRun creation completed without a result.'))
+      }
+      transaction.onerror = () => reject(failure ?? transaction.error ?? new Error('Account AnalysisRun creation failed.'))
+      transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('Account AnalysisRun creation was aborted.'))
+    })
+  }
+
+  async getBikeProfile(accountId: string, profileId: string): Promise<AccountStoredBikeProfile | null> {
+    requireAccountId(accountId)
+    const database = await this.openDatabase()
+    const key = profileCacheKey(accountId, profileId)
+    return new Promise((resolve, reject) => {
+      const request = database.transaction(WORKSPACE_STORES.accountBikeProfiles, 'readonly')
+        .objectStore(WORKSPACE_STORES.accountBikeProfiles).get(key)
+      request.onsuccess = () => {
+        try {
+          resolve(request.result === undefined
+            ? null
+            : decodeAccountBikeProfile(request.result, accountId))
+        } catch (error) {
+          reject(error)
+        }
+      }
+      request.onerror = () => reject(request.error ?? new Error('Unable to load account Bike Profile.'))
+    })
+  }
+
+  async listBikeProfiles(accountId: string): Promise<readonly AccountStoredBikeProfile[]> {
+    requireAccountId(accountId)
+    const database = await this.openDatabase()
+    return new Promise((resolve, reject) => {
+      const request = database.transaction(WORKSPACE_STORES.accountBikeProfiles, 'readonly')
+        .objectStore(WORKSPACE_STORES.accountBikeProfiles).getAll()
+      request.onsuccess = () => {
+        try {
+          const records = (request.result as unknown[])
+            .filter((value) => typeof value === 'object' && value !== null &&
+              (value as Record<string, unknown>).accountId === accountId)
+            .map((value) => decodeAccountBikeProfile(value, accountId))
+            .filter((value) => value.sync.state !== 'pending-delete')
+          records.sort((a, b) => b.profile.updatedAt.localeCompare(a.profile.updatedAt))
+          resolve(records)
+        } catch (error) {
+          reject(error)
+        }
+      }
+      request.onerror = () => reject(request.error ?? new Error('Unable to list account Bike Profiles.'))
+    })
+  }
+
+  async getAnalysisRun(accountId: string, runId: string): Promise<AccountStoredAnalysisRun | null> {
+    requireAccountId(accountId)
+    const database = await this.openDatabase()
+    const key = analysisCacheKey(accountId, runId)
+    return new Promise((resolve, reject) => {
+      const request = database.transaction(WORKSPACE_STORES.accountAnalysisRuns, 'readonly')
+        .objectStore(WORKSPACE_STORES.accountAnalysisRuns).get(key)
+      request.onsuccess = () => {
+        try {
+          resolve(request.result === undefined
+            ? null
+            : decodeAccountAnalysisRun(request.result, accountId))
+        } catch (error) {
+          reject(error)
+        }
+      }
+      request.onerror = () => reject(request.error ?? new Error('Unable to load account AnalysisRun.'))
+    })
+  }
+
+  async listAnalysisRuns(accountId: string): Promise<readonly AccountStoredAnalysisRun[]> {
+    requireAccountId(accountId)
+    const database = await this.openDatabase()
+    return new Promise((resolve, reject) => {
+      const request = database.transaction(WORKSPACE_STORES.accountAnalysisRuns, 'readonly')
+        .objectStore(WORKSPACE_STORES.accountAnalysisRuns).getAll()
+      request.onsuccess = () => {
+        try {
+          const records = (request.result as unknown[])
+            .filter((value) => typeof value === 'object' && value !== null &&
+              (value as Record<string, unknown>).accountId === accountId)
+            .map((value) => decodeAccountAnalysisRun(value, accountId))
+            .filter((value) => value.sync.state !== 'pending-delete')
+          records.sort((a, b) => b.run.createdAt.localeCompare(a.run.createdAt))
+          resolve(records)
+        } catch (error) {
+          reject(error)
+        }
+      }
+      request.onerror = () => reject(request.error ?? new Error('Unable to list account AnalysisRuns.'))
+    })
+  }
+
+  async getSyncMetadata(
+    accountId: string,
+    entityType: SyncEntityType,
+    entityId: string,
+  ): Promise<SyncMetadata | null> {
+    requireAccountId(accountId)
+    const database = await this.openDatabase()
+    const key = metadataKey(accountId, entityType, entityId)
+    return new Promise((resolve, reject) => {
+      const request = database.transaction(WORKSPACE_STORES.syncMetadata, 'readonly')
+        .objectStore(WORKSPACE_STORES.syncMetadata).get(key)
+      request.onsuccess = () => {
+        if (request.result === undefined) {
+          resolve(null)
+          return
+        }
+        const wrapper = request.result as StoredSyncMetadata
+        const validation = validateSyncMetadata(wrapper.metadata)
+        if (wrapper.id !== key || !validation.valid || !validation.value) {
+          reject(new Error('Stored sync metadata failed validation.'))
+          return
+        }
+        resolve(validation.value)
+      }
+      request.onerror = () => reject(request.error ?? new Error('Unable to read sync metadata.'))
+    })
+  }
+
+  async listOutbox(
+    accountId: string,
+    options: { readonly readyAt?: string; readonly limit?: number } = {},
+  ): Promise<readonly SyncOutboxOperation[]> {
+    requireAccountId(accountId)
+    const database = await this.openDatabase()
+    const readyAt = options.readyAt ?? new Date().toISOString()
+    const limit = options.limit ?? 100
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
+      throw new RangeError('Outbox limit must be an integer between 1 and 1000.')
+    }
+    return new Promise((resolve, reject) => {
+      const request = database.transaction(WORKSPACE_STORES.syncOutbox, 'readonly')
+        .objectStore(WORKSPACE_STORES.syncOutbox).getAll()
+      request.onsuccess = () => {
+        try {
+          const operations = (request.result as unknown[])
+            .filter((value) => typeof value === 'object' && value !== null)
+            .map((value) => {
+              const wrapper = value as Record<string, unknown>
+              const validation = validateSyncOutboxOperation(wrapper.operation)
+              if (typeof wrapper.id !== 'string' || !validation.valid || !validation.value) {
+                throw new Error('Stored sync outbox operation failed validation.')
+              }
+              return { id: wrapper.id, operation: validation.value }
+            })
+            .filter(({ operation }) => operation.accountId === accountId)
+            .filter(({ operation }) => operation.nextAttemptAt === null || operation.nextAttemptAt <= readyAt)
+            .sort((a, b) =>
+              operationPriority(a.operation) - operationPriority(b.operation) ||
+              a.operation.enqueuedAt.localeCompare(b.operation.enqueuedAt),
+            )
+            .slice(0, limit)
+            .map((item) => item.operation)
+          resolve(operations)
+        } catch (error) {
+          reject(error)
+        }
+      }
+      request.onerror = () => reject(request.error ?? new Error('Unable to list sync outbox.'))
+    })
+  }
+
+  /**
+   * Mark a profile upload as accepted by the server. If a newer profile update
+   * or delete is already queued, its baseRemoteRevision is advanced to the
+   * revision returned by the acknowledged server write.
+   */
+  async acknowledgeProfileUpsert(
+    accountId: string,
+    operationId: string,
+    remoteRevision: number,
+    acknowledgedAt = new Date().toISOString(),
+  ): Promise<void> {
+    requireAccountId(accountId)
+    if (!Number.isInteger(remoteRevision) || remoteRevision < 1) {
+      throw new RangeError('Acknowledged remote revision must be positive.')
+    }
+    const database = await this.openDatabase()
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction([
+        WORKSPACE_STORES.syncOutbox,
+        WORKSPACE_STORES.syncMetadata,
+      ], 'readwrite')
+      const outbox = transaction.objectStore(WORKSPACE_STORES.syncOutbox)
+      const metadataStore = transaction.objectStore(WORKSPACE_STORES.syncMetadata)
+      const operationRequest = outbox.get(operationId)
+      let failure: Error | null = null
+
+      operationRequest.onsuccess = () => {
+        if (operationRequest.result === undefined) return
+        const wrapper = operationRequest.result as StoredSyncOperation
+        const operation = wrapper.operation
+        const validation = validateSyncOutboxOperation(operation)
+        if (!validation.valid || !validation.value ||
+          operation.accountId !== accountId ||
+          operation.entityType !== 'bike-profile' ||
+          operation.action !== 'upsert') {
+          failure = new Error('The acknowledged operation is not a valid profile upsert for this account.')
+          transaction.abort()
+          return
+        }
+
+        const key = metadataKey(accountId, 'bike-profile', operation.entityId)
+        const metadataRequest = metadataStore.get(key)
+        metadataRequest.onsuccess = () => {
+          if (metadataRequest.result === undefined) {
+            failure = new Error('Profile sync metadata disappeared before acknowledgement.')
+            transaction.abort()
+            return
+          }
+          const stored = metadataRequest.result as StoredSyncMetadata
+          const metaValidation = validateSyncMetadata(stored.metadata)
+          if (stored.id !== key || !metaValidation.valid || !metaValidation.value) {
+            failure = new Error('Profile sync metadata failed validation before acknowledgement.')
+            transaction.abort()
+            return
+          }
+
+          const current = metaValidation.value
+          const nextState: SyncState = current.localRevision === operation.localRevision
+            ? 'synced'
+            : 'pending-upload'
+          const updated = makeSyncMetadata({
+            ...current,
+            remoteRevision,
+            state: nextState,
+            lastSyncedAt: acknowledgedAt,
+            updatedAt: acknowledgedAt,
+            lastError: null,
+          })
+          metadataStore.put({ id: key, metadata: updated } satisfies StoredSyncMetadata)
+          outbox.delete(operationId)
+        }
+        metadataRequest.onerror = () => {
+          failure = metadataRequest.error instanceof Error
+            ? metadataRequest.error
+            : new Error('Unable to read profile metadata during acknowledgement.')
+          transaction.abort()
+        }
+      }
+
+      operationRequest.onerror = () => {
+        failure = operationRequest.error instanceof Error
+          ? operationRequest.error
+          : new Error('Unable to read profile outbox operation.')
+        transaction.abort()
+      }
+      transaction.oncomplete = () => resolve()
+      transaction.onerror = () => reject(failure ?? transaction.error ?? new Error('Profile acknowledgement failed.'))
+      transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('Profile acknowledgement was aborted.'))
+    })
+  }
+
+  async markOperationFailure(
+    accountId: string,
+    operationId: string,
+    kind: SyncFailureKind,
+    error: SyncErrorSnapshot,
+    nextAttemptAt: string | null,
+  ): Promise<void> {
+    requireAccountId(accountId)
+    const database = await this.openDatabase()
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction([
+        WORKSPACE_STORES.syncOutbox,
+        WORKSPACE_STORES.syncMetadata,
+      ], 'readwrite')
+      const outbox = transaction.objectStore(WORKSPACE_STORES.syncOutbox)
+      const metadataStore = transaction.objectStore(WORKSPACE_STORES.syncMetadata)
+      const operationRequest = outbox.get(operationId)
+      let failure: Error | null = null
+
+      operationRequest.onsuccess = () => {
+        if (operationRequest.result === undefined) {
+          failure = new AccountWorkspaceRecordNotFoundError('bike-profile', operationId)
+          transaction.abort()
+          return
+        }
+        const wrapper = operationRequest.result as StoredSyncOperation
+        const validation = validateSyncOutboxOperation(wrapper.operation)
+        if (!validation.valid || !validation.value || validation.value.accountId !== accountId) {
+          failure = new Error('Outbox operation does not belong to the requested account.')
+          transaction.abort()
+          return
+        }
+        const operation = validation.value
+        const updatedOperation = {
+          ...operation,
+          attemptCount: operation.attemptCount + 1,
+          nextAttemptAt: kind === 'transient' ? nextAttemptAt : null,
+          lastError: error,
+        } as SyncOutboxOperation
+        const updatedValidation = validateSyncOutboxOperation(updatedOperation)
+        if (!updatedValidation.valid || !updatedValidation.value) {
+          failure = new Error('Updated outbox operation failed validation.')
+          transaction.abort()
+          return
+        }
+        outbox.put({ id: operationId, operation: updatedValidation.value } satisfies StoredSyncOperation)
+
+        const key = metadataKey(accountId, operation.entityType, operation.entityId)
+        const metadataRequest = metadataStore.get(key)
+        metadataRequest.onsuccess = () => {
+          if (metadataRequest.result === undefined) {
+            failure = new Error('Sync metadata not found for failed outbox operation.')
+            transaction.abort()
+            return
+          }
+          const stored = metadataRequest.result as StoredSyncMetadata
+          const metaValidation = validateSyncMetadata(stored.metadata)
+          if (!metaValidation.valid || !metaValidation.value || stored.id !== key) {
+            failure = new Error('Sync metadata failed validation while marking an operation failure.')
+            transaction.abort()
+            return
+          }
+          const state: SyncState = kind === 'conflict'
+            ? 'conflict'
+            : kind === 'blocked'
+              ? 'blocked'
+              : metaValidation.value.state
+          const updatedMetadata = makeSyncMetadata({
+            ...metaValidation.value,
+            state,
+            updatedAt: new Date().toISOString(),
+            lastError: error,
+          })
+          metadataStore.put({ id: key, metadata: updatedMetadata } satisfies StoredSyncMetadata)
+        }
+        metadataRequest.onerror = () => {
+          failure = metadataRequest.error instanceof Error
+            ? metadataRequest.error
+            : new Error('Unable to read sync metadata for failure handling.')
+          transaction.abort()
+        }
+      }
+
+      operationRequest.onerror = () => {
+        failure = operationRequest.error instanceof Error
+          ? operationRequest.error
+          : new Error('Unable to read sync operation for failure handling.')
+        transaction.abort()
+      }
+      transaction.oncomplete = () => resolve()
+      transaction.onerror = () => reject(failure ?? transaction.error ?? new Error('Unable to record sync failure.'))
+      transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('Sync failure transaction aborted.'))
+    })
+  }
+
+  async close(): Promise<void> {
+    if (!this.databasePromise) return
+    const database = await this.databasePromise
+    database.close()
+    this.databasePromise = null
+  }
+}
