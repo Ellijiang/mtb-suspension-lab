@@ -11,27 +11,29 @@ A local-first mountain-bike geometry and suspension engineering workspace.
 
 ## 0.8.0 domain foundation
 
-The active development branch now contains a working local-first Bike Garage and reusable bicycle domain layer:
+The active development branch contains a working local-first Bike Garage and reusable bicycle domain layer:
 
 - Versioned Bike Profile documents with multiple frame sizes, per-size coordinate systems, suspension topology, configurations, components and geometry provenance.
-- Runtime validation plus portable JSON Schemas for Bike Profile v1 and AnalysisRun v1.
+- Portable JSON Schemas for Bike Profile v1 and AnalysisRun v1, plus domain-specific runtime validation.
 - A responsive Bike Garage UI to create/edit bikes, add frame sizes, import/export profiles and manage local records.
-- A Suspension Setup editor for the implemented Single Pivot and initial four-bar coupler-axle models. User-entered geometry is clearly marked unverified.
-- An explicit bridge from selected profile configurations to the tested kinematics solvers.
-- Immutable AnalysisRun snapshots with exact Git commit SHA, solver adapter, metric-definition version, inputs, results and diagnostics; local history and JSON export are available.
+- A Suspension Setup editor for supported Single Pivot and initial four-bar coupler-axle models.
+- A tested bridge from selected profiles/configurations to the existing kinematics solvers.
+- Immutable AnalysisRun snapshots with exact Git commit SHA, solver adapter, metric-definition version, inputs, results and diagnostics.
 - Revision-aware IndexedDB persistence for bike profiles and create-only AnalysisRun history.
 - Loss-preserving migration of legacy ProjectDocument v1 into standalone studies.
+- A local Supabase PostgreSQL 17 / RLS / Auth / PostgREST proof of concept, plus least-privilege provider repositories that are not yet wired into the UI.
 
-**Verified CI:** Latest Run #253 (ID `51110568054`) passed on commit `5a1303a820dd0233b7cd2bea519370f0de08e279`: typecheck, 89 unit tests across 13 files, production build, 10 Chromium E2E tests, 2 pgTAP files / 36 assertions and a local Auth + PostgREST two-account HTTP integration test. Earlier Run #230 (ID `51106834907`) established the two-account HTTP gate; Run #253 reran it with the new repository adapters included. Latest Run #253 (ID `51110568054`) passed 89 unit tests / 13 files, 10 Chromium E2E, 36 pgTAP assertions and the same two-account HTTP integration test. Run #230 (ID `51106834907`) passed the full application pipeline plus local Auth + PostgREST HTTP integration with two temporary accounts: separate sign-in/JWTs, per-account profile CRUD isolation, revision CAS, anonymous denial, owner/source tampering, immutable AnalysisRun and source-bike deletion survival.
+**Latest fully verified baseline:** GitHub Actions Run #266 (ID `51112242600`) passed typecheck, 95 unit tests across 14 files, production build, 10 Chromium E2E tests, 2 pgTAP files / 36 assertions and a local two-account Auth + PostgREST HTTP integration test. The newer Ajv JSON Schema validation slice is being verified separately; see the Implementation Status document for the confirmed test baseline.
 
-The local Supabase proof of concept lives in `supabase/`. Two temporary Auth accounts exercise the local Auth + PostgREST API. The app now contains a least-privilege PostgREST client, a structural Auth session-provider adapter, a revision-aware Bike Profile repository and a create-only AnalysisRun repository, each with unit tests. These cloud repositories are **not yet connected to Bike Garage**; the UI still uses IndexedDB, and the POC is not a hosted project.
+The local Supabase proof of concept lives in `supabase/`. Two temporary Auth accounts exercise local Auth + PostgREST. The application contains a least-privilege PostgREST client, a structural Auth session-provider adapter, a revision-aware Bike Profile repository and a create-only AnalysisRun repository, each covered by tests. These cloud repositories are **not yet connected to Bike Garage**; the UI still uses IndexedDB, and no hosted project is linked.
 
-**Important limits:** this is still a development branch, not a published 0.8.0 release. Bike Garage data is stored locally in the current browser only; there is no account/cloud sync yet. Synthetic fixtures and user-entered geometry are not OEM-verified bicycle models. Real iPhone/iPad Safari, cloud authorization and dynamic whole-bike simulation remain future work.
+**Important limits:** this is a development branch, not a published 0.8.0 release. There is no production account/cloud sync yet. Synthetic fixtures and user-entered geometry are not OEM-verified bicycle models. Real iPhone/iPad Safari, hosted cloud authorization and dynamic whole-bike simulation remain future work.
 
 See:
 - [Bike Profile data model v1](docs/DATA-MODEL-V1.md)
 - [Backend selection ADR and security gates](docs/ADR-0001-BACKEND-SELECTION.md)
 - [Local-first sync and conflict-resolution proposal](docs/ADR-0002-LOCAL-FIRST-SYNC.md)
+- [Backend and region evaluation for mainland-China connectivity](docs/ADR-0003-BACKEND-REGION-EVALUATION.md)
 - [Implementation status and CI evidence](docs/IMPLEMENTATION-STATUS.md)
 - [Execution plan](docs/EXECUTION-PLAN-NEXT-MILESTONES.md)
 
