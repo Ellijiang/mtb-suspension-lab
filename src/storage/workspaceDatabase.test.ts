@@ -111,12 +111,16 @@ describe('shared IndexedDB workspace', () => {
     const database = await openWorkspaceDatabase('mtb-suspension-lab-workspace-index-test')
     try {
       expect(database.version).toBe(WORKSPACE_DATABASE_VERSION)
-      expect(Array.from(database.transaction(WORKSPACE_STORES.syncMetadata)
-        .objectStore(WORKSPACE_STORES.syncMetadata).indexNames)).toContain('by-account-entity')
-      expect(Array.from(database.transaction(WORKSPACE_STORES.syncOutbox)
-        .objectStore(WORKSPACE_STORES.syncOutbox).indexNames)).toEqual(
-          expect.arrayContaining(['by-account-enqueued', 'by-account-next-attempt']),
-        )
+      const metadataStore = database.transaction(WORKSPACE_STORES.syncMetadata)
+        .objectStore(WORKSPACE_STORES.syncMetadata)
+      const outboxStore = database.transaction(WORKSPACE_STORES.syncOutbox)
+        .objectStore(WORKSPACE_STORES.syncOutbox)
+      expect(metadataStore.index('by-account-entity').keyPath)
+        .toEqual(['metadata.accountId', 'metadata.entityType', 'metadata.entityId'])
+      expect(outboxStore.index('by-account-enqueued').keyPath)
+        .toEqual(['operation.accountId', 'operation.enqueuedAt'])
+      expect(outboxStore.index('by-account-next-attempt').keyPath)
+        .toEqual(['operation.accountId', 'operation.nextAttemptAt'])
       expect(Array.from(database.transaction(WORKSPACE_STORES.accountBikeProfiles)
         .objectStore(WORKSPACE_STORES.accountBikeProfiles).indexNames)).toContain('by-account-domain-id')
       expect(Array.from(database.transaction(WORKSPACE_STORES.accountAnalysisRuns)
@@ -246,9 +250,6 @@ describe('shared IndexedDB workspace', () => {
         .toEqual(['metadata.accountId', 'metadata.entityType', 'metadata.entityId'])
       expect(outboxStore.index('by-account-enqueued').keyPath)
         .toEqual(['operation.accountId', 'operation.enqueuedAt'])
-      expect(metadataStore.index('by-account-entity')
-        .getAll(IDBKeyRange.only(['account-a', 'bike-profile', 'bike-a']))).toBeDefined()
-
       const metadataRows = await new Promise<unknown[]>((resolve, reject) => {
         const request = metadataStore.index('by-account-entity')
           .getAll(IDBKeyRange.only(['account-a', 'bike-profile', 'bike-a']))
