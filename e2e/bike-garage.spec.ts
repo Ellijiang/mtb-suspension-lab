@@ -12,7 +12,7 @@ test('creates a private local bike profile with user-supplied geometry', async (
   await page.getByLabel('Profile name *').fill('Elliot DH test bike')
   await page.getByLabel('Record type').selectOption('real-bike')
   await page.getByLabel('Manufacturer').fill('Example Bikes')
-  await page.getByLabel('Model').fill('DH Prototype')
+  await page.getByLabel('Model', { exact: true }).fill('DH Prototype')
   await page.getByLabel('Model year').fill('2026')
   await page.getByLabel('First frame size *').fill('L')
   await page.getByLabel('Head angle · °').fill('63.5')
@@ -38,7 +38,7 @@ test('adds a second frame size, updates profile identity and exports JSON', asyn
   await page.getByLabel('Head angle · °').fill('64')
   await page.getByLabel('Reach · mm').fill('490')
   await page.getByRole('button', { name: 'Add frame size' }).click()
-  await expect(page.getByText('Size L')).toBeVisible()
+  await expect(page.getByText('Size L', { exact: true })).toBeVisible()
   await expect(page.getByText('490 mm')).toBeVisible()
 
   await page.getByLabel('Bike name').fill('Garage test bike v2')
@@ -62,6 +62,6 @@ test('imports a validated Bike Profile JSON and returns to Kinematics Lab', asyn
   await expect(page.getByRole('button', { name: /Synthetic Single Pivot Test Bike/ })).toBeVisible()
   await expect(page.getByText('JSON IMPORTED')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Kinematics Lab' }).click()
+  await page.getByRole('button', { name: 'Kinematics Lab', exact: true }).click()
   await expect(page.getByRole('heading', { name: /Understand how/ })).toBeVisible()
 })
