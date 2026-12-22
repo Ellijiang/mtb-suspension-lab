@@ -1438,7 +1438,12 @@ export class IndexedDbAccountWorkspaceRepository {
           }
 
           const current = metaValidation.value
-          const hasNewerLocalWork = current.localRevision !== targetOperation?.localRevision
+          const acknowledgedOperation = targetOperation
+          if (!acknowledgedOperation || acknowledgedOperation.action !== 'upsert') {
+            fail(new Error('The acknowledged profile operation must be an upsert.'))
+            return
+          }
+          const hasNewerLocalWork = current.localRevision !== acknowledgedOperation.localRevision
           const nextState: SyncState = current.state === 'pending-delete'
             ? 'pending-delete'
             : hasNewerLocalWork
