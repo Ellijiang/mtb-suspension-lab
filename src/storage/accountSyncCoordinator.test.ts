@@ -119,6 +119,12 @@ class FakeBikeProfileGateway implements SyncBikeProfileGateway {
     return value ? clone(value) : null
   }
 
+  async list(session: SupabaseSessionSnapshot): Promise<readonly StoredBikeProfile[]> {
+    this.calls.push('list:' + session.userId)
+    if (session.userId !== accountA) throw new Error('Unexpected account token.')
+    return [...this.records.values()].map(clone)
+  }
+
   async delete(
     id: string,
     expectedRevision: number,
@@ -156,6 +162,12 @@ class FakeAnalysisRunGateway implements SyncAnalysisRunGateway {
     this.calls.push('get:' + session.userId + ':' + id)
     const value = this.records.get(id)
     return value ? clone(value) : null
+  }
+
+  async list(session: SupabaseSessionSnapshot): Promise<readonly StoredAnalysisRun[]> {
+    this.calls.push('list:' + session.userId)
+    if (session.userId !== accountA) throw new Error('Unexpected account token.')
+    return [...this.records.values()].map(clone)
   }
 
   async delete(id: string, session: SupabaseSessionSnapshot): Promise<void> {
