@@ -58,7 +58,7 @@ export interface SyncAnalysisRunGateway {
   ): Promise<StoredAnalysisRun>
   get(id: string, session: SupabaseSessionSnapshot): Promise<StoredAnalysisRun | null>
   delete(id: string, session: SupabaseSessionSnapshot): Promise<void>
-  list(session: SupabaseSessionSnapshot): Promise<readonly StoredAnalysisRun[]>
+  list(profileId: undefined, session: SupabaseSessionSnapshot): Promise<readonly StoredAnalysisRun[]>
 }
 
 export interface AccountSyncCoordinatorOptions {
@@ -263,7 +263,7 @@ export class AccountSyncCoordinator {
           try {
             const [remoteProfiles, remoteRuns] = await Promise.all([
               this.options.bikeProfiles.list(pullSession),
-              this.options.analysisRuns.list(pullSession),
+              this.options.analysisRuns.list(undefined, pullSession),
             ])
             pullSummary = await this.options.workspace.reconcileRemoteSnapshot(
               this.options.accountId,
