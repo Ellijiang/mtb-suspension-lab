@@ -63,8 +63,9 @@ export class SupabaseRestClient {
     table: 'bike_profiles' | 'analysis_runs',
     params: URLSearchParams,
     options: SupabaseRestRequestOptions = {},
+    sessionOverride?: SupabaseSessionSnapshot,
   ): Promise<T> {
-    const session = await this.options.sessionProvider.getSession()
+    const session = sessionOverride ?? await this.options.sessionProvider.getSession()
     if (!session || !session.accessToken.trim() || !session.userId.trim()) {
       throw new SupabaseSessionRequiredError()
     }
