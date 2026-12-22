@@ -97,6 +97,7 @@ export interface AccountSyncRunResult {
     readonly importedAnalysisRuns: number
     readonly removedAnalysisRuns: number
     readonly preservedLocalChanges: number
+    readonly detectedConflicts: number
   } | null
   readonly completedAt: string
 }
