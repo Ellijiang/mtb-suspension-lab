@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
 import type {
   BikeCategory,
   BikeProfileDocument,
@@ -187,7 +188,7 @@ function BikeGarage({ onOpenKinematics }: BikeGarageProps) {
     setForm((current) => ({ ...current, [key]: value }))
   }
 
-  const createBike = async (event: React.FormEvent<HTMLFormElement>) => {
+  const createBike = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!form.name.trim() || !form.sizeLabel.trim()) {
       setError('Bike name and first frame size are required.')
@@ -259,7 +260,7 @@ function BikeGarage({ onOpenKinematics }: BikeGarageProps) {
     }
   }
 
-  const saveIdentity = async (event: React.FormEvent<HTMLFormElement>) => {
+  const saveIdentity = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!selectedRecord || !editName.trim()) return
     const modelYear = numberOrUndefined(editYear)
@@ -296,7 +297,7 @@ function BikeGarage({ onOpenKinematics }: BikeGarageProps) {
     }
   }
 
-  const addFrameSize = async (event: React.FormEvent<HTMLFormElement>) => {
+  const addFrameSize = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!selectedRecord || !newSizeLabel.trim()) return
     if (Object.values(newSizeGeometry).some((value) =>
