@@ -25,6 +25,7 @@ import {
   SupabaseAccountMismatchError,
   SupabaseRestError,
   SupabaseSessionRequiredError,
+  SupabaseTransportError,
 } from './supabaseRestClient'
 import type {
   SupabaseSessionProvider,
@@ -144,9 +145,18 @@ function classifyFailure(error: unknown): SyncFailureKind {
     return 'blocked'
   }
 
-  // Fetch/network errors and local IndexedDB acknowledgement failures are
-  // retried. Their operations are idempotent and remain in the durable outbox.
-  return 'transient'
+  if (error instanceof SupabaseTransportError) return 'transient'
+
+  // IndexedDB may abort a transaction transiently (for example when another
+  // tab upgrades the database). Schema/data errors and unexpected exceptions
+  // are blocked instead of being retried forever as though they were network
+  // outages.
+  if (
+    error instanceof DOMException &&
+    (error.name === 'AbortError' || error.name === 'UnknownError')
+  ) return 'transient'
+
+  return 'blocked'
 }
 
 function retryAt(
