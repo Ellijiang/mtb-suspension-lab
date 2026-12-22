@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import type {
   BikeCategory,
   BikeProfileDocument,
@@ -15,11 +15,15 @@ import {
 import {
   IndexedDbBikeProfileRepository,
 } from '../../storage/indexedDbBikeProfileRepository'
-import type { StoredBikeProfile } from '../../storage/bikeProfileRepository'
+import type { BikeProfileRepository, StoredBikeProfile } from '../../storage/bikeProfileRepository'
 import SuspensionSetupEditor from './SuspensionSetupEditor'
 
 interface BikeGarageProps {
   readonly onOpenKinematics: () => void
+  readonly accountId: string | null
+  readonly accountRepository: BikeProfileRepository | null
+  readonly refreshKey: number
+  readonly accountPanel: ReactNode
 }
 
 interface BikeFormState {
@@ -111,13 +115,25 @@ const observationsForGeometry = (
 const formatDimension = (value: number | undefined, unit: string, digits = 0) =>
   value === undefined ? 'Not recorded' : value.toFixed(digits) + ' ' + unit
 
-function BikeGarage({ onOpenKinematics }: BikeGarageProps) {
-  const repository = useMemo(() => new IndexedDbBikeProfileRepository(), [])
+function BikeGarage({
+  onOpenKinematics,
+  accountId,
+  accountRepository,
+  refreshKey,
+  accountPanel,
+}: BikeGarageProps) {
+  const localRepository = useMemo(() => new IndexedDbBikeProfileRepository(), [])
+  const [storageMode, setStorageMode] = useState<'device' | 'account'>('device')
+  const repository = storageMode === 'account' && accountRepository
+    ? accountRepository
+    : localRepository
+  const storageLabel = storageMode === 'account' ? 'PRIVATE ACCOUNT CACHE' : 'LOCAL ONLY'
+  const savedLabel = storageMode === 'account' ? 'SAVED · PENDING SYNC' : 'SAVED LOCALLY'
   const [records, setRecords] = useState<readonly StoredBikeProfile[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [status, setStatus] = useState('LOCAL ONLY')
+  const [status, setStatus] = useState('SAVED ON THIS DEVICE')
   const [error, setError] = useState('')
   const [form, setForm] = useState<BikeFormState>(emptyBikeForm)
   const [createOpen, setCreateOpen] = useState(false)
@@ -147,19 +163,29 @@ function BikeGarage({ onOpenKinematics }: BikeGarageProps) {
   }
 
   useEffect(() => {
+    if (storageMode === 'account' && !accountRepository) {
+      setStorageMode('device')
+    }
+  }, [accountRepository, storageMode])
+
+  useEffect(() => {
     let disposed = false
+    setLoading(true)
+    setError('')
+    setRecords([])
+    setSelectedId(null)
     repository.list()
       .then((loaded) => {
         if (!disposed) {
           setRecords(loaded)
           setSelectedId(loaded[0]?.profile.id ?? null)
-          setStatus('SAVED ON THIS DEVICE')
+          setStatus(storageMode === 'account' ? 'PRIVATE ACCOUNT CACHE READY' : 'SAVED ON THIS DEVICE')
         }
       })
       .catch((reason: unknown) => {
         if (!disposed) {
-          setError(reason instanceof Error ? reason.message : 'Unable to load local bike profiles.')
-          setStatus('LOCAL STORAGE UNAVAILABLE')
+          setError(reason instanceof Error ? reason.message : 'Unable to load bike profiles.')
+          setStatus(storageMode === 'account' ? 'PRIVATE ACCOUNT CACHE UNAVAILABLE' : 'LOCAL STORAGE UNAVAILABLE')
         }
       })
       .finally(() => {
@@ -168,7 +194,7 @@ function BikeGarage({ onOpenKinematics }: BikeGarageProps) {
     return () => {
       disposed = true
     }
-  }, [repository])
+  }, [repository, refreshKey, storageMode])
 
   useEffect(() => {
     if (!selectedRecord) {
@@ -252,7 +278,7 @@ function BikeGarage({ onOpenKinematics }: BikeGarageProps) {
       await refreshProfiles(saved.profile.id)
       setCreateOpen(false)
       setForm(emptyBikeForm)
-      setStatus('SAVED LOCALLY')
+      setStatus(savedLabel)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to create this bike profile.')
     } finally {
@@ -288,7 +314,7 @@ function BikeGarage({ onOpenKinematics }: BikeGarageProps) {
       }
       await repository.save(updated, selectedRecord.revision)
       await refreshProfiles(updated.id)
-      setStatus('SAVED LOCALLY')
+      setStatus(savedLabel)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to save bike profile.')
       setStatus('SAVE FAILED')
@@ -378,7 +404,7 @@ function BikeGarage({ onOpenKinematics }: BikeGarageProps) {
   ): Promise<StoredBikeProfile> => {
     const saved = await repository.save(profile, expectedRevision)
     await refreshProfiles(saved.profile.id)
-    setStatus('SAVED LOCALLY')
+    setStatus(savedLabel)
     return saved
   }
 
@@ -444,7 +470,12 @@ function BikeGarage({ onOpenKinematics }: BikeGarageProps) {
         </a>
         <div className="topbar-right">
           <button className="garage-nav-back" onClick={onOpenKinematics}>Back to Kinematics Lab</button>
-          <div className="topbar-meta"><span className="status-dot" /> LOCAL ONLY <span className="version">0.8.0 DEV</span></div>
+          <div className="garage-storage-switch" role="group" aria-label="Select Bike Garage storage">
+            <button type="button" className={storageMode === 'device' ? 'selected' : ''} onClick={() => setStorageMode('device')}>This device</button>
+            <button type="button" className={storageMode === 'account' ? 'selected' : ''} disabled={!accountId || !accountRepository} onClick={() => setStorageMode('account')}>Private account</button>
+          </div>
+          {accountPanel}
+          <div className="topbar-meta"><span className="status-dot" /> {storageLabel} <span className="version">0.8.0 DEV</span></div>
         </div>
       </header>
 
@@ -452,11 +483,14 @@ function BikeGarage({ onOpenKinematics }: BikeGarageProps) {
         <p className="eyebrow">PERSONAL DATA / 01</p>
         <h1>Your <em>Bike Garage.</em></h1>
         <p className="intro-copy">Build a clean record of each bike, keep frame sizes and geometry together, and export your data whenever you need it. Missing measurements stay blank — no guessed numbers.</p>
+        {storageMode === 'account' && (
+          <p className="garage-account-note">This view is private to the signed-in account. Device-only bikes stay separate; export and import a Bike Profile JSON to move a bike deliberately.</p>
+        )}
       </section>
 
       <nav className="module-nav garage-module-nav" aria-label="Product modules">
         <button type="button" onClick={onOpenKinematics}>Kinematics Lab</button>
-        <span className="active">Bike Garage <small>LOCAL DATA</small></span>
+        <span className="active">Bike Garage <small>{storageMode === 'account' ? 'PRIVATE ACCOUNT' : 'LOCAL DATA'}</small></span>
         <span>Suspension Lab <small>PLANNED</small></span>
         <span>Learn & Explore <small>PLANNED</small></span>
       </nav>
