@@ -68,16 +68,16 @@ describe('AnalysisRun JSON exchange', () => {
       properties?: {
         documentType?: { const?: string }
         schemaVersion?: { const?: number }
-        solver?: {
-          properties?: { solverRevision?: { pattern?: string } }
-        }
+      }
+      $defs?: {
+        solver?: { properties?: { solverRevision?: { pattern?: string } } }
       }
     }
 
     expect(schema.$schema).toBe('https://json-schema.org/draft/2020-12/schema')
     expect(schema.properties?.documentType?.const).toBe('mtb-suspension-lab/analysis-run')
     expect(schema.properties?.schemaVersion?.const).toBe(1)
-    expect(schema.properties?.solver?.properties?.solverRevision?.pattern)
+    expect(schema.$defs?.solver?.properties?.solverRevision?.pattern)
       .toBe('^[0-9a-fA-F]{40}' + String.fromCharCode(36))
   })
 })
