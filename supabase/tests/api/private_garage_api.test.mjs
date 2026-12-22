@@ -71,8 +71,8 @@ async function createAdminUser(id, label) {
 async function deleteAdminUser(id) {
   const result = await request('/auth/v1/admin/users/' + id, {
     method: 'DELETE',
-    key: secretKey,
-    accessToken: secretKey,
+    key: adminApiKey,
+    accessToken: adminJwt,
   })
   assert.equal(result.response.ok, true, 'Admin user cleanup failed: ' + result.text)
 }
