@@ -1,5 +1,5 @@
 export const WORKSPACE_DATABASE_NAME = 'mtb-suspension-lab-workspace'
-export const WORKSPACE_DATABASE_VERSION = 2
+export const WORKSPACE_DATABASE_VERSION = 3
 
 export const WORKSPACE_STORES = {
   bikeProfiles: 'bike-profiles',
@@ -61,6 +61,40 @@ interface LegacyMigrationSummary {
   readonly legacyDatabasesRetained: readonly string[]
 }
 
+
+const WORKSPACE_INDEXES = [
+  {
+    store: WORKSPACE_STORES.syncMetadata,
+    name: 'by-account-entity',
+    keyPath: ['accountId', 'entityType', 'entityId'],
+    unique: true,
+  },
+  {
+    store: WORKSPACE_STORES.syncOutbox,
+    name: 'by-account-enqueued',
+    keyPath: ['accountId', 'enqueuedAt'],
+    unique: false,
+  },
+  {
+    store: WORKSPACE_STORES.syncOutbox,
+    name: 'by-account-next-attempt',
+    keyPath: ['accountId', 'nextAttemptAt'],
+    unique: false,
+  },
+  {
+    store: WORKSPACE_STORES.accountBikeProfiles,
+    name: 'by-account-domain-id',
+    keyPath: ['accountId', 'domainId'],
+    unique: true,
+  },
+  {
+    store: WORKSPACE_STORES.accountAnalysisRuns,
+    name: 'by-account-domain-id',
+    keyPath: ['accountId', 'domainId'],
+    unique: true,
+  },
+] as const
+
 let defaultMigrationPromise: Promise<void> | null = null
 
 function openRawDatabase(
@@ -79,6 +113,16 @@ function openRawDatabase(
       for (const storeName of new Set(stores)) {
         if (!database.objectStoreNames.contains(storeName)) {
           database.createObjectStore(storeName, { keyPath: 'id' })
+        }
+      }
+
+      for (const definition of WORKSPACE_INDEXES) {
+        if (!database.objectStoreNames.contains(definition.store)) continue
+        const store = request.transaction?.objectStore(definition.store)
+        if (store && !store.indexNames.contains(definition.name)) {
+          store.createIndex(definition.name, definition.keyPath as string | string[], {
+            unique: definition.unique,
+          })
         }
       }
     }
