@@ -1335,6 +1335,7 @@ export class IndexedDbAccountWorkspaceRepository {
     readonly importedAnalysisRuns: number
     readonly removedAnalysisRuns: number
     readonly preservedLocalChanges: number
+    readonly detectedConflicts: number
   }> {
     requireAccountId(accountId)
     if (!Number.isFinite(Date.parse(pulledAt))) throw new TypeError('Pull timestamp must be valid.')
@@ -1422,6 +1423,7 @@ export class IndexedDbAccountWorkspaceRepository {
         importedAnalysisRuns: number
         removedAnalysisRuns: number
         preservedLocalChanges: number
+        detectedConflicts: number
       } | null = null
 
       const fail = (error: Error) => {
@@ -1499,6 +1501,7 @@ export class IndexedDbAccountWorkspaceRepository {
             importedAnalysisRuns: 0,
             removedAnalysisRuns: 0,
             preservedLocalChanges: 0,
+            detectedConflicts: 0,
           }
 
           for (const [entityId, remote] of remoteProfileById) {
@@ -1629,6 +1632,7 @@ export class IndexedDbAccountWorkspaceRepository {
                 }),
               } satisfies StoredSyncMetadata)
               counts.preservedLocalChanges += 1
+              counts.detectedConflicts += 1
             } else {
               counts.preservedLocalChanges += 1
             }
@@ -1744,6 +1748,7 @@ export class IndexedDbAccountWorkspaceRepository {
                 }),
               } satisfies StoredSyncMetadata)
               counts.preservedLocalChanges += 1
+              counts.detectedConflicts += 1
             } else {
               counts.preservedLocalChanges += 1
             }
