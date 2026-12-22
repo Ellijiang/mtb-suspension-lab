@@ -54,14 +54,14 @@ function makeHarness() {
 
     if (method === 'GET') {
       const found = rows.filter((row) =>
-        row.owner_id === ownerId && (id === null || row.id === id),
+        row.owner_id === authenticatedOwnerId && (id === null || row.id === id),
       )
       return Response.json(found, { status: 200 })
     }
 
     if (method === 'PATCH') {
       const index = rows.findIndex((row) =>
-        row.owner_id === ownerId && row.id === id && row.revision === revision,
+        row.owner_id === authenticatedOwnerId && row.id === id && row.revision === revision,
       )
       if (index < 0) return Response.json([], { status: 200 })
       const updated = {
@@ -76,7 +76,7 @@ function makeHarness() {
 
     if (method === 'DELETE') {
       const found = rows.filter((row) =>
-        row.owner_id === ownerId && row.id === id && row.revision === revision,
+        row.owner_id === authenticatedOwnerId && row.id === id && row.revision === revision,
       )
       rows = rows.filter((row) => !found.includes(row))
       return Response.json(found.map((row) => ({ id: row.id })), { status: 200 })
@@ -145,8 +145,9 @@ describe('SupabaseBikeProfileRepository', () => {
   it('lists and deletes only rows for the authenticated owner', async () => {
     const harness = makeHarness()
     const saved = await harness.repository.save(syntheticSinglePivotProfile, null)
-    expect((await harness.repository.list()).map((record) => record.profile.id))
-      .toEqual([syntheticSinglePivotProfile.id])
+    const listed = await harness.repository.list()
+    expect(harness.calls.at(-1)?.url.searchParams.get('owner_id')).toBe('eq.user-a-id')
+    expect(listed.map((record) => record.profile.id)).toEqual([syntheticSinglePivotProfile.id])
 
     await harness.repository.delete(syntheticSinglePivotProfile.id, saved.revision)
     expect(await harness.repository.get(syntheticSinglePivotProfile.id)).toBeNull()
