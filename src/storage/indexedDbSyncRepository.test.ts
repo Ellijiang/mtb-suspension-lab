@@ -152,7 +152,8 @@ describe('IndexedDbSyncRepository', () => {
     const invalid = {
       ...localProfileMetadata(),
       accountId: accountA,
-      state: 'pending-delete',
+      state: 'synced',
+      lastSyncedAt: now,
       remoteRevision: null,
     } as SyncMetadata
 
