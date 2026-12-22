@@ -1029,20 +1029,48 @@ export class IndexedDbAccountWorkspaceRepository {
   async getBikeProfile(accountId: string, profileId: string): Promise<AccountStoredBikeProfile | null> {
     requireAccountId(accountId)
     const database = await this.openDatabase()
-    const key = profileCacheKey(accountId, profileId)
+    const cacheKey = profileCacheKey(accountId, profileId)
+    const metaId = metadataKey(accountId, 'bike-profile', profileId)
     return new Promise((resolve, reject) => {
-      const request = database.transaction(WORKSPACE_STORES.accountBikeProfiles, 'readonly')
-        .objectStore(WORKSPACE_STORES.accountBikeProfiles).get(key)
-      request.onsuccess = () => {
+      const transaction = database.transaction([
+        WORKSPACE_STORES.accountBikeProfiles,
+        WORKSPACE_STORES.syncMetadata,
+      ], 'readonly')
+      const profileRequest = transaction.objectStore(WORKSPACE_STORES.accountBikeProfiles).get(cacheKey)
+      const metadataRequest = transaction.objectStore(WORKSPACE_STORES.syncMetadata).get(metaId)
+      let pending = 2
+      let profileValue: unknown
+      let metadataValue: unknown
+      let hasProfile = false
+      let hasMetadata = false
+      const finish = () => {
+        pending -= 1
+        if (pending !== 0) return
         try {
-          resolve(request.result === undefined
-            ? null
-            : decodeAccountBikeProfile(request.result, accountId))
+          if (!hasProfile) {
+            resolve(null)
+            return
+          }
+          if (!hasMetadata) throw new Error('Account Bike Profile is missing its sync metadata.')
+          const wrapper = metadataValue as StoredSyncMetadata
+          if (wrapper.id !== metaId) throw new Error('Account Bike Profile sync metadata key does not match.')
+          resolve(decodeAccountBikeProfile(profileValue, wrapper.metadata, accountId))
         } catch (error) {
           reject(error)
         }
       }
-      request.onerror = () => reject(request.error ?? new Error('Unable to load account Bike Profile.'))
+      profileRequest.onsuccess = () => {
+        hasProfile = profileRequest.result !== undefined
+        profileValue = profileRequest.result
+        finish()
+      }
+      metadataRequest.onsuccess = () => {
+        hasMetadata = metadataRequest.result !== undefined
+        metadataValue = metadataRequest.result
+        finish()
+      }
+      profileRequest.onerror = () => reject(profileRequest.error ?? new Error('Unable to load account Bike Profile.'))
+      metadataRequest.onerror = () => reject(metadataRequest.error ?? new Error('Unable to load Bike Profile sync metadata.'))
     })
   }
 
@@ -1050,14 +1078,40 @@ export class IndexedDbAccountWorkspaceRepository {
     requireAccountId(accountId)
     const database = await this.openDatabase()
     return new Promise((resolve, reject) => {
-      const request = database.transaction(WORKSPACE_STORES.accountBikeProfiles, 'readonly')
-        .objectStore(WORKSPACE_STORES.accountBikeProfiles).getAll()
-      request.onsuccess = () => {
+      const transaction = database.transaction([
+        WORKSPACE_STORES.accountBikeProfiles,
+        WORKSPACE_STORES.syncMetadata,
+      ], 'readonly')
+      const profilesRequest = transaction.objectStore(WORKSPACE_STORES.accountBikeProfiles).getAll()
+      const metadataRequest = transaction.objectStore(WORKSPACE_STORES.syncMetadata).getAll()
+      let pending = 2
+      let profileValues: unknown[] = []
+      let metadataValues: unknown[] = []
+      const finish = () => {
+        pending -= 1
+        if (pending !== 0) return
         try {
-          const records = (request.result as unknown[])
+          const metadataById = new Map<string, SyncMetadata>()
+          for (const value of metadataValues) {
+            if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
+            const wrapper = value as Record<string, unknown>
+            const checked = validateSyncMetadata(wrapper.metadata)
+            if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value) {
+              throw new Error('Stored sync metadata failed validation while listing account Bike Profiles.')
+            }
+            metadataById.set(wrapper.id, checked.value)
+          }
+          const records = profileValues
             .filter((value) => typeof value === 'object' && value !== null &&
               (value as Record<string, unknown>).accountId === accountId)
-            .map((value) => decodeAccountBikeProfile(value, accountId))
+            .map((value) => {
+              const row = value as Record<string, unknown>
+              const id = typeof row.entityId === 'string' ? row.entityId : ''
+              const key = metadataKey(accountId, 'bike-profile', id)
+              const metadata = metadataById.get(key)
+              if (!metadata) throw new Error('Account Bike Profile is missing its sync metadata: ' + id)
+              return decodeAccountBikeProfile(value, metadata, accountId)
+            })
             .filter((value) => value.sync.state !== 'pending-delete')
           records.sort((a, b) => b.profile.updatedAt.localeCompare(a.profile.updatedAt))
           resolve(records)
@@ -1065,27 +1119,64 @@ export class IndexedDbAccountWorkspaceRepository {
           reject(error)
         }
       }
-      request.onerror = () => reject(request.error ?? new Error('Unable to list account Bike Profiles.'))
+      profilesRequest.onsuccess = () => {
+        profileValues = profilesRequest.result as unknown[]
+        finish()
+      }
+      metadataRequest.onsuccess = () => {
+        metadataValues = metadataRequest.result as unknown[]
+        finish()
+      }
+      profilesRequest.onerror = () => reject(profilesRequest.error ?? new Error('Unable to list account Bike Profiles.'))
+      metadataRequest.onerror = () => reject(metadataRequest.error ?? new Error('Unable to list account Bike Profile metadata.'))
     })
   }
 
   async getAnalysisRun(accountId: string, runId: string): Promise<AccountStoredAnalysisRun | null> {
     requireAccountId(accountId)
     const database = await this.openDatabase()
-    const key = analysisCacheKey(accountId, runId)
+    const cacheKey = analysisCacheKey(accountId, runId)
+    const metaId = metadataKey(accountId, 'analysis-run', runId)
     return new Promise((resolve, reject) => {
-      const request = database.transaction(WORKSPACE_STORES.accountAnalysisRuns, 'readonly')
-        .objectStore(WORKSPACE_STORES.accountAnalysisRuns).get(key)
-      request.onsuccess = () => {
+      const transaction = database.transaction([
+        WORKSPACE_STORES.accountAnalysisRuns,
+        WORKSPACE_STORES.syncMetadata,
+      ], 'readonly')
+      const runRequest = transaction.objectStore(WORKSPACE_STORES.accountAnalysisRuns).get(cacheKey)
+      const metadataRequest = transaction.objectStore(WORKSPACE_STORES.syncMetadata).get(metaId)
+      let pending = 2
+      let runValue: unknown
+      let metadataValue: unknown
+      let hasRun = false
+      let hasMetadata = false
+      const finish = () => {
+        pending -= 1
+        if (pending !== 0) return
         try {
-          resolve(request.result === undefined
-            ? null
-            : decodeAccountAnalysisRun(request.result, accountId))
+          if (!hasRun) {
+            resolve(null)
+            return
+          }
+          if (!hasMetadata) throw new Error('Account AnalysisRun is missing its sync metadata.')
+          const wrapper = metadataValue as StoredSyncMetadata
+          if (wrapper.id !== metaId) throw new Error('Account AnalysisRun sync metadata key does not match.')
+          resolve(decodeAccountAnalysisRun(runValue, wrapper.metadata, accountId))
         } catch (error) {
           reject(error)
         }
       }
-      request.onerror = () => reject(request.error ?? new Error('Unable to load account AnalysisRun.'))
+      runRequest.onsuccess = () => {
+        hasRun = runRequest.result !== undefined
+        runValue = runRequest.result
+        finish()
+      }
+      metadataRequest.onsuccess = () => {
+        hasMetadata = metadataRequest.result !== undefined
+        metadataValue = metadataRequest.result
+        finish()
+      }
+      runRequest.onerror = () => reject(runRequest.error ?? new Error('Unable to load account AnalysisRun.'))
+      metadataRequest.onerror = () => reject(metadataRequest.error ?? new Error('Unable to load AnalysisRun sync metadata.'))
     })
   }
 
@@ -1093,14 +1184,40 @@ export class IndexedDbAccountWorkspaceRepository {
     requireAccountId(accountId)
     const database = await this.openDatabase()
     return new Promise((resolve, reject) => {
-      const request = database.transaction(WORKSPACE_STORES.accountAnalysisRuns, 'readonly')
-        .objectStore(WORKSPACE_STORES.accountAnalysisRuns).getAll()
-      request.onsuccess = () => {
+      const transaction = database.transaction([
+        WORKSPACE_STORES.accountAnalysisRuns,
+        WORKSPACE_STORES.syncMetadata,
+      ], 'readonly')
+      const runsRequest = transaction.objectStore(WORKSPACE_STORES.accountAnalysisRuns).getAll()
+      const metadataRequest = transaction.objectStore(WORKSPACE_STORES.syncMetadata).getAll()
+      let pending = 2
+      let runValues: unknown[] = []
+      let metadataValues: unknown[] = []
+      const finish = () => {
+        pending -= 1
+        if (pending !== 0) return
         try {
-          const records = (request.result as unknown[])
+          const metadataById = new Map<string, SyncMetadata>()
+          for (const value of metadataValues) {
+            if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
+            const wrapper = value as Record<string, unknown>
+            const checked = validateSyncMetadata(wrapper.metadata)
+            if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value) {
+              throw new Error('Stored sync metadata failed validation while listing account AnalysisRuns.')
+            }
+            metadataById.set(wrapper.id, checked.value)
+          }
+          const records = runValues
             .filter((value) => typeof value === 'object' && value !== null &&
               (value as Record<string, unknown>).accountId === accountId)
-            .map((value) => decodeAccountAnalysisRun(value, accountId))
+            .map((value) => {
+              const row = value as Record<string, unknown>
+              const id = typeof row.entityId === 'string' ? row.entityId : ''
+              const key = metadataKey(accountId, 'analysis-run', id)
+              const metadata = metadataById.get(key)
+              if (!metadata) throw new Error('Account AnalysisRun is missing its sync metadata: ' + id)
+              return decodeAccountAnalysisRun(value, metadata, accountId)
+            })
             .filter((value) => value.sync.state !== 'pending-delete')
           records.sort((a, b) => b.run.createdAt.localeCompare(a.run.createdAt))
           resolve(records)
@@ -1108,7 +1225,16 @@ export class IndexedDbAccountWorkspaceRepository {
           reject(error)
         }
       }
-      request.onerror = () => reject(request.error ?? new Error('Unable to list account AnalysisRuns.'))
+      runsRequest.onsuccess = () => {
+        runValues = runsRequest.result as unknown[]
+        finish()
+      }
+      metadataRequest.onsuccess = () => {
+        metadataValues = metadataRequest.result as unknown[]
+        finish()
+      }
+      runsRequest.onerror = () => reject(runsRequest.error ?? new Error('Unable to list account AnalysisRuns.'))
+      metadataRequest.onerror = () => reject(metadataRequest.error ?? new Error('Unable to list account AnalysisRun metadata.'))
     })
   }
 
