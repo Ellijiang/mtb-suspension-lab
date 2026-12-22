@@ -12,7 +12,7 @@ import {
 const options = {
   id: 'analysis-run-001',
   name: 'Baseline kinematics',
-  solverRevision: 'test-source-revision-abc123',
+  solverRevision: 'a'.repeat(40),
   sweepDegrees: 10,
   sampleCount: 101,
   createdAt: '2026-12-22T02:00:00.000Z',
@@ -109,6 +109,18 @@ describe('Kinematic AnalysisRun snapshot', () => {
     const validation = validateKinematicAnalysisRun(invalid)
     expect(validation.valid).toBe(false)
     expect(validation.issues.some((issue) => issue.path.includes('samples[0]'))).toBe(true)
+  })
+
+
+  it('rejects an analysis created without an exact 40-character Git commit SHA', () => {
+    const invalid = createKinematicAnalysisRun(
+      syntheticSinglePivotProfile,
+      3,
+      'config-m-low',
+      { ...options, solverRevision: 'local-development-unpinned' },
+    )
+    expect(invalid.ok).toBe(false)
+    if (!invalid.ok) expect(invalid.issues[0]).toContain('40-character hexadecimal Git commit SHA')
   })
 
   it('rejects a result whose mechanism does not match the immutable input', () => {
