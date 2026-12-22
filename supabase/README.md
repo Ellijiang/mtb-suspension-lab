@@ -19,6 +19,18 @@ node --test supabase/tests/api/private_garage_api.test.mjs
 
 The committed CLI configuration is `supabase/config.toml`; the local project uses PostgreSQL 17. The CLI v3 setup is pinned to the v3 major in GitHub Actions. The CI workflow starts a local stack, applies migrations to the local database, and runs pgTAP. It does not run `supabase link`, `db push --remote`, deploy functions, or use hosted credentials.
 
+## Application repository adapters
+
+The first provider adapter slice is implemented in `src/storage/` and is covered by the application unit-test suite:
+
+- `supabaseRestClient.ts` sends only the public publishable key and the current authenticated user's access token. It has no admin endpoint or service-role credential.
+- `supabaseBikeProfileRepository.ts` implements the existing `BikeProfileRepository` contract. It validates incoming and returned Bike Profile documents and uses owner-scoped revision compare-and-swap.
+- `supabaseAnalysisRunRepository.ts` implements the existing create-only `AnalysisRunRepository` contract. It validates complete snapshots, supports profile-filtered history and never issues UPDATE requests.
+- A `SupabaseSessionProvider` interface injects the current user ID and access token. A real Supabase Auth session provider and account/login UI are not yet wired.
+- The adapters are not connected to Bike Garage yet. IndexedDB remains the active repository. There is no automatic cloud/local sync, offline outbox or conflict resolver yet.
+
+Run #253 includes adapter tests for key/JWT usage, required-session denial, profile create/read/list/revision-CAS/delete, AnalysisRun create/read/list/delete and duplicate create-only behavior. Those unit tests use a mocked PostgREST surface; the separate two-user integration test verifies the real local Auth/PostgREST behavior.
+
 ## Data boundary
 
 ### `public.bike_profiles`
@@ -117,7 +129,7 @@ Passing local pgTAP does not establish that a production provider is ready. Befo
 6. Login, DNS, TLS, read/write, export and p95 latency on intended China Mobile 5G and fixed broadband networks.
 7. Exact deployed region and recovery plan.
 
-The frontend must never contain a service-role/secret key. The CI integration test uses the local service-role credential only to create and clean up temporary Auth users; user requests use the publishable key plus each user's JWT. Local IndexedDB remains an offline cache; cloud sync will be represented by a separate repository adapter only after the gates above pass.
+The frontend must never contain a service-role/secret key. The CI integration test uses the local admin credential only to create and clean up temporary Auth users; user requests use the publishable key plus each user's JWT. The application adapters now exist but are not connected to the UI. Local IndexedDB remains the active app storage; cloud sync, an offline outbox and conflict resolution must be designed and tested before production use.
 
 ## Official references checked 2026-12-22
 
