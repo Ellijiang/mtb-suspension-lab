@@ -103,7 +103,7 @@ stateSelections 使用稳定 systemId，例如 geometry-flip-chip 和 shock-anch
 
 已知不支持的 schemaVersion 必须明确拒绝。不能把未来版本当作 v1 继续保存。未知拓扑可以在 v1 中作为 unsupported 草稿保存，但不能被强制转换成 Single Pivot 或 Four-bar。
 
-正式版本应同时提供 JSON Schema 文件并保持其与运行时验证器一致；当前首批交付是 TypeScript 类型和运行时验证器，JSON Schema 文件仍是待办项。
+JSON Schema draft 2020-12 文件已提交为 `schemas/bike-profile.v1.schema.json`。当前自动化测试会解析该 schema 并核对 documentType/schemaVersion；引用关系、跨对象一致性和唯一性仍由 TypeScript runtime validator 负责。下一步应引入 JSON Schema validator 对完整 fixture 执行 schema validation，并持续检查两套规则没有漂移。
 
 ## 5. Legacy ProjectDocument v1 迁移
 
@@ -120,22 +120,33 @@ migrateProjectV1ToStandaloneStudy() 执行以下操作：
 
 旧数据不完整或版本未知时，迁移返回错误且不生成半成品。导入器不应覆盖原始 ProjectDocument。
 
-## 6. AnalysisRun 后续契约
+## 6. AnalysisRun v1 — 不可变分析快照
 
-AnalysisRun 是独立文档，不是 BikeProfile 的可变子对象。至少需要保存：
+首版已在 `src/domain/analysisRun.ts` 实现 `KinematicAnalysisRunDocument`，它是与 BikeProfile 分离的独立文档：
 
-- sourceProfileId、source revision、frameSizeId、configurationId（独立研究可为空）。
-- 完整 inputSnapshot，包括几何、组件、状态选择和坐标约定。
-- solver id/version、metric-definition version、生成时间。
-- 样本结果、诊断和输入数据来源快照。
-- 文档类型、schemaVersion 和导出版本。
+- 来源：profile id、保存 revision 和来源档案名称；独立研究可以使用 null 来源。
+- 输入快照：所选坐标系、尺码、配置、悬架模型、相关 GeometryObservation、实际送入 solver 的完整参数和明确假设。
+- 求解器信息：具体 adapter id 与调用方提供的精确 solver source revision。
+- 指标定义：指标 id、名称、单位、分子/分母说明和 definition version。
+- 结果：区分 Single Pivot 与 Four-bar，保存完整采样结果、诊断和机构闭合数据。
 
-用户后来修改 BikeProfile 时，过去的 AnalysisRun 不得悄悄跟着变化。删除 BikeProfile 也不能在没有用户明确选择的情况下，静默篡改其已导出的独立分析快照。
+`createKinematicAnalysisRun()` 会复制所选数据形成独立快照，并调用现有求解器。运行结果即使包含求解器诊断也可以被保存，不会把失败状态包装成成功。当前记录明确指出它是 frame-relative 平面运动学，不包括弹簧力、阻尼力、轮胎柔度或时域整车动力学。
+
+Validator 会检查输入模型与所选 topology/尺码/配置/坐标系的关系、shock stroke 与选定组件是否一致、solver adapter 是否匹配，以及结果 model id 和有限数值。BikeProfile 后续修改不应改变已经生成的分析快照。
+
+当前尚未完成 AnalysisRun 专属 JSON Schema、导入/导出、IndexedDB repository 和 UI 历史记录页。
 
 ## 7. 首批自动化验收
 
-src/domain/bikeProfile.test.ts 覆盖多尺码、独立配置系统、Single Pivot/Four-bar adapter、未知版本拒绝、引用一致性、重复配置状态、非有限值、不确定度和未知扩展字段保留。
+测试覆盖：
 
-src/domain/standaloneStudy.test.ts 覆盖两种旧机构迁移、输入完整性、拒绝未知版本和迁移后快照一致性。
+- `bikeProfile.test.ts`：多尺码、独立配置系统、Single Pivot/Four-bar adapter、未知版本拒绝、引用一致性、重复状态、无穷值、不确定度、自定义坐标变换及扩展字段保留。
+- `buildKinematicsModel.test.ts`：从两个拓扑 fixture 构建真实 solver 输入并求解；拒绝未知行程/拓扑/参考姿态。
+- `indexedDbBikeProfileRepository.test.ts`：多档案读写、revision 冲突、并发创建、删除冲突和无效数据拦截。
+- `bikeProfileJson.test.ts`：JSON 往返、扩展字段保留、非法 JSON 和未知版本拒绝。
+- `standaloneStudy.test.ts`：两种旧机构迁移、输入完整性、拒绝未知版本和迁移后快照一致性。
+- `analysisRun.test.ts`：独立快照、两个求解器、结果完整性、版本/机构匹配和来源 revision。
+
+CI Run #139 对 solver adapter/repository 之前的切片报告 63 unit tests + 5 E2E 全通过；AnalysisRun 及后续增强仍以自己的 CI 结果为准。
 
 测试夹具明确标记为 synthetic；不是任何厂商车型数据。
