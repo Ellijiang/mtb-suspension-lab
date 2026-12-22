@@ -56,8 +56,7 @@ describe('SupabaseAuthSessionProvider', () => {
 
 describe('SupabaseRestClient', () => {
   it('sends a signed request with only the publishable key and current user token', async () => {
-    let requestUrl = ''
-    let requestHeaders: Headers | null = null
+    const requests: Array<{ url: string; headers: Headers }> = []
     const client = new SupabaseRestClient({
       url: 'https://garage-poc.supabase.co',
       publishableKey: 'sb_publishable_public-key',
@@ -68,8 +67,7 @@ describe('SupabaseRestClient', () => {
         }),
       },
       fetcher: async (input, init) => {
-        requestUrl = input.toString()
-        requestHeaders = new Headers(init?.headers)
+        requests.push({ url: input.toString(), headers: new Headers(init?.headers) })
         return Response.json([{ id: 'bike-a' }], { status: 200 })
       },
     })
@@ -80,11 +78,11 @@ describe('SupabaseRestClient', () => {
     )
 
     expect(result).toEqual([{ id: 'bike-a' }])
-    expect(new URL(requestUrl).pathname).toBe('/rest/v1/bike_profiles')
-    expect(new URL(requestUrl).searchParams.get('owner_id')).toBe('eq.user-a')
-    expect(requestHeaders?.get('apikey')).toBe('sb_publishable_public-key')
-    expect(requestHeaders?.get('authorization')).toBe('Bearer current-user-jwt')
-    expect(requestHeaders?.get('authorization')).not.toContain('service-role')
+    expect(new URL(requests[0].url).pathname).toBe('/rest/v1/bike_profiles')
+    expect(new URL(requests[0].url).searchParams.get('owner_id')).toBe('eq.user-a')
+    expect(requests[0].headers.get('apikey')).toBe('sb_publishable_public-key')
+    expect(requests[0].headers.get('authorization')).toBe('Bearer current-user-jwt')
+    expect(requests[0].headers.get('authorization')).not.toContain('service-role')
   })
 
   it('does not call fetch when the current session is missing', async () => {
