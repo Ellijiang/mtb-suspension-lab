@@ -271,6 +271,68 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
       .map((item) => item.operationId)).toEqual([firstOperation.operationId])
   })
 
+  it('stores both local and remote conflict payloads and blocks further uploads', async () => {
+    const source = profile('bike-with-conflict', 'Local geometry')
+    await repository.saveBikeProfile(source, null, accountA)
+    const operation = (await repository.listOutbox(accountA))[0]
+    const remote = profile('bike-with-conflict', 'Remote geometry')
+
+    await repository.recordConflict(accountA, operation.operationId, {
+      documentType: 'mtb-suspension-lab/sync-conflict',
+      schemaVersion: 1,
+      conflictId: 'conflict-bike-with-conflict',
+      accountId: accountA,
+      entityType: 'bike-profile',
+      entityId: source.id,
+      operationId: operation.operationId,
+      detectedAt: '2026-12-23T00:10:00.000Z',
+      baseRemoteRevision: null,
+      observedRemoteRevision: 1,
+      localPayload: source,
+      remotePayload: remote,
+      reason: 'The remote bike was created with different geometry.',
+      resolutionState: 'unresolved',
+    })
+
+    expect((await repository.getSyncMetadata(accountA, 'bike-profile', source.id))?.state)
+      .toBe('conflict')
+    expect(await repository.listOutbox(accountA)).toEqual([])
+    expect(await repository.listConflicts(accountA)).toMatchObject([{
+      conflictId: 'conflict-bike-with-conflict',
+      localPayload: { name: 'Local geometry' },
+      remotePayload: { name: 'Remote geometry' },
+      resolutionState: 'unresolved',
+    }])
+    expect((await repository.getBikeProfile(accountA, source.id))?.profile.name)
+      .toBe('Local geometry')
+  })
+
+  it('does not let one account persist a conflict for another account operation', async () => {
+    const source = profile('bike-cross-account-conflict', 'Private Local Bike')
+    await repository.saveBikeProfile(source, null, accountA)
+    const operation = (await repository.listOutbox(accountA))[0]
+
+    await expect(repository.recordConflict(accountB, operation.operationId, {
+      documentType: 'mtb-suspension-lab/sync-conflict',
+      schemaVersion: 1,
+      conflictId: 'conflict-cross-account',
+      accountId: accountB,
+      entityType: 'bike-profile',
+      entityId: source.id,
+      operationId: operation.operationId,
+      detectedAt: '2026-12-23T00:11:00.000Z',
+      baseRemoteRevision: null,
+      observedRemoteRevision: null,
+      localPayload: source,
+      remotePayload: null,
+      reason: 'Unauthorised conflict write.',
+      resolutionState: 'unresolved',
+    })).rejects.toThrow()
+    expect(await repository.listConflicts(accountB)).toEqual([])
+    expect((await repository.getSyncMetadata(accountA, 'bike-profile', source.id))?.state)
+      .toBe('pending-upload')
+  })
+
   it('uses retry timestamps for transient failures and blocks conflicts', async () => {
     const source = profile('bike-failure-state', 'Failure Test')
     const saved = await repository.saveBikeProfile(source, null, accountA)
