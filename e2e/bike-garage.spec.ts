@@ -65,3 +65,30 @@ test('imports a validated Bike Profile JSON and returns to Kinematics Lab', asyn
   await page.getByRole('button', { name: 'Kinematics Lab', exact: true }).click()
   await expect(page.getByRole('heading', { name: /Understand how/ })).toBeVisible()
 })
+
+
+test('creates a measured Single Pivot setup and saves an immutable analysis run', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Bike Garage' }).click()
+  await page.getByRole('button', { name: /Add a bike/ }).click()
+  await page.getByLabel('Profile name *').fill('Single Pivot analysis test')
+  await page.getByRole('button', { name: 'Create bike profile' }).click()
+
+  await page.getByLabel('Rear shock stroke · mm').fill('65')
+  await page.getByLabel('Main pivot X · mm').fill('0')
+  await page.getByLabel('Main pivot Y · mm').fill('0')
+  await page.getByLabel('Rear axle X · mm').fill('420')
+  await page.getByLabel('Rear axle Y · mm').fill('20')
+  await page.getByLabel('Moving shock eye X · mm').fill('220')
+  await page.getByLabel('Moving shock eye Y · mm').fill('70')
+  await page.getByLabel('Fixed shock eye X · mm').fill('100')
+  await page.getByLabel('Fixed shock eye Y · mm').fill('260')
+  await page.getByRole('button', { name: 'Save suspension model' }).click()
+
+  await expect(page.getByText(/Suspension model saved/)).toBeVisible()
+  await expect(page.getByText(/M · Rear suspension/)).toBeVisible()
+
+  await page.getByRole('button', { name: 'Run & save analysis' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Analysis snapshot saved' })).toBeVisible()
+  await expect(page.getByText('Saved analysis snapshots').locator('..').getByText('1')).toBeVisible()
+})
