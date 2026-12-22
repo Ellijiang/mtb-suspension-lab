@@ -219,15 +219,29 @@ test('local Auth + PostgREST enforces two-account private garage isolation', {
     assert.deepEqual(readA.data.map((row) => row.id), [profileAId])
     assert.deepEqual(readB.data.map((row) => row.id), [profileBId])
 
+    const crossProfileUpdate = await request(
+      '/rest/v1/bike_profiles?owner_id=eq.' + ownerAId +
+        '&id=eq.' + profileAId,
+      {
+        method: 'PATCH',
+        accessToken: tokenB,
+        prefer: 'return=representation',
+        body: { display_name: 'Account B takeover' },
+      },
+    )
+    assert.equal(crossProfileUpdate.response.ok, true)
+    assert.deepEqual(crossProfileUpdate.data, [], 'Another account must update no rows')
+
     // Changing owner_id cannot transfer a row or create one for another user.
+    const spoofId = 'spoof-' + randomUUID()
     const spoofInsert = await request('/rest/v1/bike_profiles', {
       method: 'POST',
       accessToken: tokenA,
       body: {
         owner_id: ownerBId,
-        id: 'spoof-' + randomUUID(),
+        id: spoofId,
         display_name: 'Spoofed owner',
-        profile_json: makeBikeProfile('spoof-' + randomUUID(), 'Spoofed owner'),
+        profile_json: makeBikeProfile(spoofId, 'Spoofed owner'),
       },
     })
     assert.equal(spoofInsert.response.ok, false, 'Owner spoof insert must be denied')
@@ -271,6 +285,21 @@ test('local Auth + PostgREST enforces two-account private garage isolation', {
       },
     })
     assert.equal(insertRunA.response.ok, true, 'Own AnalysisRun insert failed: ' + insertRunA.text)
+
+    const insertRunB = await request('/rest/v1/analysis_runs', {
+      method: 'POST',
+      accessToken: tokenB,
+      prefer: 'return=representation',
+      body: {
+        owner_id: ownerBId,
+        id: runBId,
+        source_profile_id: profileBId,
+        source_profile_revision: 1,
+        solver_revision: 'c'.repeat(40),
+        run_json: makeAnalysisRun(runBId, profileBId, 1, 'c'.repeat(40)),
+      },
+    })
+    assert.equal(insertRunB.response.ok, true, 'Account B own AnalysisRun insert failed: ' + insertRunB.text)
 
     // The same account cannot attach a new analysis to a bike owned by B.
     const crossSourceId = 'cross-source-' + randomUUID()
@@ -323,6 +352,19 @@ test('local Auth + PostgREST enforces two-account private garage isolation', {
     )
     assert.equal(survivingRun.response.ok, true)
     assert.deepEqual(survivingRun.data.map((row) => row.id), [runAId])
+
+    const deleteRunA = await request(
+      '/rest/v1/analysis_runs?owner_id=eq.' + ownerAId + '&id=eq.' + runAId,
+      { method: 'DELETE', accessToken: tokenA },
+    )
+    assert.equal(deleteRunA.response.ok, true)
+
+    const userBReadsOwnRun = await request(
+      '/rest/v1/analysis_runs?select=id&owner_id=eq.' + ownerBId,
+      { accessToken: tokenB },
+    )
+    assert.equal(userBReadsOwnRun.response.ok, true)
+    assert.deepEqual(userBReadsOwnRun.data.map((row) => row.id), [runBId])
   } finally {
     // Delete the test accounts with the local-only secret key. This cascades
     // their private rows and does not create persistent POC data.
