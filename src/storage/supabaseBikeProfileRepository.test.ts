@@ -45,8 +45,8 @@ function makeHarness() {
     const revision = Number(url.searchParams.get('revision')?.replace(/^eq\./, ''))
     const limit = Number(url.searchParams.get('limit') ?? '1000')
     const cursorFilter = url.searchParams.get('or')
-    const cursorUpdatedAt = cursorFilter?.match(/updated_at\\.lt\\."((?:\\\\.|[^"])*)"/)?.[1] ?? null
-    const cursorId = cursorFilter?.match(/id\\.gt\\."((?:\\\\.|[^"])*)"/)?.[1] ?? null
+    const cursorUpdatedAt = cursorFilter?.match(/updated_at\.lt\."([^"]*)"/)?.[1] ?? null
+    const cursorId = cursorFilter?.match(/id\.gt\."([^"]*)"/)?.[1] ?? null
 
     if (method === 'POST') {
       const duplicate = rows.some((row) => row.id === body?.id && row.owner_id === body?.owner_id)
