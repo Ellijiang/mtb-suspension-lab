@@ -68,8 +68,6 @@ test('imports a validated Bike Profile JSON and returns to Kinematics Lab', asyn
 
 
 test('creates a measured Single Pivot setup and saves an immutable analysis run', async ({ page }) => {
-  const pageErrors: string[] = []
-  page.on('pageerror', (error) => pageErrors.push(error.message))
   await page.goto('/')
   await page.getByRole('button', { name: 'Bike Garage' }).click()
   await page.getByRole('button', { name: /Add a bike/ }).click()
@@ -91,21 +89,13 @@ test('creates a measured Single Pivot setup and saves an immutable analysis run'
   await expect(page.getByText(/M · Rear suspension/)).toBeVisible()
 
   await page.getByRole('button', { name: 'Run & save analysis' }).click()
-  try {
-    await expect.poll(async () => {
-      const successTexts = await page.locator('.garage-inline-success').allTextContents()
-      const errorTexts = await page.locator('.garage-error').allTextContents()
-      const success = successTexts.join(' ')
-      if (success.includes('Analysis snapshot saved')) return 'success'
-      return errorTexts.length > 0 ? 'error: ' + errorTexts.join(' ') : success || 'pending'
-    }).toBe('success')
-  } catch (reason) {
-    console.log('Bike Garage analysis messages:', await page.locator('.garage-inline-success').allTextContents())
-    console.log('Bike Garage analysis errors:', await page.locator('.garage-error').allTextContents())
-    console.log('Bike Garage analysis section:', (await page.locator('.suspension-setup').innerText()).slice(-2200))
-    console.log('Bike Garage page errors:', pageErrors)
-    throw reason
-  }
+  await expect.poll(async () => {
+    const success = (await page.locator('.garage-inline-success').allTextContents()).join(' ')
+    if (success.includes('Analysis snapshot saved')) return success
+    const error = (await page.locator('.garage-error').allTextContents()).join(' ')
+    return error || success || 'pending'
+  }).toContain('Analysis snapshot saved')
+
   await expect(page.getByText('Saved analysis snapshots').locator('..').getByText('1')).toBeVisible()
   const downloadPromise = page.waitForEvent('download')
   await page.locator('.saved-analysis-row').getByRole('button', { name: 'Export JSON' }).click()
