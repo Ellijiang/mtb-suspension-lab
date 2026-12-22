@@ -718,11 +718,15 @@ export class IndexedDbAccountWorkspaceRepository {
       const profileRequest = profileKey
         ? transaction.objectStore(WORKSPACE_STORES.accountBikeProfiles).get(profileKey)
         : null
+      const sourceMetadataRequest = profileKey
+        ? metadataStore.get(metadataKey(accountId, 'bike-profile', run.source.profileId as string))
+        : null
 
-      let pending = profileRequest ? 4 : 3
+      let pending = profileRequest ? 5 : 3
       let existingMetadata: SyncMetadata | null = null
       let existingOperations: StoredSyncOperation[] = []
       let sourceProfileExists = profileKey === null
+      let sourceProfileStateAllowsAnalysis = profileKey === null
       let result: AccountStoredAnalysisRun | null = null
       let failure: Error | null = null
       let writesStarted = false
@@ -737,7 +741,7 @@ export class IndexedDbAccountWorkspaceRepository {
         if (pending !== 0 || writesStarted || failure) return
         writesStarted = true
 
-        if (!sourceProfileExists) {
+        if (!sourceProfileExists || !sourceProfileStateAllowsAnalysis) {
           fail(new AccountWorkspaceDependencyError(
             'bike-profile',
             run.source.profileId ?? 'unknown',
@@ -851,6 +855,26 @@ export class IndexedDbAccountWorkspaceRepository {
         }
         profileRequest.onerror = () => fail(
           profileRequest.error ?? new Error('Unable to verify AnalysisRun source Bike Profile.'),
+        )
+      }
+      if (sourceMetadataRequest) {
+        sourceMetadataRequest.onsuccess = () => {
+          if (sourceMetadataRequest.result !== undefined) {
+            const stored = sourceMetadataRequest.result as StoredSyncMetadata
+            const checked = validateSyncMetadata(stored.metadata)
+            sourceProfileStateAllowsAnalysis = stored.id === metadataKey(
+              accountId,
+              'bike-profile',
+              run.source.profileId as string,
+            ) && checked.valid && !!checked.value &&
+              checked.value.state !== 'pending-delete' &&
+              checked.value.state !== 'conflict' &&
+              checked.value.state !== 'blocked'
+          }
+          complete()
+        }
+        sourceMetadataRequest.onerror = () => fail(
+          sourceMetadataRequest.error ?? new Error('Unable to verify source Bike Profile sync state.'),
         )
       }
 
