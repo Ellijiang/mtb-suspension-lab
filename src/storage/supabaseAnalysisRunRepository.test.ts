@@ -193,6 +193,27 @@ describe('SupabaseAnalysisRunRepository', () => {
     expect(pageRequests[1].url.searchParams.get('or')).toContain('id.gt.')
   })
 
+  it('reads a complete keyset snapshot beyond 500 same-timestamp AnalysisRuns', async () => {
+    const harness = makeHarness()
+    const runs = Array.from({ length: 501 }, (_, index) =>
+      makeRun('pagination-run-' + String(index).padStart(3, '0')),
+    )
+    harness.seedRuns(runs)
+
+    const listed = await harness.repository.list()
+
+    expect(listed).toHaveLength(501)
+    expect(listed[0].run.id).toBe('pagination-run-000')
+    expect(listed[500].run.id).toBe('pagination-run-500')
+    const requests = harness.calls.filter((call) => call.method === 'GET')
+    expect(requests).toHaveLength(2)
+    expect(requests[0].url.searchParams.get('order')).toBe('created_at.desc,id.asc')
+    expect(requests[1].url.searchParams.get('or')).toContain('created_at.lt.')
+    expect(requests.every((call) =>
+      call.headers.get('authorization') === 'Bearer user-a-jwt',
+    )).toBe(true)
+  })
+
   it('requires an authenticated user before sending AnalysisRun requests', async () => {
     let fetchCount = 0
     const client = new SupabaseRestClient({
