@@ -22,9 +22,9 @@ The active development branch now contains a working local-first Bike Garage and
 - Revision-aware IndexedDB persistence for bike profiles and create-only AnalysisRun history.
 - Loss-preserving migration of legacy ProjectDocument v1 into standalone studies.
 
-**Verified CI:** Run #203 (ID `51101997425`) passed on commit `a948c35e436619bd582c644e58a512a460fa91fc`: typecheck, 81 unit tests, production build and 10 Chromium E2E tests. Run #214 (ID `51103944619`) also passed the full application pipeline and an isolated local Supabase CLI v3/PostgreSQL 17 security job: migration applied and 2 pgTAP files / 36 authorization assertions passed.
+**Verified CI:** Run #203 (ID `51101997425`) passed the application suite: typecheck, 81 unit tests, production build and 10 Chromium E2E tests. Run #214 (ID `51103944619`) passed the local Supabase CLI v3/PostgreSQL 17 migration and 2 pgTAP files / 36 authorization assertions. Run #230 (ID `51106834907`) passed the full application pipeline plus local Auth + PostgREST HTTP integration with two temporary accounts: separate sign-in/JWTs, per-account profile CRUD isolation, revision CAS, anonymous denial, owner/source tampering, immutable AnalysisRun and source-bike deletion survival.
 
-The local Supabase proof of concept lives in `supabase/`. It tests anonymous denial, two-account row isolation, owner/source tampering, revision protection and immutable AnalysisRun behavior. It is not connected to a hosted project.
+The local Supabase proof of concept lives in `supabase/`. Run #230's HTTP test creates and deletes temporary users in the isolated CI stack; it is not connected to a hosted project.
 
 **Important limits:** this is still a development branch, not a published 0.8.0 release. Bike Garage data is stored locally in the current browser only; there is no account/cloud sync yet. Synthetic fixtures and user-entered geometry are not OEM-verified bicycle models. Real iPhone/iPad Safari, cloud authorization and dynamic whole-bike simulation remain future work.
 
