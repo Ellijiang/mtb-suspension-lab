@@ -95,7 +95,7 @@ export default function AccountAccessPanel({
         publishSession(data.session)
       })
       .catch((reason: unknown) => {
-        if (!active) return
+        if (!active || authEventReceived) return
         setError(reason instanceof Error ? reason.message : 'Unable to restore the account session.')
         publishSession(null)
       })
