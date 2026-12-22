@@ -1,6 +1,6 @@
 # Implementation Status
 
-**As of:** 2026-12-22  
+**As of:** 2026-12-23  
 **Active development branch:** `0.8.0-domain-foundation`  
 **Stable baseline branch:** `0.7.0-engineering-foundation`  
 **Public release:** `0.6.0` standalone HTML preview; no 0.8.0 release has been published.
@@ -18,25 +18,25 @@
 - **AnalysisRun v1**: create an immutable analysis snapshot containing the selected bike revision, frame size, configuration, suspension geometry, observations, solver inputs, solver adapter/source SHA, metric definitions, samples and diagnostics.
 - **Analysis history and exchange**: local IndexedDB create-only AnalysisRun repository, profile-filtered history, validated JSON import/export and downloadable `.analysis.json` files.
 - **Legacy migration**: ProjectDocument v1 becomes a standalone study with a full retained legacy snapshot; it is not mislabelled as a complete Bike Profile.
-- **Local Supabase security POC**: private Bike Profile and immutable AnalysisRun tables, owner-scoped RLS, explicit grants, compare-and-swap revision trigger, and cross-account source-bike checks. The POC is local/CI only; no hosted project is linked.
+- **Local Supabase security POC**: private Bike Profile and immutable AnalysisRun tables, owner-scoped RLS, explicit grants, compare-and-swap revision trigger, and cross-account source-bike checks. Local Auth + PostgREST two-account HTTP test passes; no hosted project is linked.
+- **Supabase storage adapters (not wired into the UI)**: publishable-key + current-user-JWT PostgREST client, revision-aware Bike Profile repository, and create-only AnalysisRun repository. Both adapters validate server-returned JSON/domain snapshots before returning them. The session provider is an injected interface; login UI, token refresh wiring and cloud/local sync orchestration are not yet implemented.
 - **CI provenance**: both the production build and Playwright Vite server receive the exact Git commit SHA. An AnalysisRun cannot be created if a build does not provide a valid 40-character hexadecimal SHA.
 
 ### Verification
 
-- GitHub Actions **Run #203** (workflow run ID `51101997425`) passed on commit `a948c35e436619bd582c644e58a512a460fa91fc`: TypeScript typecheck, 81 unit tests, production build and 10 Chromium E2E tests.
-- GitHub Actions **Run #214** (workflow run ID `51103944619`) passed on commit `85677820e138a31bef72b94493c583ad00e5a2a5`: local Supabase CLI v3 stack startup, PostgreSQL 17 migration apply and pgTAP (2 files / 36 assertions).
-- GitHub Actions **Run #230** (workflow run ID `51106834907`) passed on commit `1acdf59880b2a7629d94f5c8cba082dc3c8e8be0`. It reran the complete application pipeline and database security job, then exercised local Auth + PostgREST with two temporary accounts.
-- Database security result: **2 pgTAP files, 36 assertions, Result: PASS**. Both `analysis_runs_rls_test.sql` and `bike_profiles_rls_test.sql` passed.
-- HTTP integration result: **1 Node integration test passed / 0 failed**. It created two temporary Auth users, signed both in to obtain distinct JWTs, then checked owner-scoped Bike Profile insert/read/update/delete, revision CAS, stale-write no-op, owner_id spoof rejection, anonymous denial, cross-account source-profile rejection, AnalysisRun immutability and snapshot survival after source-bike deletion. Test users are removed in a finally cleanup.
-- Application result: typecheck, **81 unit tests across 11 test files**, production build with exact source revision and **10 Chromium Playwright E2E tests** all passed.
+- GitHub Actions **Run #253** (workflow run ID `51110568054`) passed on commit `5a1303a820dd0233b7cd2bea519370f0de08e279`; it is the latest verified combined pipeline.
+- Application result: TypeScript typecheck, **89 unit tests across 13 test files**, production build with exact source revision and **10 Chromium Playwright E2E tests** all passed.
+- Database result: Supabase CLI v3 local stack startup, PostgreSQL 17 migration apply, **2 pgTAP files / 36 assertions** all passed.
+- HTTP integration result: **1 Node integration test passed / 0 failed**. It creates two temporary Auth users, signs both in to obtain distinct JWTs, then tests actual PostgREST profile CRUD isolation, revision CAS/stale-write no-op, owner spoof rejection, anonymous denial, cross-account source-profile rejection, immutable AnalysisRun and source-bike deletion survival. Test users are removed in a finally cleanup.
+- New cloud adapter tests cover authenticated request headers, required-session denial, Bike Profile create/list/get/revision-CAS/delete, AnalysisRun create/get/list/delete and create-only duplicate rejection.
 - Browser coverage includes profile creation/editing, frame-size management, Bike Profile import/export, Single Pivot setup, solver execution, immutable AnalysisRun save/export, existing Four-bar editor flows and a 390px mobile viewport overflow check.
 - The local HTTP test exercises the local Auth/PostgREST gateway, not a hosted Supabase deployment. Separate hosted account sessions, production backup/recovery and target-network latency remain open.
 - The mobile test is a Chromium responsive-viewport check; it is not physical iPhone/iPad Safari or touch-hardware acceptance.
 
 ### Explicitly not implemented / not yet verified
 
-- No hosted account authentication, account-backed cloud storage, cross-device sync or production Supabase/Appwrite deployment. IndexedDB remains local to the browser profile. The local Supabase RLS POC is not production cloud sync.
-- No hosted two-account Data API permission test, hosted production signup/login, account export/delete/restore flow, production backup recovery or target-network latency verification. The successful Auth + PostgREST test is against the local CLI stack only.
+- No hosted account authentication, account-backed cloud storage, cross-device sync or production Supabase/Appwrite deployment. The Supabase PostgREST storage adapters are implemented and unit-tested but are not connected to the Bike Garage UI. IndexedDB remains the only active app repository.
+- No hosted two-account Data API permission test, hosted production signup/login, token refresh/session lifecycle integration, conflict-aware offline outbox, account export/delete/restore flow, production backup recovery or target-network latency verification. The successful Auth + PostgREST test is against the local CLI stack only.
 - No manufacturer-verified OEM pivot-coordinate model. Synthetic fixtures and user-entered suspension geometry are not manufacturer data.
 - No complete front-fork model, world/ground-frame whole-bike simulation, tyre contact solver or force-based dynamic ride simulation.
 - No real-device iOS Safari/iPadOS touch validation or full desktop browser matrix.
