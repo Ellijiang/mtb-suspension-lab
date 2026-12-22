@@ -21,6 +21,8 @@ import {
 } from './indexedDbAccountWorkspaceRepository'
 import {
   SupabaseAccountMismatchError,
+  SupabaseRestError,
+  SupabaseTransportError,
 } from './supabaseRestClient'
 import type {
   SupabaseSessionProvider,
@@ -357,7 +359,7 @@ describe('AccountSyncCoordinator', () => {
   it('stores a bounded retry timestamp for transient network failures', async () => {
     const bike = makeProfile('retry-bike')
     await repository.saveBikeProfile(bike, null, accountA)
-    profiles.failNextWith = new Error('Temporary network failure.')
+    profiles.failNextWith = new SupabaseTransportError('Temporary network failure.', new Error('offline'))
 
     const result = await makeCoordinator().run()
 
@@ -369,6 +371,36 @@ describe('AccountSyncCoordinator', () => {
     }))[0]
     expect(queued.nextAttemptAt).toBe('2026-12-23T12:00:02.000Z')
     expect(queued.attemptCount).toBe(1)
+  })
+
+  it('retries server throttling and 5xx responses but blocks forbidden writes', async () => {
+    const throttled = makeProfile('throttled-bike')
+    await repository.saveBikeProfile(throttled, null, accountA)
+    profiles.failNextWith = new SupabaseRestError(503, 'service_unavailable', 'Service unavailable.', null)
+
+    const serverResult = await makeCoordinator().run()
+    expect(serverResult.transientFailures).toBe(1)
+    expect(serverResult.blocked).toBe(0)
+    expect(await repository.listOutbox(accountA, {
+      readyAt: new Date(fixedNow.getTime() + 2_000).toISOString(),
+    })).toHaveLength(1)
+  })
+
+  it('does not endlessly retry an authorization denial as a transport failure', async () => {
+    const bike = makeProfile('forbidden-bike')
+    await repository.saveBikeProfile(bike, null, accountA)
+    profiles.failNextWith = new SupabaseRestError(403, '42501', 'Permission denied.', null)
+
+    const result = await makeCoordinator().run()
+    expect(result).toMatchObject({
+      attempted: 1,
+      acknowledged: 0,
+      transientFailures: 0,
+      blocked: 1,
+      authenticationRequired: false,
+    })
+    expect(await repository.getSyncMetadata(accountA, 'bike-profile', bike.id))
+      .toMatchObject({ state: 'blocked', lastError: { code: '42501' } })
   })
 
   it('pauses without changing the outbox when the user is signed out', async () => {
