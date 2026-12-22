@@ -1,0 +1,391 @@
+import {
+  AnalysisRunAlreadyExistsError,
+} from './analysisRunRepository'
+import {
+  BikeProfileRevisionConflictError,
+  InvalidBikeProfileRecordError,
+  type StoredBikeProfile,
+} from './bikeProfileRepository'
+import {
+  InvalidAnalysisRunRecordError,
+  type StoredAnalysisRun,
+} from './analysisRunRepository'
+import type {
+  BikeProfileDocument,
+} from '../domain/bikeProfile'
+import type {
+  KinematicAnalysisRunDocument,
+} from '../domain/analysisRun'
+import type {
+  SyncErrorSnapshot,
+  SyncOutboxOperation,
+} from '../domain/sync'
+import {
+  SupabaseAccountMismatchError,
+  SupabaseRestError,
+  SupabaseSessionRequiredError,
+} from './supabaseRestClient'
+import type {
+  SupabaseSessionProvider,
+  SupabaseSessionSnapshot,
+} from './supabaseRestClient'
+import type {
+  IndexedDbAccountWorkspaceRepository,
+  SyncFailureKind,
+} from './indexedDbAccountWorkspaceRepository'
+
+export interface SyncBikeProfileGateway {
+  save(
+    profile: BikeProfileDocument,
+    expectedRevision: number | null,
+    session: SupabaseSessionSnapshot,
+  ): Promise<StoredBikeProfile>
+  get(id: string, session: SupabaseSessionSnapshot): Promise<StoredBikeProfile | null>
+  delete(
+    id: string,
+    expectedRevision: number,
+    session: SupabaseSessionSnapshot,
+  ): Promise<void>
+}
+
+export interface SyncAnalysisRunGateway {
+  create(
+    run: KinematicAnalysisRunDocument,
+    session: SupabaseSessionSnapshot,
+  ): Promise<StoredAnalysisRun>
+  get(id: string, session: SupabaseSessionSnapshot): Promise<StoredAnalysisRun | null>
+  delete(id: string, session: SupabaseSessionSnapshot): Promise<void>
+}
+
+export interface AccountSyncCoordinatorOptions {
+  readonly accountId: string
+  readonly sessionProvider: SupabaseSessionProvider
+  readonly bikeProfiles: SyncBikeProfileGateway
+  readonly analysisRuns: SyncAnalysisRunGateway
+  readonly workspace: IndexedDbAccountWorkspaceRepository
+  readonly now?: () => Date
+  readonly retryBaseMs?: number
+  readonly retryMaxMs?: number
+}
+
+export interface AccountSyncRunOptions {
+  /** Maximum number of outbox operations attempted in one explicit sync run. */
+  readonly maxOperations?: number
+}
+
+export interface AccountSyncRunResult {
+  readonly accountId: string
+  readonly attempted: number
+  readonly acknowledged: number
+  readonly recoveredIdempotentWrites: number
+  readonly conflicts: number
+  readonly blocked: number
+  readonly transientFailures: number
+  readonly authenticationRequired: boolean
+  readonly readyRemaining: number
+  readonly completedAt: string
+}
+
+type OperationOutcome = 'acknowledged' | 'recovered'
+
+function canonicalizeJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalizeJson)
+  if (typeof value !== 'object' || value === null) return value
+  const record = value as Record<string, unknown>
+  const result: Record<string, unknown> = {}
+  for (const key of Object.keys(record).sort()) {
+    result[key] = canonicalizeJson(record[key])
+  }
+  return result
+}
+
+/** Stable JSON equality; object property order is not meaningful in JSONB. */
+export function equalJsonSnapshots(left: unknown, right: unknown): boolean {
+  return JSON.stringify(canonicalizeJson(left)) === JSON.stringify(canonicalizeJson(right))
+}
+
+function errorSnapshot(error: unknown): SyncErrorSnapshot {
+  if (error instanceof SupabaseRestError) {
+    return {
+      code: error.code ?? 'http-' + error.status,
+      message: error.message.slice(0, 500),
+    }
+  }
+  const candidate = error as { readonly name?: unknown; readonly message?: unknown } | null
+  return {
+    code: typeof candidate?.name === 'string' && candidate.name.trim()
+      ? candidate.name.slice(0, 80)
+      : 'sync-error',
+    message: typeof candidate?.message === 'string'
+      ? candidate.message.slice(0, 500)
+      : String(error).slice(0, 500),
+  }
+}
+
+function isAuthenticationFailure(error: unknown): boolean {
+  return error instanceof SupabaseSessionRequiredError ||
+    (error instanceof SupabaseRestError && error.status === 401)
+}
+
+function classifyFailure(error: unknown): SyncFailureKind {
+  if (
+    error instanceof BikeProfileRevisionConflictError ||
+    error instanceof AnalysisRunAlreadyExistsError
+  ) return 'conflict'
+
+  if (error instanceof InvalidBikeProfileRecordError ||
+    error instanceof InvalidAnalysisRunRecordError) return 'blocked'
+
+  if (error instanceof SupabaseRestError) {
+    if (error.status === 409) return 'conflict'
+    if (error.status === 429 || error.status >= 500) return 'transient'
+    return 'blocked'
+  }
+
+  // Fetch/network errors and local IndexedDB acknowledgement failures are
+  // retried. Their operations are idempotent and remain in the durable outbox.
+  return 'transient'
+}
+
+function retryAt(
+  now: Date,
+  attemptCount: number,
+  baseMs: number,
+  maxMs: number,
+): string {
+  const exponent = Math.min(Math.max(attemptCount, 0), 30)
+  const delay = Math.min(maxMs, baseMs * (2 ** exponent))
+  return new Date(now.getTime() + delay).toISOString()
+}
+
+export class AccountSyncAlreadyRunningError extends Error {
+  constructor(readonly accountId: string) {
+    super('An account sync is already running for ' + accountId + '.')
+    this.name = 'AccountSyncAlreadyRunningError'
+  }
+}
+
+/**
+ * Explicit push coordinator for an account workspace.
+ *
+ * Local profile/snapshot, metadata and outbox writes are committed by
+ * IndexedDbAccountWorkspaceRepository before this service runs. This class
+ * only sends the durable queued operations and acknowledges them afterwards.
+ * It does not start timers, subscribe to Realtime or perform background work.
+ */
+export class AccountSyncCoordinator {
+  private running = false
+  private readonly now: () => Date
+  private readonly retryBaseMs: number
+  private readonly retryMaxMs: number
+
+  constructor(private readonly options: AccountSyncCoordinatorOptions) {
+    if (!options.accountId.trim()) throw new TypeError('Account ID is required.')
+    this.now = options.now ?? (() => new Date())
+    this.retryBaseMs = options.retryBaseMs ?? 2_000
+    this.retryMaxMs = options.retryMaxMs ?? 5 * 60_000
+    if (!Number.isFinite(this.retryBaseMs) || this.retryBaseMs < 1) {
+      throw new RangeError('Retry base must be a positive finite number of milliseconds.')
+    }
+    if (!Number.isFinite(this.retryMaxMs) || this.retryMaxMs < this.retryBaseMs) {
+      throw new RangeError('Retry maximum must be finite and no smaller than the retry base.')
+    }
+  }
+
+  async run(options: AccountSyncRunOptions = {}): Promise<AccountSyncRunResult> {
+    if (this.running) throw new AccountSyncAlreadyRunningError(this.options.accountId)
+    const maxOperations = options.maxOperations ?? 100
+    if (!Number.isInteger(maxOperations) || maxOperations < 1 || maxOperations > 1000) {
+      throw new RangeError('maxOperations must be an integer between 1 and 1000.')
+    }
+
+    this.running = true
+    let attempted = 0
+    let acknowledged = 0
+    let recoveredIdempotentWrites = 0
+    let conflicts = 0
+    let blocked = 0
+    let transientFailures = 0
+    let authenticationRequired = false
+
+    try {
+      while (attempted < maxOperations) {
+        const readyAt = this.now().toISOString()
+        const operations = await this.options.workspace.listOutbox(
+          this.options.accountId,
+          { readyAt, limit: 1 },
+        )
+        const operation = operations[0]
+        if (!operation) break
+
+        // Refresh the session between operations and pin the access token/user
+        // for every HTTP call that belongs to this single operation. A tab that
+        // switches accounts cannot upload the previous account's queued payload
+        // under the new account's JWT.
+        const session = await this.options.sessionProvider.getSession()
+        if (!session) {
+          authenticationRequired = true
+          break
+        }
+        if (session.userId !== this.options.accountId) {
+          throw new SupabaseAccountMismatchError(this.options.accountId, session.userId)
+        }
+
+        attempted += 1
+        try {
+          const outcome = await this.execute(operation, session)
+          acknowledged += 1
+          if (outcome === 'recovered') recoveredIdempotentWrites += 1
+        } catch (error) {
+          if (isAuthenticationFailure(error)) {
+            authenticationRequired = true
+            break
+          }
+
+          const kind = classifyFailure(error)
+          const nextAttemptAt = kind === 'transient'
+            ? retryAt(
+                this.now(),
+                operation.attemptCount,
+                this.retryBaseMs,
+                this.retryMaxMs,
+              )
+            : null
+
+          await this.options.workspace.markOperationFailure(
+            this.options.accountId,
+            operation.operationId,
+            kind,
+            errorSnapshot(error),
+            nextAttemptAt,
+          )
+
+          if (kind === 'conflict') conflicts += 1
+          else if (kind === 'blocked') blocked += 1
+          else transientFailures += 1
+        }
+      }
+
+      const readyRemaining = (await this.options.workspace.listOutbox(
+        this.options.accountId,
+        { readyAt: this.now().toISOString(), limit: 1000 },
+      )).length
+
+      return {
+        accountId: this.options.accountId,
+        attempted,
+        acknowledged,
+        recoveredIdempotentWrites,
+        conflicts,
+        blocked,
+        transientFailures,
+        authenticationRequired,
+        readyRemaining,
+        completedAt: this.now().toISOString(),
+      }
+    } finally {
+      this.running = false
+    }
+  }
+
+  private async execute(
+    operation: SyncOutboxOperation,
+    session: SupabaseSessionSnapshot,
+  ): Promise<OperationOutcome> {
+    if (operation.accountId !== this.options.accountId || session.userId !== operation.accountId) {
+      throw new SupabaseAccountMismatchError(operation.accountId, session.userId)
+    }
+
+    switch (operation.entityType) {
+      case 'bike-profile': {
+        if (operation.action === 'upsert') {
+          try {
+            const stored = await this.options.bikeProfiles.save(
+              operation.payload,
+              operation.baseRemoteRevision,
+              session,
+            )
+            await this.options.workspace.acknowledgeProfileUpsert(
+              operation.accountId,
+              operation.operationId,
+              stored.revision,
+              this.now().toISOString(),
+            )
+            return 'acknowledged'
+          } catch (error) {
+            if (!(error instanceof BikeProfileRevisionConflictError)) throw error
+            const remote = await this.options.bikeProfiles.get(operation.entityId, session)
+            const expectedResultRevision = operation.baseRemoteRevision === null
+              ? 1
+              : operation.baseRemoteRevision + 1
+            if (
+              remote &&
+              remote.revision === expectedResultRevision &&
+              equalJsonSnapshots(remote.profile, operation.payload)
+            ) {
+              await this.options.workspace.acknowledgeProfileUpsert(
+                operation.accountId,
+                operation.operationId,
+                remote.revision,
+                this.now().toISOString(),
+              )
+              return 'recovered'
+            }
+            throw error
+          }
+        }
+
+        if (operation.baseRemoteRevision === null) {
+          throw new Error('A Bike Profile delete is not ready until its create is acknowledged.')
+        }
+        try {
+          await this.options.bikeProfiles.delete(
+            operation.entityId,
+            operation.baseRemoteRevision,
+            session,
+          )
+        } catch (error) {
+          if (!(error instanceof BikeProfileRevisionConflictError)) throw error
+          const remote = await this.options.bikeProfiles.get(operation.entityId, session)
+          if (remote !== null) throw error
+        }
+        await this.options.workspace.acknowledgeBikeProfileDelete(
+          operation.accountId,
+          operation.operationId,
+        )
+        return 'acknowledged'
+      }
+
+      case 'analysis-run': {
+        if (operation.action === 'create') {
+          try {
+            await this.options.analysisRuns.create(operation.payload, session)
+            await this.options.workspace.acknowledgeAnalysisRunCreate(
+              operation.accountId,
+              operation.operationId,
+              this.now().toISOString(),
+            )
+            return 'acknowledged'
+          } catch (error) {
+            if (!(error instanceof AnalysisRunAlreadyExistsError)) throw error
+            const remote = await this.options.analysisRuns.get(operation.entityId, session)
+            if (!remote || !equalJsonSnapshots(remote.run, operation.payload)) throw error
+            await this.options.workspace.acknowledgeAnalysisRunCreate(
+              operation.accountId,
+              operation.operationId,
+              this.now().toISOString(),
+            )
+            return 'recovered'
+          }
+        }
+
+        await this.options.analysisRuns.delete(operation.entityId, session)
+        await this.options.workspace.acknowledgeAnalysisRunDelete(
+          operation.accountId,
+          operation.operationId,
+        )
+        return 'acknowledged'
+      }
+    }
+  }
+}
