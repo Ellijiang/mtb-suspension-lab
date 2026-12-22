@@ -227,3 +227,33 @@ h1 em{font-style:normal;color:#84958a}
   .garage-actions{flex-direction:column}
   .garage-actions button{width:100%}
 }
+
+
+/* Suspension setup and reproducible analysis history */
+.suspension-setup{margin-top:24px;padding-top:2px}
+.suspension-setup-intro{margin:0 0 14px;color:#8d9991;font-size:10px;line-height:1.65}
+.suspension-setup-form{padding:15px;border:1px solid #edf0ee;border-radius:4px;background:#fcfdfc}
+.suspension-setup-form .garage-subheading:first-of-type{margin-top:8px}
+.suspension-setup-form .garage-subheading{margin-top:16px}
+.suspension-setup-form .garage-form-grid label{min-width:0}
+.suspension-setup-form .garage-form-footer{margin-top:15px}
+.suspension-analysis-list{margin-top:16px}
+.suspension-analysis-controls{margin-bottom:13px}
+.suspension-analysis-controls label{display:flex;flex-direction:column;gap:6px;color:#7e8b82;font-size:10px}
+.suspension-analysis-controls input{width:100%;border:1px solid #e5eae6;border-radius:3px;background:#fbfcfb;padding:9px 10px;color:#47574d;font:11px 'DM Mono',monospace}
+.analysis-count{display:flex;flex-direction:column;justify-content:center;gap:6px;color:#929d96;font-size:9px}
+.analysis-count strong{color:#53675a;font:600 17px Manrope,sans-serif}
+.suspension-configuration-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid #edf0ee}
+.suspension-configuration-row>div{display:flex;min-width:0;flex-direction:column;gap:5px}
+.suspension-configuration-row strong{color:#59685f;font:600 11px Manrope,sans-serif}
+.suspension-configuration-row span{color:#929d96;font-size:9px}
+.suspension-configuration-row button{flex:none}
+.garage-inline-success{margin-top:12px;padding:11px 13px;border:1px solid #e0e9e2;border-radius:4px;background:#f5f8f5;color:#58715f;font-size:10px;line-height:1.6}
+.analysis-provenance-note{margin-top:14px;padding:13px 14px;border:1px solid #e6ebe7;background:#f6f8f6;border-radius:4px}
+.analysis-provenance-note strong{color:#59685f;font-size:10px}
+.analysis-provenance-note p{margin:5px 0 0;color:#8d9991;font-size:9px;line-height:1.65}
+@media(max-width:760px){
+  .suspension-setup-form{padding:12px}
+  .suspension-configuration-row{align-items:flex-start;flex-direction:column}
+  .suspension-configuration-row button{width:100%}
+}
