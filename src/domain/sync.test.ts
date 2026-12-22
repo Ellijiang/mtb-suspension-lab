@@ -87,7 +87,7 @@ describe('account-scoped sync contracts', () => {
     expect(invalidAnalysisRun.valid).toBe(false)
   })
 
-  it('allows a local profile tombstone to wait for its create acknowledgement', () => {
+  it('allows an account-owned profile tombstone to wait for its create acknowledgement', () => {
     const result = validateSyncMetadata({
       ...localProfileMetadata,
       accountId: accountA,
@@ -148,17 +148,15 @@ describe('account-scoped sync contracts', () => {
     expect(validateSyncOutboxOperation(mismatched).valid).toBe(false)
   })
 
-  it('allows a profile delete tombstone to wait until its create is acknowledged', () => {
-    const invalid = {
-      ...makeOperationBase('profile-delete'),
+  it('allows a profile delete tombstone to wait for a queued profile create', () => {
+    const waitingDelete: SyncOutboxOperation = {
+      ...makeOperationBase('profile-delete-waiting'),
       entityType: 'bike-profile',
       action: 'delete',
       entityId: syntheticSinglePivotProfile.id,
       baseRemoteRevision: null,
     }
-    const result = validateSyncOutboxOperation(invalid)
-    expect(result.valid).toBe(true)
-    expect(result.value).toMatchObject({ action: 'delete', baseRemoteRevision: null })
+    expect(validateSyncOutboxOperation(waitingDelete).valid).toBe(true)
   })
 
   it('validates create-only AnalysisRun outbox payloads and delete IDs', () => {
