@@ -308,6 +308,7 @@ function SuspensionSetupEditor({ record, onSaveProfile }: SuspensionSetupEditorP
     }
 
     setBusy(true)
+    setMessage('Building analysis snapshot…')
     try {
       const created = createKinematicAnalysisRun(record.profile, record.revision, configurationId, {
         id: makeId('analysis'),
@@ -321,6 +322,7 @@ function SuspensionSetupEditor({ record, onSaveProfile }: SuspensionSetupEditorP
         return
       }
 
+      setMessage('Saving analysis snapshot locally…')
       await analysisRepository.create(created.run)
       const history = await analysisRepository.list(record.profile.id)
       setAnalysisHistory(history)
