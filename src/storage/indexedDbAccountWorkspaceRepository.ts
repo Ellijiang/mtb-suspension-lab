@@ -851,42 +851,45 @@ export class IndexedDbAccountWorkspaceRepository {
       const outbox = transaction.objectStore(WORKSPACE_STORES.syncOutbox)
       const metadataStore = transaction.objectStore(WORKSPACE_STORES.syncMetadata)
       const operationRequest = outbox.get(operationId)
+      const allOperationsRequest = outbox.getAll()
+      let pending = 2
+      let targetOperation: SyncOutboxOperation | null = null
+      let storedOperations: StoredSyncOperation[] = []
       let failure: Error | null = null
+      let finished = false
 
-      operationRequest.onsuccess = () => {
-        if (operationRequest.result === undefined) return
-        const wrapper = operationRequest.result as StoredSyncOperation
-        const operation = wrapper.operation
-        const validation = validateSyncOutboxOperation(operation)
-        if (!validation.valid || !validation.value ||
-          operation.accountId !== accountId ||
-          operation.entityType !== 'bike-profile' ||
-          operation.action !== 'upsert') {
-          failure = new Error('The acknowledged operation is not a valid profile upsert for this account.')
-          transaction.abort()
-          return
-        }
+      const fail = (error: Error) => {
+        if (failure) return
+        failure = error
+        try { transaction.abort() } catch { /* transaction may already be inactive */ }
+      }
 
-        const key = metadataKey(accountId, 'bike-profile', operation.entityId)
+      const maybeAcknowledge = () => {
+        if (pending !== 0 || finished || failure) return
+        finished = true
+        if (!targetOperation) return
+
+        const key = metadataKey(accountId, 'bike-profile', targetOperation.entityId)
         const metadataRequest = metadataStore.get(key)
         metadataRequest.onsuccess = () => {
           if (metadataRequest.result === undefined) {
-            failure = new Error('Profile sync metadata disappeared before acknowledgement.')
-            transaction.abort()
+            fail(new Error('Profile sync metadata disappeared before acknowledgement.'))
             return
           }
           const stored = metadataRequest.result as StoredSyncMetadata
           const metaValidation = validateSyncMetadata(stored.metadata)
           if (stored.id !== key || !metaValidation.valid || !metaValidation.value) {
-            failure = new Error('Profile sync metadata failed validation before acknowledgement.')
-            transaction.abort()
+            fail(new Error('Profile sync metadata failed validation before acknowledgement.'))
             return
           }
 
           const current = metaValidation.value
-          const nextState: SyncState = current.localRevision === operation.localRevision
-            ? 'synced'
-            : 'pending-upload'
+          const hasNewerLocalWork = current.localRevision !== targetOperation?.localRevision
+          const nextState: SyncState = current.state === 'pending-delete'
+            ? 'pending-delete'
+            : hasNewerLocalWork
+              ? 'pending-upload'
+              : 'synced'
           const updated = makeSyncMetadata({
             ...current,
             remoteRevision,
@@ -896,22 +899,93 @@ export class IndexedDbAccountWorkspaceRepository {
             lastError: null,
           })
           metadataStore.put({ id: key, metadata: updated } satisfies StoredSyncMetadata)
+
+          // A profile may have been edited or marked for deletion while an
+          // earlier create/update was in flight. Rebase that queued operation
+          // onto the revision returned by the acknowledged request.
+          for (const item of storedOperations) {
+            if (item.id === operationId ||
+              item.operation.accountId !== accountId ||
+              item.operation.entityType !== 'bike-profile' ||
+              item.operation.entityId !== targetOperation?.entityId) continue
+
+            if (item.operation.action === 'upsert') {
+              const rebased: SyncOutboxOperation = {
+                ...item.operation,
+                baseRemoteRevision: remoteRevision,
+              }
+              const checked = validateSyncOutboxOperation(rebased)
+              if (!checked.valid || !checked.value) {
+                fail(new Error('A queued profile update failed validation while rebasing its remote revision.'))
+                return
+              }
+              outbox.put({ id: item.id, operation: checked.value } satisfies StoredSyncOperation)
+            } else if (item.operation.action === 'delete') {
+              const rebased: SyncOutboxOperation = {
+                ...item.operation,
+                baseRemoteRevision: remoteRevision,
+              }
+              const checked = validateSyncOutboxOperation(rebased)
+              if (!checked.valid || !checked.value) {
+                fail(new Error('A queued profile delete failed validation while rebasing its remote revision.'))
+                return
+              }
+              outbox.put({ id: item.id, operation: checked.value } satisfies StoredSyncOperation)
+            }
+          }
           outbox.delete(operationId)
         }
-        metadataRequest.onerror = () => {
-          failure = metadataRequest.error instanceof Error
+        metadataRequest.onerror = () => fail(
+          metadataRequest.error instanceof Error
             ? metadataRequest.error
-            : new Error('Unable to read profile metadata during acknowledgement.')
-          transaction.abort()
-        }
+            : new Error('Unable to read profile metadata during acknowledgement.'),
+        )
       }
 
-      operationRequest.onerror = () => {
-        failure = operationRequest.error instanceof Error
-          ? operationRequest.error
-          : new Error('Unable to read profile outbox operation.')
-        transaction.abort()
+      operationRequest.onsuccess = () => {
+        if (operationRequest.result !== undefined) {
+          const wrapper = operationRequest.result as StoredSyncOperation
+          const checked = validateSyncOutboxOperation(wrapper.operation)
+          if (
+            wrapper.id !== operationId ||
+            !checked.valid ||
+            !checked.value ||
+            checked.value.accountId !== accountId ||
+            checked.value.entityType !== 'bike-profile' ||
+            checked.value.action !== 'upsert'
+          ) {
+            fail(new Error('The acknowledged operation is not a valid profile upsert for this account.'))
+          } else {
+            targetOperation = checked.value
+          }
+        }
+        pending -= 1
+        maybeAcknowledge()
       }
+      allOperationsRequest.onsuccess = () => {
+        for (const value of allOperationsRequest.result as unknown[]) {
+          if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
+          const wrapper = value as Record<string, unknown>
+          const checked = validateSyncOutboxOperation(wrapper.operation)
+          if (typeof wrapper.id !== 'string' || !checked.valid || !checked.value) {
+            fail(new Error('Stored sync outbox contains a malformed operation during acknowledgement.'))
+            break
+          }
+          storedOperations.push({ id: wrapper.id, operation: checked.value })
+        }
+        pending -= 1
+        maybeAcknowledge()
+      }
+      operationRequest.onerror = () => fail(
+        operationRequest.error instanceof Error
+          ? operationRequest.error
+          : new Error('Unable to read profile outbox operation.'),
+      )
+      allOperationsRequest.onerror = () => fail(
+        allOperationsRequest.error instanceof Error
+          ? allOperationsRequest.error
+          : new Error('Unable to read queued operations during profile acknowledgement.'),
+      )
       transaction.oncomplete = () => resolve()
       transaction.onerror = () => reject(failure ?? transaction.error ?? new Error('Profile acknowledgement failed.'))
       transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('Profile acknowledgement was aborted.'))
