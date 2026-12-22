@@ -114,6 +114,22 @@ export interface IndexedDbAccountWorkspaceOptions {
 
 const cloneJson = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
+function canonicalizeJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalizeJson)
+  if (typeof value !== 'object' || value === null) return value
+  const record = value as Record<string, unknown>
+  const canonical: Record<string, unknown> = {}
+  for (const key of Object.keys(record).sort()) {
+    canonical[key] = canonicalizeJson(record[key])
+  }
+  return canonical
+}
+
+/** JSON object key order is irrelevant when comparing remote and local snapshots. */
+function equalJsonSnapshots(left: unknown, right: unknown): boolean {
+  return JSON.stringify(canonicalizeJson(left)) === JSON.stringify(canonicalizeJson(right))
+}
+
 const defaultIdFactory = (prefix: string) => {
   const randomId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
