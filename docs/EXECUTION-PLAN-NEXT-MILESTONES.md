@@ -43,7 +43,7 @@
 - 车型资料与 OEM pivot 坐标不是同一种数据成熟度；目前没有已验证的 COMMENCAL OEM linkage 坐标模型。
 - 真实 iPhone Safari、iPadOS Safari 触控和完整桌面浏览器矩阵尚未验收。
 
-当前工程验证：历史 0.7.0 基线为 32 unit + 5 E2E；Run #136 已验证新增数据层早期切片，报告 58 unit + 5 E2E 全通过。后续 solver adapter 和触控/可靠性改动须以最新 CI run 的实际结果为准。测试数量不等同于功能已经完成。
+当前工程验证：最新完整 CI 为 Run #203（ID `51101997425`），commit `a948c35e436619bd582c644e58a512a460fa91fc`，通过 TypeScript typecheck、81 unit tests（11 个 test files）、production build 和 10 Chromium E2E tests。E2E 包含 Bike Garage、Single Pivot setup、AnalysisRun save/export 和 390px responsive viewport。真实 iPhone/iPad Safari 和云端账号授权不在该 CI 覆盖范围内。测试数量不等同于功能已经完成。
 
 ### 0.8.0 domain foundation — implemented local workflow
 
