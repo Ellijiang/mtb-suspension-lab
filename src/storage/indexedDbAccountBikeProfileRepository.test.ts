@@ -66,7 +66,7 @@ describe('IndexedDbAccountBikeProfileRepository', () => {
       profile: { id: syntheticSinglePivotProfile.id },
     })
     expect(await repo.list()).toEqual([])
-    expect(await workspace.listOutbox('account-a')).toMatchObject([{
+    expect(await workspace.listAllOutbox('account-a')).toMatchObject([{
       entityType: 'bike-profile',
       action: 'upsert',
     }, {
