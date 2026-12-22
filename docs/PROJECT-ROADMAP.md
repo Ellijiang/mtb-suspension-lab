@@ -201,6 +201,11 @@ Revisit broader suspension setup and community capabilities only after the perso
 - Private personal bike storage is an earlier product priority than public community sharing.
 - Local IndexedDB storage is not cloud account storage; any account-sync feature must be implemented and verified as such.
 
+## Research records
+
+- First product/architecture research report: [RESEARCH-2026-12-22-PRODUCT-AND-ARCHITECTURE.md](RESEARCH-2026-12-22-PRODUCT-AND-ARCHITECTURE.md). This records the 0.7.0 repository audit, competitor comparison (Linkage X3, syn Linkage Designer, Kinema, BikeCAD), Bike Profile data-model proposal, private garage/backend options, two-tier suspension demonstration model, and real-bike data/provenance workflow.
+- The report is a research baseline, not a final implementation specification. Backend choice, dynamic equations, schema details and solver generalization remain open until proof-of-concept and validation work is complete.
+
 ## Current repository truth
 
 At the start of this roadmap, the remote repository contained the 0.6.0 HTML preview, README and two research/specification documents. It did not contain a React/Vite source tree. Earlier prose claiming an implemented TypeScript core and an 18-test suite was not supported by the repository tree and is superseded by the implementation-status document. No implementation is considered complete until its source and tests are committed and verified.
