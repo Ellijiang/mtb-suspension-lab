@@ -75,6 +75,41 @@ export class SupabaseSessionRequiredError extends Error {
   }
 }
 
+export class SupabaseAccountMismatchError extends Error {
+  constructor(
+    readonly expectedAccountId: string,
+    readonly actualAccountId: string,
+  ) {
+    super(
+      'Supabase session belongs to a different account than this workspace. Expected ' +
+      expectedAccountId + ', received ' + actualAccountId + '.',
+    )
+    this.name = 'SupabaseAccountMismatchError'
+  }
+}
+
+/**
+ * Pins every PostgREST request to one account workspace. A tab/session switch
+ * cannot silently send account A's queued payload using account B's JWT.
+ */
+export class AccountScopedSupabaseSessionProvider implements SupabaseSessionProvider {
+  constructor(
+    private readonly source: SupabaseSessionProvider,
+    readonly expectedAccountId: string,
+  ) {
+    if (!expectedAccountId.trim()) throw new TypeError('Expected account ID is required.')
+  }
+
+  async getSession(): Promise<SupabaseSessionSnapshot | null> {
+    const session = await this.source.getSession()
+    if (!session) return null
+    if (session.userId !== this.expectedAccountId) {
+      throw new SupabaseAccountMismatchError(this.expectedAccountId, session.userId)
+    }
+    return session
+  }
+}
+
 export class SupabaseRestError extends Error {
   constructor(
     readonly status: number,
