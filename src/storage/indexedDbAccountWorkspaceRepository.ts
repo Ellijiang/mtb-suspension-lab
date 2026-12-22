@@ -1336,7 +1336,7 @@ export class IndexedDbAccountWorkspaceRepository {
           item.profile?.id ?? 'unknown',
           validation.issues.length > 0
             ? validation.issues
-, message: 'Remote Bike Profile revision or timestamp is invalid.' }],
+            : [{ path: '$', message: 'Remote Bike Profile revision or timestamp is invalid.' }],
         )
       }
       if (remoteProfileById.has(item.profile.id)) {
@@ -1361,7 +1361,7 @@ export class IndexedDbAccountWorkspaceRepository {
           item.run?.id ?? 'unknown',
           validation.issues.length > 0
             ? validation.issues
-, message: 'Remote AnalysisRun timestamp is invalid.' }],
+            : [{ path: '$', message: 'Remote AnalysisRun timestamp is invalid.' }],
         )
       }
       if (remoteRunById.has(item.run.id)) {
