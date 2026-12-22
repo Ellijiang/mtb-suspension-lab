@@ -22,9 +22,10 @@ async function createDatabase(
   name: string,
   stores: readonly string[],
   records: Readonly<Record<string, readonly unknown[]>> = {},
+  version = WORKSPACE_DATABASE_VERSION,
 ): Promise<void> {
   await new Promise<void>((resolve, reject) => {
-    const request = indexedDB.open(name, WORKSPACE_DATABASE_VERSION)
+    const request = indexedDB.open(name, version)
     request.onupgradeneeded = () => {
       const database = request.result
       for (const storeName of stores) {
@@ -140,16 +141,7 @@ describe('shared IndexedDB workspace', () => {
         accountId: 'account-a',
         enqueuedAt: '2026-12-22T00:00:00.000Z',
       }],
-    })
-    // Re-open the database at v2 to remove indexes introduced in v3.
-    await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.open(name, 2)
-      request.onsuccess = () => {
-        request.result.close()
-        resolve()
-      }
-      request.onerror = () => reject(request.error ?? new Error('Unable to seed a v2 workspace.'))
-    })
+    }, 2)
 
     const database = await openWorkspaceDatabase(name)
     try {
