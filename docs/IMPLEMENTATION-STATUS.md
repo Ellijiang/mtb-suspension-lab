@@ -18,19 +18,23 @@
 - **AnalysisRun v1**: create an immutable analysis snapshot containing the selected bike revision, frame size, configuration, suspension geometry, observations, solver inputs, solver adapter/source SHA, metric definitions, samples and diagnostics.
 - **Analysis history and exchange**: local IndexedDB create-only AnalysisRun repository, profile-filtered history, validated JSON import/export and downloadable `.analysis.json` files.
 - **Legacy migration**: ProjectDocument v1 becomes a standalone study with a full retained legacy snapshot; it is not mislabelled as a complete Bike Profile.
+- **Local Supabase security POC**: private Bike Profile and immutable AnalysisRun tables, owner-scoped RLS, explicit grants, compare-and-swap revision trigger, and cross-account source-bike checks. The POC is local/CI only; no hosted project is linked.
 - **CI provenance**: both the production build and Playwright Vite server receive the exact Git commit SHA. An AnalysisRun cannot be created if a build does not provide a valid 40-character hexadecimal SHA.
 
 ### Verification
 
-- GitHub Actions **Run #203** (workflow run ID `51101997425`) passed on commit `a948c35e436619bd582c644e58a512a460fa91fc`.
-- All verification stages passed: TypeScript typecheck, **81 unit tests across 11 test files**, production build with exact source revision and **10 Chromium Playwright E2E tests**.
-- Browser coverage includes profile creation/editing, frame-size management, Bike Profile import/export, Single Pivot setup, solver execution, immutable AnalysisRun save, AnalysisRun JSON export, the existing Four-bar editor flows and a 390px mobile viewport overflow check.
+- GitHub Actions **Run #203** (workflow run ID `51101997425`) passed on commit `a948c35e436619bd582c644e58a512a460fa91fc`: TypeScript typecheck, 81 unit tests, production build and 10 Chromium E2E tests.
+- GitHub Actions **Run #214** (workflow run ID `51103944619`) passed on commit `85677820e138a31bef72b94493c583ad00e5a2a5`. It reran the full application pipeline and added a local Supabase job: CLI v3 setup, local stack startup, migration reset/apply and pgTAP.
+- Database security result: **2 pgTAP files, 36 assertions, Result: PASS**. Both `analysis_runs_rls_test.sql` and `bike_profiles_rls_test.sql` passed.
+- Application result: typecheck, 81 unit tests across 11 test files, production build with exact source revision and 10 Chromium Playwright E2E tests all passed.
+- Browser coverage includes profile creation/editing, frame-size management, Bike Profile import/export, Single Pivot setup, solver execution, immutable AnalysisRun save/export, existing Four-bar editor flows and a 390px mobile viewport overflow check.
+- The pgTAP suite proves local database authorization for anonymous + two simulated authenticated JWT subjects. It is not a substitute for hosted Auth/Data API tests using separate browser sessions.
 - The mobile test is a Chromium responsive-viewport check; it is not physical iPhone/iPad Safari or touch-hardware acceptance.
 
 ### Explicitly not implemented / not yet verified
 
-- No account authentication, account-backed cloud storage, cross-device sync or production Supabase/Appwrite deployment. IndexedDB is local to the browser profile.
-- No two-account RLS/permission test, account export/delete/restore flow or target-network latency proof-of-concept.
+- No hosted account authentication, account-backed cloud storage, cross-device sync or production Supabase/Appwrite deployment. IndexedDB remains local to the browser profile. The local Supabase RLS POC is not production cloud sync.
+- No hosted two-account Data API permission test, real signup/login, account export/delete/restore flow, backup recovery or target-network latency verification.
 - No manufacturer-verified OEM pivot-coordinate model. Synthetic fixtures and user-entered suspension geometry are not manufacturer data.
 - No complete front-fork model, world/ground-frame whole-bike simulation, tyre contact solver or force-based dynamic ride simulation.
 - No real-device iOS Safari/iPadOS touch validation or full desktop browser matrix.
