@@ -99,7 +99,9 @@ export default function AccountAccessPanel({
     return () => {
       active = false
       subscription.unsubscribe()
-      onAccountChange(null)
+      // Do not clear the App's authenticated account ID on component unmount:
+      // the panel is hosted in different module headers and can remount while
+      // the same browser session is still valid.
     }
   }, [client, onAccountChange])
 
