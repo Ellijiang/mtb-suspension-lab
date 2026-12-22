@@ -106,12 +106,24 @@ describe('shared IndexedDB workspace', () => {
     await deleteDatabase('mtb-suspension-lab-workspace-schema-test')
   })
 
-  it('copies all three legacy databases once and keeps the originals intact', async () => {
+  it('copies legacy stores, preserves collisions and keeps original databases intact', async () => {
     const profile = {
       id: 'legacy-bike-a',
       revision: 3,
       savedAt: '2026-12-20T00:00:00.000Z',
       profile: { id: 'legacy-bike-a', name: 'Legacy Bike A' },
+    }
+    const existing = {
+      id: 'conflicting-bike',
+      revision: 9,
+      savedAt: '2026-12-22T00:00:00.000Z',
+      profile: { id: 'conflicting-bike', name: 'New workspace value' },
+    }
+    const legacyConflict = {
+      id: 'conflicting-bike',
+      revision: 2,
+      savedAt: '2026-12-18T00:00:00.000Z',
+      profile: { id: 'conflicting-bike', name: 'Older legacy value' },
     }
     const run = {
       id: 'legacy-run-a',
@@ -124,8 +136,14 @@ describe('shared IndexedDB workspace', () => {
       name: 'Legacy Project A',
     }
 
+    // Simulate a partially initialized workspace with a same-ID record.
+    await createDatabase(
+      WORKSPACE_DATABASE_NAME,
+      Object.values(WORKSPACE_STORES),
+      { [WORKSPACE_STORES.bikeProfiles]: [existing] },
+    )
     await createDatabase(legacySources[0].databaseName, [legacySources[0].storeName], {
-      [legacySources[0].storeName]: [profile],
+      [legacySources[0].storeName]: [profile, legacyConflict],
     })
     await createDatabase(legacySources[1].databaseName, [legacySources[1].storeName], {
       [legacySources[1].storeName]: [run],
@@ -136,9 +154,21 @@ describe('shared IndexedDB workspace', () => {
 
     const database = await openWorkspaceDatabase()
     try {
-      expect(await readAll(database, WORKSPACE_STORES.bikeProfiles)).toEqual([profile])
+      const bikeRecords = await readAll(database, WORKSPACE_STORES.bikeProfiles)
+      expect(bikeRecords).toHaveLength(2)
+      expect(bikeRecords).toContainEqual(profile)
+      expect(bikeRecords).toContainEqual(existing)
       expect(await readAll(database, WORKSPACE_STORES.analysisRuns)).toEqual([run])
       expect(await readAll(database, WORKSPACE_STORES.projects)).toEqual([project])
+
+      const conflicts = await readAll(database, WORKSPACE_STORES.legacyConflicts) as Array<Record<string, unknown>>
+      expect(conflicts).toHaveLength(1)
+      expect(conflicts[0]).toMatchObject({
+        sourceDatabase: legacySources[0].databaseName,
+        sourceStore: legacySources[0].storeName,
+        entityId: 'conflicting-bike',
+        originalValue: legacyConflict,
+      })
 
       const markers = await readAll(database, WORKSPACE_STORES.metadata) as Array<Record<string, unknown>>
       const marker = markers.find((item) => item.id === 'legacy-migration-v1')
@@ -149,7 +179,7 @@ describe('shared IndexedDB workspace', () => {
           'mtb-suspension-lab-analysis': 1,
           'mtb-suspension-lab': 1,
         },
-        conflicts: 0,
+        conflicts: 1,
       })
     } finally {
       database.close()
@@ -163,47 +193,9 @@ describe('shared IndexedDB workspace', () => {
         request.onsuccess = () => resolve(request.result)
         request.onerror = () => reject(request.error ?? new Error('Unable to reopen legacy database.'))
       })
-      expect(await readAll(legacyDb, source.storeName)).toHaveLength(1)
+      expect(await readAll(legacyDb, source.storeName)).toHaveLength(i === 0 ? 2 : 1)
       legacyDb.close()
     }
   })
 
-  it('preserves a same-ID legacy conflict without overwriting the workspace value', async () => {
-    const existing = {
-      id: 'conflicting-bike',
-      revision: 9,
-      savedAt: '2026-12-22T00:00:00.000Z',
-      profile: { id: 'conflicting-bike', name: 'New workspace value' },
-    }
-    const legacy = {
-      id: 'conflicting-bike',
-      revision: 2,
-      savedAt: '2026-12-18T00:00:00.000Z',
-      profile: { id: 'conflicting-bike', name: 'Older legacy value' },
-    }
-
-    await createDatabase(
-      WORKSPACE_DATABASE_NAME,
-      Object.values(WORKSPACE_STORES),
-      { [WORKSPACE_STORES.bikeProfiles]: [existing] },
-    )
-    await createDatabase(legacySources[0].databaseName, [legacySources[0].storeName], {
-      [legacySources[0].storeName]: [legacy],
-    })
-
-    const database = await openWorkspaceDatabase()
-    try {
-      expect(await readAll(database, WORKSPACE_STORES.bikeProfiles)).toEqual([existing])
-      const conflicts = await readAll(database, WORKSPACE_STORES.legacyConflicts) as Array<Record<string, unknown>>
-      expect(conflicts).toHaveLength(1)
-      expect(conflicts[0]).toMatchObject({
-        sourceDatabase: legacySources[0].databaseName,
-        sourceStore: legacySources[0].storeName,
-        entityId: 'conflicting-bike',
-        originalValue: legacy,
-      })
-    } finally {
-      database.close()
-    }
-  })
 })
