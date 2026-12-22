@@ -1589,7 +1589,7 @@ export class IndexedDbAccountWorkspaceRepository {
             const metaId = metadataKey(accountId, 'bike-profile', entityId)
             const metadata = metadataById.get(metaId)
             if (!metadata) throw new Error('Local Bike Profile is missing sync metadata: ' + entityId)
-            if (metadata.state === 'synced' || metadata.state === 'pending-delete') {
+            if (metadata.state === 'synced' || (metadata.state === 'pending-delete' && metadata.remoteRevision !== null)) {
               // The paginated REST snapshot spans multiple HTTP requests, so
               // absence is not proof of a remote delete: another device may
               // have changed a row while the cursor was moving. Preserve the
@@ -1705,7 +1705,7 @@ export class IndexedDbAccountWorkspaceRepository {
             const metaId = metadataKey(accountId, 'analysis-run', entityId)
             const metadata = metadataById.get(metaId)
             if (!metadata) throw new Error('Local AnalysisRun is missing sync metadata: ' + entityId)
-            if (metadata.state === 'synced' || metadata.state === 'pending-delete') {
+            if (metadata.state === 'synced' || (metadata.state === 'pending-delete' && metadata.lastSyncedAt !== null)) {
               // Treat missing immutable snapshots the same way as a missing
               // profile: preserve the saved analysis until the user reviews
               // the remote absence; never silently discard it on a paged pull.
