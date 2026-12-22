@@ -145,7 +145,7 @@ describe('shared IndexedDB workspace', () => {
 
     const database = await openWorkspaceDatabase(name)
     try {
-      expect(database.version).toBe(3)
+      expect(database.version).toBe(4)
       expect(await readAll(database, WORKSPACE_STORES.bikeProfiles)).toEqual([{
         id: 'retained-v2-bike',
         revision: 2,
@@ -159,6 +159,111 @@ describe('shared IndexedDB workspace', () => {
       }])
       expect(Array.from(database.transaction(WORKSPACE_STORES.syncOutbox)
         .objectStore(WORKSPACE_STORES.syncOutbox).indexNames)).toContain('by-account-enqueued')
+    } finally {
+      database.close()
+    }
+    await deleteDatabase(name)
+  })
+
+
+  it('rebuilds v3 indexes for nested account-owned records without losing queued data', async () => {
+    const name = 'mtb-suspension-lab-workspace-v3-index-upgrade-test'
+    const legacyMetadata = {
+      id: 'metadata-a',
+      metadata: {
+        accountId: 'account-a',
+        entityType: 'bike-profile',
+        entityId: 'bike-a',
+        localRevision: 1,
+        remoteRevision: null,
+        state: 'local-only',
+        lastSyncedAt: null,
+        updatedAt: '2026-12-23T00:00:00.000Z',
+        lastError: null,
+      },
+    }
+    const legacyOperation = {
+      id: 'operation-a',
+      operation: {
+        accountId: 'account-a',
+        operationId: 'operation-a',
+        enqueuedAt: '2026-12-23T00:00:01.000Z',
+        nextAttemptAt: '2026-12-24T00:00:00.000Z',
+      },
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open(name, 3)
+      request.onupgradeneeded = () => {
+        const database = request.result
+        for (const storeName of Object.values(WORKSPACE_STORES)) {
+          if (!database.objectStoreNames.contains(storeName)) {
+            database.createObjectStore(storeName, { keyPath: 'id' })
+          }
+        }
+        const metadata = request.transaction?.objectStore(WORKSPACE_STORES.syncMetadata)
+        metadata?.createIndex('by-account-entity', ['accountId', 'entityType', 'entityId'], { unique: true })
+        const outbox = request.transaction?.objectStore(WORKSPACE_STORES.syncOutbox)
+        outbox?.createIndex('by-account-enqueued', ['accountId', 'enqueuedAt'])
+        outbox?.createIndex('by-account-next-attempt', ['accountId', 'nextAttemptAt'])
+        request.transaction?.objectStore(WORKSPACE_STORES.accountBikeProfiles)
+          .createIndex('by-account-domain-id', ['accountId', 'domainId'], { unique: true })
+        request.transaction?.objectStore(WORKSPACE_STORES.accountAnalysisRuns)
+          .createIndex('by-account-domain-id', ['accountId', 'domainId'], { unique: true })
+      }
+      request.onsuccess = () => {
+        const database = request.result
+        const transaction = database.transaction([
+          WORKSPACE_STORES.syncMetadata,
+          WORKSPACE_STORES.syncOutbox,
+        ], 'readwrite')
+        transaction.objectStore(WORKSPACE_STORES.syncMetadata).put(legacyMetadata)
+        transaction.objectStore(WORKSPACE_STORES.syncOutbox).put(legacyOperation)
+        transaction.oncomplete = () => {
+          database.close()
+          resolve()
+        }
+        transaction.onerror = () => {
+          database.close()
+          reject(transaction.error ?? new Error('Unable to seed v3 account records.'))
+        }
+        transaction.onabort = () => {
+          database.close()
+          reject(transaction.error ?? new Error('Seeding v3 account records was aborted.'))
+        }
+      }
+      request.onerror = () => reject(request.error ?? new Error('Unable to create v3 workspace.'))
+    })
+
+    const database = await openWorkspaceDatabase(name)
+    try {
+      expect(database.version).toBe(4)
+      const metadataStore = database.transaction(WORKSPACE_STORES.syncMetadata, 'readonly')
+        .objectStore(WORKSPACE_STORES.syncMetadata)
+      const outboxStore = database.transaction(WORKSPACE_STORES.syncOutbox, 'readonly')
+        .objectStore(WORKSPACE_STORES.syncOutbox)
+      expect(metadataStore.index('by-account-entity').keyPath)
+        .toEqual(['metadata.accountId', 'metadata.entityType', 'metadata.entityId'])
+      expect(outboxStore.index('by-account-enqueued').keyPath)
+        .toEqual(['operation.accountId', 'operation.enqueuedAt'])
+      expect(metadataStore.index('by-account-entity')
+        .getAll(IDBKeyRange.only(['account-a', 'bike-profile', 'bike-a']))).toBeDefined()
+
+      const metadataRows = await new Promise<unknown[]>((resolve, reject) => {
+        const request = metadataStore.index('by-account-entity')
+          .getAll(IDBKeyRange.only(['account-a', 'bike-profile', 'bike-a']))
+        request.onsuccess = () => resolve(request.result as unknown[])
+        request.onerror = () => reject(request.error ?? new Error('Unable to query upgraded metadata index.'))
+      })
+      expect(metadataRows).toEqual([legacyMetadata])
+
+      const outboxRows = await new Promise<unknown[]>((resolve, reject) => {
+        const request = outboxStore.index('by-account-enqueued')
+          .getAll(IDBKeyRange.only(['account-a', '2026-12-23T00:00:01.000Z']))
+        request.onsuccess = () => resolve(request.result as unknown[])
+        request.onerror = () => reject(request.error ?? new Error('Unable to query upgraded outbox index.'))
+      })
+      expect(outboxRows).toEqual([legacyOperation])
     } finally {
       database.close()
     }
