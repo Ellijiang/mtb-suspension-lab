@@ -51,7 +51,19 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
 
     expect((await repository.getBikeProfile(accountA, id))?.profile.name).toBe('Account A Bike')
     expect((await repository.getBikeProfile(accountB, id))?.profile.name).toBe('Account B Bike')
+    expect((await repository.listBikeProfiles(accountA)).map((item) => item.profile.name))
+      .toEqual(['Account A Bike'])
+    expect((await repository.listBikeProfiles(accountB)).map((item) => item.profile.name))
+      .toEqual(['Account B Bike'])
     expect(await repository.listBikeProfiles('account-with-no-records')).toEqual([])
+
+    await repository.createAnalysisRun(makeRun('same-run-id', profile(id, 'Account A Bike')), accountA)
+    await repository.createAnalysisRun(makeRun('same-run-id', profile(id, 'Account B Bike')), accountB)
+    expect((await repository.listAnalysisRuns(accountA)).map((item) => item.run.id)).toEqual(['same-run-id'])
+    expect((await repository.listAnalysisRuns(accountB)).map((item) => item.run.id)).toEqual(['same-run-id'])
+    expect((await repository.getAnalysisRun(accountA, 'same-run-id'))?.run.source.profileId).toBe(id)
+    expect((await repository.getAnalysisRun(accountB, 'same-run-id'))?.run.source.profileId).toBe(id)
+
     expect((await repository.listOutbox(accountA))[0]).toMatchObject({
       accountId: accountA, entityType: 'bike-profile', action: 'upsert',
       baseRemoteRevision: null, payload: { name: 'Account A Bike' },
