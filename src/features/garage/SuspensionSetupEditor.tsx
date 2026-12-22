@@ -1,0 +1,439 @@
+import { useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
+import {
+  ANALYSIS_RUN_DOCUMENT_TYPE,
+  createKinematicAnalysisRun,
+} from '../../domain/analysisRun'
+import type {
+  BikeProfileDocument,
+  FourBarTopology,
+  SinglePivotTopology,
+  SuspensionModel,
+  GeometryObservation,
+  Point2,
+} from '../../domain/bikeProfile'
+import type { StoredBikeProfile } from '../../storage/bikeProfileRepository'
+import { IndexedDbAnalysisRunRepository } from '../../storage/indexedDbAnalysisRunRepository'
+import { buildKinematicsModel } from '../../domain/buildKinematicsModel'
+import type { AnalysisRunRepository } from '../../storage/analysisRunRepository'
+
+type Mechanism = 'single-pivot' | 'four-bar'
+
+interface SuspensionSetupEditorProps {
+  readonly record: StoredBikeProfile
+  readonly onSaveProfile: (
+    profile: BikeProfileDocument,
+    expectedRevision: number,
+  ) => Promise<StoredBikeProfile>
+}
+
+type SetupFields = Record<string, string>
+
+const initialFields: SetupFields = {
+  shockStrokeMm: '',
+  pivotX: '', pivotY: '', axleX: '', axleY: '', movingShockX: '', movingShockY: '', fixedShockX: '', fixedShockY: '',
+  crankPivotX: '', crankPivotY: '', rockerPivotX: '', rockerPivotY: '',
+  crankLengthMm: '', couplerLengthMm: '', rockerLengthMm: '',
+  inputAngleDeg: '60', assemblyBranch: '-1',
+  axleLocalX: '', axleLocalY: '', shockLink: 'coupler',
+  shockLocalX: '', shockLocalY: '',
+}
+
+const makeId = (prefix: string) => prefix + '-' + (
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : Date.now().toString(36) + Math.random().toString(36).slice(2)
+)
+
+const numeric = (value: string): number | null => {
+  if (value.trim() === '') return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+const makePoint = (fields: SetupFields, xKey: string, yKey: string): Point2 | null => {
+  const x = numeric(fields[xKey])
+  const y = numeric(fields[yKey])
+  return x === null || y === null ? null : { x, y }
+}
+
+const numberField = (
+  key: string,
+  label: string,
+  value: string,
+  onChange: (key: string, value: string) => void,
+  step = '1',
+) => (
+  <label key={key}>{label}<input
+    aria-label={label}
+    type="number"
+    step={step}
+    value={value}
+    onChange={(event) => onChange(key, event.target.value)}
+  /></label>
+)
+
+const makePointObservations = (
+  suspensionModelId: string,
+  pointIds: readonly string[],
+  timestamp: string,
+): GeometryObservation[] => pointIds.map((pointId) => ({
+  id: makeId('observation'),
+  target: { kind: 'suspension-point', suspensionModelId, pointId },
+  source: {
+    kind: 'user-input',
+    label: 'Entered in Bike Garage suspension setup',
+    observedAt: timestamp,
+  },
+  method: 'manual-entry',
+  verification: 'unverified',
+}))
+
+const buildTopology = (mechanism: Mechanism, fields: SetupFields): {
+  topology: SinglePivotTopology | FourBarTopology | null
+  observationPointIds: string[]
+  issues: string[]
+} => {
+  const issues: string[] = []
+  if (mechanism === 'single-pivot') {
+    const pivot = makePoint(fields, 'pivotX', 'pivotY')
+    const axleAtTopOut = makePoint(fields, 'axleX', 'axleY')
+    const movingShockEyeAtTopOut = makePoint(fields, 'movingShockX', 'movingShockY')
+    const fixedShockEye = makePoint(fields, 'fixedShockX', 'fixedShockY')
+    if (!pivot) issues.push('Main pivot: enter finite X and Y coordinates.')
+    if (!axleAtTopOut) issues.push('Rear axle at top-out: enter finite X and Y coordinates.')
+    if (!movingShockEyeAtTopOut) issues.push('Moving shock eye at top-out: enter finite X and Y coordinates.')
+    if (!fixedShockEye) issues.push('Fixed shock eye: enter finite X and Y coordinates.')
+    if (issues.length > 0 || !pivot || !axleAtTopOut || !movingShockEyeAtTopOut || !fixedShockEye) {
+      return { topology: null, observationPointIds: [], issues }
+    }
+    return {
+      topology: {
+        type: 'single-pivot',
+        solverAdapter: 'single-pivot-v1',
+        pivot,
+        axleAtTopOut,
+        movingShockEyeAtTopOut,
+        fixedShockEye,
+      },
+      observationPointIds: ['main-pivot', 'rear-axle-top-out', 'moving-shock-eye-top-out', 'fixed-shock-eye'],
+      issues: [],
+    }
+  }
+
+  const crankPivot = makePoint(fields, 'crankPivotX', 'crankPivotY')
+  const rockerPivot = makePoint(fields, 'rockerPivotX', 'rockerPivotY')
+  const axleOnCoupler = makePoint(fields, 'axleLocalX', 'axleLocalY')
+  const shockLocal = makePoint(fields, 'shockLocalX', 'shockLocalY')
+  const fixedShockEye = makePoint(fields, 'fixedShockX', 'fixedShockY')
+  const crankLengthMm = numeric(fields.crankLengthMm)
+  const couplerLengthMm = numeric(fields.couplerLengthMm)
+  const rockerLengthMm = numeric(fields.rockerLengthMm)
+  const inputAngleDeg = numeric(fields.inputAngleDeg)
+  if (!crankPivot) issues.push('Crank pivot: enter finite X and Y coordinates.')
+  if (!rockerPivot) issues.push('Rocker pivot: enter finite X and Y coordinates.')
+  if (crankLengthMm === null || crankLengthMm <= 0) issues.push('Crank length must be positive.')
+  if (couplerLengthMm === null || couplerLengthMm <= 0) issues.push('Coupler length must be positive.')
+  if (rockerLengthMm === null || rockerLengthMm <= 0) issues.push('Rocker length must be positive.')
+  if (inputAngleDeg === null) issues.push('Top-out crank angle must be a finite number.')
+  if (!axleOnCoupler) issues.push('Rear axle position on coupler: enter local X and Y coordinates.')
+  if (!shockLocal) issues.push('Moving shock eye on its link: enter local X and Y coordinates.')
+  if (!fixedShockEye) issues.push('Fixed shock eye: enter finite X and Y coordinates.')
+  if (fields.shockLink !== 'crank' && fields.shockLink !== 'coupler' && fields.shockLink !== 'rocker') {
+    issues.push('Choose a supported shock attachment link.')
+  }
+  if (issues.length > 0 || !crankPivot || !rockerPivot || !axleOnCoupler || !shockLocal ||
+    !fixedShockEye || crankLengthMm === null || couplerLengthMm === null ||
+    rockerLengthMm === null || inputAngleDeg === null) {
+    return { topology: null, observationPointIds: [], issues }
+  }
+
+  return {
+    topology: {
+      type: 'four-bar',
+      solverAdapter: 'four-bar-coupler-axle-v1',
+      crankPivot,
+      rockerPivot,
+      crankLengthMm,
+      couplerLengthMm,
+      rockerLengthMm,
+      inputAngleAtTopOutRad: inputAngleDeg * Math.PI / 180,
+      assemblyBranch: fields.assemblyBranch === '1' ? 1 : -1,
+      axleOnCoupler,
+      shockMount: {
+        link: fields.shockLink,
+        local: shockLocal,
+      },
+      fixedShockEye,
+    },
+    observationPointIds: [
+      'crank-pivot',
+      'rocker-pivot',
+      'rear-axle-coupler-local',
+      'moving-shock-eye-link-local',
+      'fixed-shock-eye',
+    ],
+    issues: [],
+  }
+}
+
+function SuspensionSetupEditor({ record, onSaveProfile }: SuspensionSetupEditorProps) {
+  const analysisRepository = useMemo<AnalysisRunRepository>(() => new IndexedDbAnalysisRunRepository(), [])
+  const [mechanism, setMechanism] = useState<Mechanism>('single-pivot')
+  const [frameSizeId, setFrameSizeId] = useState(record.profile.frameSizes[0]?.id ?? '')
+  const [modelName, setModelName] = useState('Rear suspension')
+  const [fields, setFields] = useState<SetupFields>(initialFields)
+  const [sweepDegrees, setSweepDegrees] = useState('10')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [analysisHistory, setAnalysisHistory] = useState<readonly string[]>([])
+
+  const updateField = (key: string, value: string) => {
+    setFields((current) => ({ ...current, [key]: value }))
+  }
+
+  const addSuspensionModel = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setError('')
+    setMessage('')
+    const selectedFrame = record.profile.frameSizes.find((size) => size.id === frameSizeId)
+    if (!selectedFrame) {
+      setError('Choose a valid frame size first.')
+      return
+    }
+    if (!modelName.trim()) {
+      setError('Enter a name for this suspension model.')
+      return
+    }
+    const stroke = numeric(fields.shockStrokeMm)
+    if (stroke === null || stroke <= 0) {
+      setError('Rear shock stroke must be a known positive value in mm.')
+      return
+    }
+    const built = buildTopology(mechanism, fields)
+    if (!built.topology) {
+      setError(built.issues.join('\n'))
+      return
+    }
+
+    setBusy(true)
+    try {
+      const now = new Date().toISOString()
+      const suspensionModelId = makeId('suspension')
+      const configurationId = makeId('configuration')
+      const shockComponentId = makeId('rear-shock')
+      const suspensionModel: SuspensionModel = {
+        id: suspensionModelId,
+        name: modelName.trim(),
+        frameSizeId,
+        coordinateSystemId: selectedFrame.coordinateSystemId,
+        referencePose: 'top-out',
+        topology: built.topology,
+        notes: 'User-entered kinematics geometry. Point coordinates are not OEM verified.',
+      }
+      const updated: BikeProfileDocument = {
+        ...record.profile,
+        updatedAt: now,
+        suspensionModels: [...record.profile.suspensionModels, suspensionModel],
+        configurations: [...record.profile.configurations, {
+          id: configurationId,
+          name: selectedFrame.label + ' · ' + modelName.trim(),
+          frameSizeId,
+          suspensionModelId,
+          stateSelections: [],
+          components: [{
+            id: shockComponentId,
+            role: 'rear-shock',
+            specifications: { strokeMm: stroke },
+            notes: 'Shock stroke entered by user; eye-to-eye length is not required by the current kinematics adapter.',
+          }],
+        }],
+        geometryObservations: [
+          ...record.profile.geometryObservations,
+          ...makePointObservations(suspensionModelId, built.observationPointIds, now),
+          {
+            id: makeId('observation'),
+            target: {
+              kind: 'component-specification',
+              configurationId,
+              componentId: shockComponentId,
+              specificationKey: 'strokeMm',
+            },
+            source: {
+              kind: 'user-input',
+              label: 'Rear shock stroke entered in Bike Garage',
+              observedAt: now,
+            },
+            method: 'manual-entry',
+            verification: 'unverified',
+          },
+        ],
+      }
+      const saved = await onSaveProfile(updated, record.revision)
+      setMessage('Suspension model saved. All entered geometry is marked unverified until you add a source or measurement.')
+      setModelName('Rear suspension')
+      setFields((current) => ({ ...initialFields, assemblyBranch: current.assemblyBranch }))
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to save suspension model.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const createAnalysis = async (configurationId: string) => {
+    setError('')
+    setMessage('')
+    const sweep = numeric(sweepDegrees)
+    if (sweep === null || sweep < 0 || sweep > 360) {
+      setError('Suspension sweep must be between 0° and 360°.')
+      return
+    }
+    const solverRevision = import.meta.env.VITE_GIT_COMMIT_SHA || 'local-development-unpinned'
+    if (!/^(?:[0-9a-f]{40}|local-development-unpinned)$/i.test(solverRevision)) {
+      setError('Build revision is not recognized. Rebuild with VITE_GIT_COMMIT_SHA set to the source commit SHA.')
+      return
+    }
+
+    const created = createKinematicAnalysisRun(record.profile, record.revision, configurationId, {
+      id: makeId('analysis'),
+      name: record.profile.name + ' · ' + new Date().toLocaleString(),
+      solverRevision,
+      sweepDegrees: sweep,
+      sampleCount: 101,
+    })
+    if (!created.ok) {
+      setError(created.issues.join('\n'))
+      return
+    }
+    setBusy(true)
+    try {
+      await analysisRepository.create(created.run)
+      const history = await analysisRepository.list(record.profile.id)
+      setAnalysisHistory(history.map((entry) => entry.run.id))
+      const valid = created.run.result.solverResult.valid
+      const sampleCount = created.run.result.solverResult.samples.length
+      setMessage(
+        'Analysis snapshot saved. ' + sampleCount + ' samples; ' +
+        (valid ? 'solver result valid.' : 'solver diagnostics recorded; review warnings/errors.'),
+      )
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to save the analysis snapshot.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const currentAnalyses = useMemo(() => {
+    return record.profile.configurations.map((configuration) => {
+      const suspension = record.profile.suspensionModels.find((item) => item.id === configuration.suspensionModelId)
+      return { configuration, suspension }
+    })
+  }, [record.profile])
+
+  const [analysisCount, setAnalysisCount] = useState<number | null>(null)
+  useMemo(() => {
+    void analysisRepository.list(record.profile.id).then((runs) => setAnalysisCount(runs.length)).catch(() => undefined)
+  }, [analysisRepository, record.profile.id, record.revision, analysisHistory])
+
+  const selectedFrames = record.profile.frameSizes
+
+  return (
+    <section className="suspension-setup">
+      <div className="garage-subheading"><strong>Suspension models & analysis</strong><span>{record.profile.suspensionModels.length} MODEL(S)</span></div>
+      <p className="suspension-setup-intro">
+        Enter measured or sourced coordinates to add a supported suspension mechanism. Coordinates and shock stroke are stored with unverified provenance until you attach evidence.
+      </p>
+
+      <form className="suspension-setup-form" onSubmit={addSuspensionModel}>
+        <div className="garage-form-grid">
+          <label>Frame size<select aria-label="Suspension frame size" value={frameSizeId} onChange={(event) => setFrameSizeId(event.target.value)}>
+            {selectedFrames.map((size) => <option key={size.id} value={size.id}>{size.label}</option>)}
+          </select></label>
+          <label>Mechanism<select aria-label="Suspension mechanism" value={mechanism} onChange={(event) => setMechanism(event.target.value as Mechanism)}>
+            <option value="single-pivot">Single Pivot</option>
+            <option value="four-bar">Four-bar (coupler axle)</option>
+          </select></label>
+          <label>Model name<input aria-label="Suspension model name" value={modelName} onChange={(event) => setModelName(event.target.value)} /></label>
+          {numberField('shockStrokeMm', 'Rear shock stroke · mm', fields.shockStrokeMm, updateField)}
+        </div>
+
+        {mechanism === 'single-pivot' ? (
+          <>
+            <div className="garage-subheading"><strong>Single Pivot geometry</strong><span>FRAME SIDE VIEW · BB ORIGIN · MM</span></div>
+            <div className="garage-form-grid geometry-fields">
+              {numberField('pivotX', 'Main pivot X · mm', fields.pivotX, updateField)}
+              {numberField('pivotY', 'Main pivot Y · mm', fields.pivotY, updateField)}
+              {numberField('axleX', 'Rear axle X · mm', fields.axleX, updateField)}
+              {numberField('axleY', 'Rear axle Y · mm', fields.axleY, updateField)}
+              {numberField('movingShockX', 'Moving shock eye X · mm', fields.movingShockX, updateField)}
+              {numberField('movingShockY', 'Moving shock eye Y · mm', fields.movingShockY, updateField)}
+              {numberField('fixedShockX', 'Fixed shock eye X · mm', fields.fixedShockX, updateField)}
+              {numberField('fixedShockY', 'Fixed shock eye Y · mm', fields.fixedShockY, updateField)}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="garage-subheading"><strong>Four-bar fixed pivots & links</strong><span>FRAME SIDE VIEW · MM</span></div>
+            <div className="garage-form-grid geometry-fields">
+              {numberField('crankPivotX', 'Crank pivot X · mm', fields.crankPivotX, updateField)}
+              {numberField('crankPivotY', 'Crank pivot Y · mm', fields.crankPivotY, updateField)}
+              {numberField('rockerPivotX', 'Rocker pivot X · mm', fields.rockerPivotX, updateField)}
+              {numberField('rockerPivotY', 'Rocker pivot Y · mm', fields.rockerPivotY, updateField)}
+              {numberField('crankLengthMm', 'Crank length · mm', fields.crankLengthMm, updateField)}
+              {numberField('couplerLengthMm', 'Coupler length · mm', fields.couplerLengthMm, updateField)}
+              {numberField('rockerLengthMm', 'Rocker length · mm', fields.rockerLengthMm, updateField)}
+              {numberField('inputAngleDeg', 'Top-out crank angle · °', fields.inputAngleDeg, updateField, '0.1')}
+            </div>
+            <div className="garage-subheading"><strong>Coupler axle & shock attachment</strong><span>LOCAL LINK COORDINATES · MM</span></div>
+            <div className="garage-form-grid geometry-fields">
+              {numberField('axleLocalX', 'Axle local X · mm', fields.axleLocalX, updateField)}
+              {numberField('axleLocalY', 'Axle local Y · mm', fields.axleLocalY, updateField)}
+              <label>Shock attached to<select aria-label="Shock attachment link" value={fields.shockLink} onChange={(event) => updateField('shockLink', event.target.value)}>
+                <option value="crank">Crank</option><option value="coupler">Coupler</option><option value="rocker">Rocker</option>
+              </select></label>
+              <label>Assembly branch<select aria-label="Assembly branch" value={fields.assemblyBranch} onChange={(event) => updateField('assemblyBranch', event.target.value)}>
+                <option value="-1">−1</option><option value="1">+1</option>
+              </select></label>
+              {numberField('shockLocalX', 'Moving shock eye local X · mm', fields.shockLocalX, updateField)}
+              {numberField('shockLocalY', 'Moving shock eye local Y · mm', fields.shockLocalY, updateField)}
+              {numberField('fixedShockX', 'Fixed shock eye X · mm', fields.fixedShockX, updateField)}
+              {numberField('fixedShockY', 'Fixed shock eye Y · mm', fields.fixedShockY, updateField)}
+            </div>
+          </>
+        )}
+
+        <div className="garage-form-footer">
+          <span>No geometry values are pre-filled. Use measured data or a documented source.</span>
+          <button className="garage-primary-button" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save suspension model'}</button>
+        </div>
+      </form>
+
+      {currentAnalyses.length > 0 && (
+        <div className="suspension-analysis-list">
+          <div className="garage-subheading"><strong>Saved configurations</strong><span>{currentAnalyses.length} CONFIGURATION(S)</span></div>
+          <div className="garage-form-grid suspension-analysis-controls">
+            <label>Analysis sweep · °<input aria-label="Analysis sweep" type="number" min="0" max="360" step="0.5" value={sweepDegrees} onChange={(event) => setSweepDegrees(event.target.value)} /></label>
+            <div className="analysis-count"><span>Saved analysis snapshots</span><strong>{analysisCount ?? '—'}</strong></div>
+          </div>
+          {currentAnalyses.map(({ configuration, suspension }) => (
+            <div className="suspension-configuration-row" key={configuration.id}>
+              <div><strong>{configuration.name}</strong><span>{suspension?.topology.type ?? 'Unsupported'} · {configuration.components.find((item) => item.role === 'rear-shock')?.specifications.strokeMm ?? '—'} mm stroke</span></div>
+              <button className="garage-secondary-button" disabled={busy || !suspension || suspension.topology.type === 'unsupported'} onClick={() => void createAnalysis(configuration.id)}>
+                {busy ? 'Saving…' : 'Run & save analysis'}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {error && <div className="garage-error" role="alert">{error}</div>}
+      {message && <div className="garage-inline-success" role="status">{message}</div>}
+      <div className="analysis-provenance-note">
+        <strong>Analysis integrity</strong>
+        <p>These runs are 2D frame-relative kinematics only. They do not calculate spring forces, damping, tire contact, chassis motion or time-domain ride dynamics. Saved runs preserve the source revision and exact input snapshot.</p>
+      </div>
+    </section>
+  )
+}
+
+export default SuspensionSetupEditor
