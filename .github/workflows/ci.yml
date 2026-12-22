@@ -22,4 +22,7 @@ jobs:
         run: npm run build
         env:
           VITE_GIT_COMMIT_SHA: ${{ github.sha }}
-      - run: npm run test:e2e
+      - name: Run browser tests with exact source revision
+        run: npm run test:e2e
+        env:
+          VITE_GIT_COMMIT_SHA: ${{ github.sha }}
