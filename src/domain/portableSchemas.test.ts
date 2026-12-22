@@ -13,7 +13,7 @@ async function loadValidator(path: string) {
   const schema = JSON.parse(text) as object
   // `then.required` references a property declared in its parent schema.
   // That is valid JSON Schema 2020-12; Ajv's strictRequired guard is narrower.
-  const ajv = new Ajv2020({ allErrors: true, strict: true, strictRequired: false })
+  const ajv = new Ajv2020({ allErrors: true, strict: true, strictRequired: false, allowUnionTypes: true })
   addFormats(ajv)
   return { ajv, validate: ajv.compile(schema) }
 }
