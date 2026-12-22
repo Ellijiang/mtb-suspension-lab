@@ -414,11 +414,6 @@ export class IndexedDbAccountWorkspaceRepository {
         profiles.put(record)
         metadataStore.put({ id: metaId, metadata } satisfies StoredSyncMetadata)
 
-        for (const item of existingOperations) {
-          if (isMatchingOperation(item.operation, accountId, 'bike-profile', profile.id)) {
-            outbox.delete(item.id)
-          }
-        }
         outbox.add({ id: operationId, operation } satisfies StoredSyncOperation)
 
         result = {
@@ -564,34 +559,6 @@ export class IndexedDbAccountWorkspaceRepository {
           return
         }
 
-        const hasPendingAnalysisDependency = operations.some((item) =>
-          item.operation.accountId === accountId &&
-          item.operation.entityType === 'analysis-run' &&
-          item.operation.action === 'create' &&
-          item.operation.payload.source.profileId === profileId,
-        )
-
-        if (metadata.remoteRevision === null && hasPendingAnalysisDependency) {
-          fail(new AccountWorkspaceDependencyError(
-            'analysis-run',
-            profileId,
-            'This Bike Profile has AnalysisRuns waiting to upload. Synchronize the profile and dependent snapshots before deleting it.',
-          ))
-          return
-        }
-
-        if (metadata.remoteRevision === null) {
-          profiles.delete(cacheKey)
-          metadataStore.delete(metaId)
-          for (const item of operations) {
-            if (isMatchingOperation(item.operation, accountId, 'bike-profile', profileId)) {
-              outbox.delete(item.id)
-            }
-          }
-          result = { pendingRemoteDelete: false }
-          return
-        }
-
         const deleteOperation: SyncOutboxOperation = validateOperation({
           documentType: 'mtb-suspension-lab/sync-operation',
           schemaVersion: 1,
@@ -614,7 +581,8 @@ export class IndexedDbAccountWorkspaceRepository {
         })
         metadataStore.put({ id: metaId, metadata: tombstone } satisfies StoredSyncMetadata)
         for (const item of operations) {
-          if (isMatchingOperation(item.operation, accountId, 'bike-profile', profileId)) {
+          if (isMatchingOperation(item.operation, accountId, 'bike-profile', profileId) &&
+            item.operation.action === 'delete') {
             outbox.delete(item.id)
           }
         }
