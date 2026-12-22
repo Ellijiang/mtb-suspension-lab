@@ -1,3 +1,4 @@
+import { openWorkspaceDatabase, WORKSPACE_DATABASE_NAME } from './workspaceDatabase'
 import { isProjectDocument } from './projectSchema'
 import type { ProjectDocument } from './projectSchema'
 
@@ -5,30 +6,13 @@ export class IndexedDbProjectStore {
   private databasePromise: Promise<IDBDatabase> | null = null
 
   constructor(
-    private readonly databaseName = 'mtb-suspension-lab',
+    private readonly databaseName = WORKSPACE_DATABASE_NAME,
     private readonly storeName = 'projects',
   ) {}
 
   private openDatabase(): Promise<IDBDatabase> {
     if (this.databasePromise) return this.databasePromise
-
-    this.databasePromise = new Promise((resolve, reject) => {
-      const request = indexedDB.open(this.databaseName, 1)
-      request.onupgradeneeded = () => {
-        const database = request.result
-        if (!database.objectStoreNames.contains(this.storeName)) {
-          database.createObjectStore(this.storeName, { keyPath: 'id' })
-        }
-      }
-      request.onsuccess = () => {
-        const database = request.result
-        database.onversionchange = () => database.close()
-        resolve(database)
-      }
-      request.onerror = () => reject(request.error ?? new Error('Unable to open the local project database.'))
-      request.onblocked = () => reject(new Error('The local project database upgrade is blocked by another open connection.'))
-    })
-
+    this.databasePromise = openWorkspaceDatabase(this.databaseName, [this.storeName])
     return this.databasePromise
   }
 
