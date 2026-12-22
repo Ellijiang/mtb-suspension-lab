@@ -1361,6 +1361,181 @@ export class IndexedDbAccountWorkspaceRepository {
     })
   }
 
+  async acknowledgeAnalysisRunCreate(
+    accountId: string,
+    operationId: string,
+    acknowledgedAt = new Date().toISOString(),
+  ): Promise<void> {
+    requireAccountId(accountId)
+    const database = await this.openDatabase()
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction([
+        WORKSPACE_STORES.syncOutbox,
+        WORKSPACE_STORES.syncMetadata,
+      ], 'readwrite')
+      const outbox = transaction.objectStore(WORKSPACE_STORES.syncOutbox)
+      const metadataStore = transaction.objectStore(WORKSPACE_STORES.syncMetadata)
+      const operationRequest = outbox.get(operationId)
+      let failure: Error | null = null
+
+      operationRequest.onsuccess = () => {
+        if (operationRequest.result === undefined) return
+        const wrapper = operationRequest.result as StoredSyncOperation
+        const checked = validateSyncOutboxOperation(wrapper.operation)
+        if (
+          wrapper.id !== operationId ||
+          !checked.valid ||
+          !checked.value ||
+          checked.value.accountId !== accountId ||
+          checked.value.entityType !== 'analysis-run' ||
+          checked.value.action !== 'create'
+        ) {
+          failure = new Error('The acknowledged operation is not a valid AnalysisRun create for this account.')
+          transaction.abort()
+          return
+        }
+        const operation = checked.value
+        const key = metadataKey(accountId, 'analysis-run', operation.entityId)
+        const metadataRequest = metadataStore.get(key)
+        metadataRequest.onsuccess = () => {
+          if (metadataRequest.result === undefined) {
+            failure = new Error('AnalysisRun sync metadata disappeared before create acknowledgement.')
+            transaction.abort()
+            return
+          }
+          const stored = metadataRequest.result as StoredSyncMetadata
+          const metaValidation = validateSyncMetadata(stored.metadata)
+          if (stored.id !== key || !metaValidation.valid || !metaValidation.value) {
+            failure = new Error('AnalysisRun metadata failed validation before acknowledgement.')
+            transaction.abort()
+            return
+          }
+          const current = metaValidation.value
+          const updated = makeSyncMetadata({
+            ...current,
+            state: current.state === 'pending-delete' ? 'pending-delete' : 'synced',
+            lastSyncedAt: acknowledgedAt,
+            updatedAt: acknowledgedAt,
+            lastError: null,
+          })
+          metadataStore.put({ id: key, metadata: updated } satisfies StoredSyncMetadata)
+          outbox.delete(operationId)
+        }
+        metadataRequest.onerror = () => {
+          failure = metadataRequest.error instanceof Error
+            ? metadataRequest.error
+            : new Error('Unable to read AnalysisRun metadata during acknowledgement.')
+          transaction.abort()
+        }
+      }
+      operationRequest.onerror = () => {
+        failure = operationRequest.error instanceof Error
+          ? operationRequest.error
+          : new Error('Unable to read AnalysisRun create operation.')
+        transaction.abort()
+      }
+      transaction.oncomplete = () => resolve()
+      transaction.onerror = () => reject(failure ?? transaction.error ?? new Error('AnalysisRun create acknowledgement failed.'))
+      transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('AnalysisRun create acknowledgement aborted.'))
+    })
+  }
+
+  private async acknowledgeDelete(
+    accountId: string,
+    operationId: string,
+    entityType: 'bike-profile' | 'analysis-run',
+  ): Promise<void> {
+    requireAccountId(accountId)
+    const database = await this.openDatabase()
+    const stores = [
+      WORKSPACE_STORES.syncOutbox,
+      WORKSPACE_STORES.syncMetadata,
+      entityType === 'bike-profile'
+        ? WORKSPACE_STORES.accountBikeProfiles
+        : WORKSPACE_STORES.accountAnalysisRuns,
+    ]
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(stores, 'readwrite')
+      const outbox = transaction.objectStore(WORKSPACE_STORES.syncOutbox)
+      const metadataStore = transaction.objectStore(WORKSPACE_STORES.syncMetadata)
+      const entityStore = transaction.objectStore(
+        entityType === 'bike-profile'
+          ? WORKSPACE_STORES.accountBikeProfiles
+          : WORKSPACE_STORES.accountAnalysisRuns,
+      )
+      const operationRequest = outbox.get(operationId)
+      let failure: Error | null = null
+
+      operationRequest.onsuccess = () => {
+        if (operationRequest.result === undefined) {
+          failure = new Error('Sync delete operation not found: ' + operationId)
+          transaction.abort()
+          return
+        }
+        const wrapper = operationRequest.result as StoredSyncOperation
+        const checked = validateSyncOutboxOperation(wrapper.operation)
+        if (
+          wrapper.id !== operationId ||
+          !checked.valid ||
+          !checked.value ||
+          checked.value.accountId !== accountId ||
+          checked.value.entityType !== entityType ||
+          checked.value.action !== 'delete'
+        ) {
+          failure = new Error('The acknowledged operation is not a valid delete for this account.')
+          transaction.abort()
+          return
+        }
+        const operation = checked.value
+        const key = metadataKey(accountId, entityType, operation.entityId)
+        const cacheKey = entityType === 'bike-profile'
+          ? profileCacheKey(accountId, operation.entityId)
+          : analysisCacheKey(accountId, operation.entityId)
+        const metadataRequest = metadataStore.get(key)
+        metadataRequest.onsuccess = () => {
+          if (metadataRequest.result === undefined) {
+            failure = new Error('Sync metadata disappeared before delete acknowledgement.')
+            transaction.abort()
+            return
+          }
+          const stored = metadataRequest.result as StoredSyncMetadata
+          const metaValidation = validateSyncMetadata(stored.metadata)
+          if (stored.id !== key || !metaValidation.valid || !metaValidation.value) {
+            failure = new Error('Sync metadata failed validation before delete acknowledgement.')
+            transaction.abort()
+            return
+          }
+          entityStore.delete(cacheKey)
+          metadataStore.delete(key)
+          outbox.delete(operationId)
+        }
+        metadataRequest.onerror = () => {
+          failure = metadataRequest.error instanceof Error
+            ? metadataRequest.error
+            : new Error('Unable to read sync metadata during delete acknowledgement.')
+          transaction.abort()
+        }
+      }
+      operationRequest.onerror = () => {
+        failure = operationRequest.error instanceof Error
+          ? operationRequest.error
+          : new Error('Unable to read sync delete operation.')
+        transaction.abort()
+      }
+      transaction.oncomplete = () => resolve()
+      transaction.onerror = () => reject(failure ?? transaction.error ?? new Error('Sync delete acknowledgement failed.'))
+      transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('Sync delete acknowledgement aborted.'))
+    })
+  }
+
+  async acknowledgeBikeProfileDelete(accountId: string, operationId: string): Promise<void> {
+    return this.acknowledgeDelete(accountId, operationId, 'bike-profile')
+  }
+
+  async acknowledgeAnalysisRunDelete(accountId: string, operationId: string): Promise<void> {
+    return this.acknowledgeDelete(accountId, operationId, 'analysis-run')
+  }
+
   async markOperationFailure(
     accountId: string,
     operationId: string,
