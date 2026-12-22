@@ -84,13 +84,13 @@ const WORKSPACE_INDEXES = [
   {
     store: WORKSPACE_STORES.accountBikeProfiles,
     name: 'by-account-domain-id',
-    keyPath: ['accountId', 'domainId'],
+    keyPath: ['accountId', 'entityId'],
     unique: true,
   },
   {
     store: WORKSPACE_STORES.accountAnalysisRuns,
     name: 'by-account-domain-id',
-    keyPath: ['accountId', 'domainId'],
+    keyPath: ['accountId', 'entityId'],
     unique: true,
   },
 ] as const
@@ -119,8 +119,21 @@ function openRawDatabase(
       for (const definition of WORKSPACE_INDEXES) {
         if (!database.objectStoreNames.contains(definition.store)) continue
         const store = request.transaction?.objectStore(definition.store)
-        if (store && !store.indexNames.contains(definition.name)) {
-          store.createIndex(definition.name, Array.from(definition.keyPath), {
+        if (!store) continue
+
+        const expectedKeyPath = Array.from(definition.keyPath)
+        if (store.indexNames.contains(definition.name)) {
+          const existingIndex = store.index(definition.name)
+          const actualKeyPath = Array.isArray(existingIndex.keyPath)
+            ? Array.from(existingIndex.keyPath)
+            : [existingIndex.keyPath]
+          if (JSON.stringify(actualKeyPath) !== JSON.stringify(expectedKeyPath) ||
+            existingIndex.unique !== definition.unique) {
+            store.deleteIndex(definition.name)
+          }
+        }
+        if (!store.indexNames.contains(definition.name)) {
+          store.createIndex(definition.name, expectedKeyPath, {
             unique: definition.unique,
           })
         }
