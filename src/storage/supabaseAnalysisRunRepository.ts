@@ -41,6 +41,11 @@ function isAnalysisRunRow(value: unknown): value is SupabaseAnalysisRunRow {
     Number.isFinite(Date.parse(row.created_at))
 }
 
+/** Quote a PostgREST filter literal so punctuation in IDs cannot change its grammar. */
+function quotePostgrestLiteral(value: string): string {
+  return '"' + value.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"'
+}
+
 export class SupabaseAnalysisRunRepository implements AnalysisRunRepository {
   constructor(private readonly client: SupabaseRestClient) {}
 
@@ -117,6 +122,12 @@ export class SupabaseAnalysisRunRepository implements AnalysisRunRepository {
     }
   }
 
+  /**
+   * Reads one stable keyset page at a time. Ordering is created_at DESC, id ASC;
+   * the composite cursor prevents rows with identical millisecond timestamps
+   * from being skipped or repeated. Newer inserts appear before the cursor and
+   * do not shift later pages as OFFSET pagination would.
+   */
   private async fetchRows(
     session: SupabaseSessionSnapshot,
     profileId?: string,
@@ -125,16 +136,26 @@ export class SupabaseAnalysisRunRepository implements AnalysisRunRepository {
     const pageSize = runId !== undefined ? 1 : 500
     const maxRows = runId !== undefined ? 1 : 50_000
     const allRows: SupabaseAnalysisRunRow[] = []
-    for (let offset = 0; offset < maxRows; offset += pageSize) {
+    let cursor: { readonly createdAt: string; readonly id: string } | null = null
+
+    while (allRows.length < maxRows) {
       const params = new URLSearchParams({
         select: 'id,owner_id,schema_version,source_profile_id,source_profile_revision,solver_revision,run_json,created_at',
         owner_id: 'eq.' + session.userId,
         order: 'created_at.desc,id.asc',
-        limit: String(pageSize),
-        offset: String(offset),
+        limit: String(Math.min(pageSize, maxRows - allRows.length)),
       })
       if (profileId !== undefined) params.set('source_profile_id', 'eq.' + profileId)
       if (runId !== undefined) params.set('id', 'eq.' + runId)
+      if (cursor !== null) {
+        const createdAt = quotePostgrestLiteral(cursor.createdAt)
+        const id = quotePostgrestLiteral(cursor.id)
+        params.set(
+          'or',
+          '(created_at.lt.' + createdAt +
+          ',and(created_at.eq.' + createdAt + ',id.gt.' + id + '))',
+        )
+      }
 
       const rows = await this.client.request<unknown[]>(
         'analysis_runs',
@@ -148,10 +169,54 @@ export class SupabaseAnalysisRunRepository implements AnalysisRunRepository {
             typeof row === 'object' && row !== null && 'id' in row && typeof row.id === 'string'
               ? row.id
               : 'unknown',
-            [{ path: '
+            [{ path: '$', message: 'Supabase returned a malformed AnalysisRun row.' }],
+          )
+        }
+        return row
+      })
+
+      if (decoded.length === 0) return allRows
+      if (cursor !== null && decoded[0].created_at > cursor.createdAt) {
+        throw new Error('PostgREST returned an AnalysisRun row before the requested page cursor.')
+      }
+      if (cursor !== null && decoded[0].created_at === cursor.createdAt &&
+        decoded[0].id <= cursor.id) {
+        throw new Error('PostgREST returned an AnalysisRun row outside the requested ID cursor.')
+      }
+
+      allRows.push(...decoded)
+      if (decoded.length < pageSize || runId !== undefined) return allRows
+
+      const last = decoded[decoded.length - 1]
+      cursor = { createdAt: last.created_at, id: last.id }
+    }
+
+    // If the final page exactly reached the safety limit, probe one row beyond
+    // the limit so callers never mistake a truncated history for a complete list.
+    const last = allRows[allRows.length - 1]
+    if (last) {
+      const params = new URLSearchParams({
+        select: 'id,created_at',
+        owner_id: 'eq.' + session.userId,
+        order: 'created_at.desc,id.asc',
+        limit: '1',
+        or: '(created_at.lt.' + quotePostgrestLiteral(last.created_at) +
+          ',and(created_at.eq.' + quotePostgrestLiteral(last.created_at) +
+          ',id.gt.' + quotePostgrestLiteral(last.id) + '))',
+      })
+      if (profileId !== undefined) params.set('source_profile_id', 'eq.' + profileId)
+      const probe = await this.client.request<unknown[]>('analysis_runs', params, { method: 'GET' }, session)
+      if (probe.length > 0) {
+        throw new RangeError('Remote AnalysisRun history exceeded the 50,000-record safety limit.')
+      }
+    }
+    return allRows
   }
 
-  async get(id: string, sessionOverride?: SupabaseSessionSnapshot): Promise<StoredAnalysisRun | null> {
+  async get(
+    id: string,
+    sessionOverride?: SupabaseSessionSnapshot,
+  ): Promise<StoredAnalysisRun | null> {
     const session = sessionOverride ?? await this.client.getCurrentSession()
     const rows = await this.fetchRows(session, undefined, id)
     return rows.length > 0 ? this.decode(rows[0]) : null
@@ -166,45 +231,10 @@ export class SupabaseAnalysisRunRepository implements AnalysisRunRepository {
     return rows.map((row) => this.decode(row))
   }
 
-  async delete(id: string, sessionOverride?: SupabaseSessionSnapshot): Promise<void> {
-    const session = sessionOverride ?? await this.client.getCurrentSession()
-    const params = new URLSearchParams({
-      select: 'id',
-      owner_id: 'eq.' + session.userId,
-      id: 'eq.' + id,
-    })
-    await this.client.request<unknown[]>(
-      'analysis_runs',
-      params,
-      { method: 'DELETE', prefer: 'return=representation' },
-      session,
-    )
-  }
-}
-, message: 'Supabase returned a malformed AnalysisRun row.' }],
-          )
-        }
-        return row
-      })
-      allRows.push(...decoded)
-      if (rows.length < pageSize) return allRows
-    }
-    throw new RangeError('Remote AnalysisRun snapshot exceeded the 50,000-record safety limit.')
-  }
-
-  async get(id: string, sessionOverride?: SupabaseSessionSnapshot): Promise<StoredAnalysisRun | null> {
-    const session = sessionOverride ?? await this.client.getCurrentSession()
-    const rows = await this.fetchRows(session, undefined, id)
-    return rows.length > 0 ? this.decode(rows[0]) : null
-  }
-
-  async list(profileId?: string): Promise<readonly StoredAnalysisRun[]> {
-    const session = await this.client.getCurrentSession()
-    const rows = await this.fetchRows(session, profileId)
-    return rows.map((row) => this.decode(row))
-  }
-
-  async delete(id: string, sessionOverride?: SupabaseSessionSnapshot): Promise<void> {
+  async delete(
+    id: string,
+    sessionOverride?: SupabaseSessionSnapshot,
+  ): Promise<void> {
     const session = sessionOverride ?? await this.client.getCurrentSession()
     const params = new URLSearchParams({
       select: 'id',
