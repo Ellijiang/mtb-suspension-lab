@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 import {
   isBikeProfileDocument,
@@ -118,5 +119,20 @@ describe('Bike Profile document contract', () => {
     expect(isBikeProfileDocument(extended)).toBe(true)
     const roundTripped = JSON.parse(JSON.stringify(extended)) as typeof extended
     expect(roundTripped.futureExtension.ownerNote).toBe('keep this field')
+  })
+
+  it('ships a parseable, versioned JSON Schema alongside the runtime validator', async () => {
+    const schemaText = await readFile(
+      new URL('../../schemas/bike-profile.v1.schema.json', import.meta.url),
+      'utf8',
+    )
+    const schema = JSON.parse(schemaText) as {
+      $schema?: string
+      properties?: { documentType?: { const?: string }; schemaVersion?: { const?: number } }
+    }
+
+    expect(schema.$schema).toBe('https://json-schema.org/draft/2020-12/schema')
+    expect(schema.properties?.documentType?.const).toBe('mtb-suspension-lab/bike-profile')
+    expect(schema.properties?.schemaVersion?.const).toBe(1)
   })
 })
