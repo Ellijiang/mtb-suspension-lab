@@ -101,3 +101,22 @@ test('creates a measured Single Pivot setup and saves an immutable analysis run'
   const download = await downloadPromise
   expect(download.suggestedFilename()).toContain('.analysis.json')
 })
+
+
+test('keeps the Bike Garage usable without horizontal overflow at a mobile width', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Bike Garage' }).click()
+
+  await expect(page.getByRole('heading', { name: /Your Bike Garage/ })).toBeVisible()
+  const hasHorizontalOverflow = await page.evaluate(() =>
+    document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  )
+  expect(hasHorizontalOverflow).toBe(false)
+
+  await page.getByRole('button', { name: /Add a bike/ }).click()
+  await expect(page.getByLabel('Profile name *')).toBeVisible()
+  await page.getByLabel('Profile name *').fill('Mobile layout test bike')
+  await page.getByRole('button', { name: 'Create bike profile' }).click()
+  await expect(page.getByRole('button', { name: /Mobile layout test bike/ })).toBeVisible()
+})
