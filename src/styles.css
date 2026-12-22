@@ -265,3 +265,7 @@ h1 em{font-style:normal;color:#84958a}
 .saved-analysis-row span{color:#929d96;font-size:8px}
 .saved-analysis-row .analysis-valid,.saved-analysis-row .analysis-warning{flex:none;font:8px 'DM Mono',monospace;letter-spacing:.06em;color:#66816e}
 .saved-analysis-row .analysis-warning{color:#ad7650}
+
+.saved-analysis-actions{display:flex;align-items:center;gap:8px;flex:none}
+.saved-analysis-actions button{padding:6px 8px;font-size:8px}
+@media(max-width:760px){.saved-analysis-actions{width:100%;justify-content:space-between}}
