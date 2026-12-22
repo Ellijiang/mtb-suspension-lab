@@ -1,7 +1,7 @@
 # MTB Suspension Lab — Project Roadmap
 
 **Updated:** 2026-12-22  
-**Current development line:** 0.7.0 Engineering Foundation  
+**Current development line:** 0.8.0 Domain Foundation (`0.8.0-domain-foundation` branch)  
 **Current public preview:** 0.6.0 standalone HTML
 
 ## Product direction
@@ -28,7 +28,7 @@ The five long-term product areas remain:
 - The preview's 41/41 Chromium checks belong only to this HTML artifact; they are not tests of the new application.
 - Bike names/reference profiles are not validated OEM linkage models.
 
-### 0.7.0 — Engineering Foundation (in progress)
+### 0.7.0 — Engineering Foundation (implemented base; reliability follow-up remains)
 
 **Goal:** establish the real application repository and a trustworthy engineering core before expanding product breadth.
 
@@ -72,6 +72,16 @@ Complete this focused hardening slice before expanding into the next product are
 ### 0.8.0 — Personal Bike Garage, Geometry & Data
 
 **Goal:** let each user create, organize, reuse and export their own bicycle geometry records.
+
+**Current implementation progress (2026-12-22):**
+
+- The versioned Bike Profile domain types and path-specific runtime validation are implemented on the 0.8.0 development branch.
+- A portable JSON Schema v1, synthetic multi-size/Single Pivot/Four-bar fixtures, validated JSON import/export and a solver adapter for the two currently supported mechanisms are present in source.
+- A local IndexedDB repository supports multiple profiles and revision-checked writes/deletes. This is local browser persistence only; the user-facing Garage UI is not yet implemented.
+- Legacy ProjectDocument v1 migration now creates an independent StandaloneStudy with a retained legacy snapshot; it does not invent missing bicycle identity or geometry.
+- A backend ADR recommends Supabase as the first proof-of-concept candidate, not yet as a provisioned/production backend. Cross-account RLS tests, backup/restore and network latency from intended user networks are still mandatory gates.
+- The adapter/repository additions are under CI verification. See [Implementation Status](IMPLEMENTATION-STATUS.md) for exact run/commit evidence.
+
 
 **Personal bike creation and editing**
 
@@ -194,7 +204,7 @@ Revisit broader suspension setup and community capabilities only after the perso
 - Anti-squat, anti-rise, chain growth and pedal kickback.
 - Six-bar, sliding and 3D linkage solvers.
 - Public forum/community publishing.
-- Cloud accounts and synchronization implementation until authentication/backend architecture has been researched and approved.
+- Production cloud accounts and synchronization until the backend proof-of-concept, two-account authorization tests, backup/export checks and target-network latency gates pass.
 
 **Important distinctions:**
 
@@ -206,7 +216,7 @@ Revisit broader suspension setup and community capabilities only after the perso
 ## Execution plan
 
 - Detailed next-milestone plan: [EXECUTION-PLAN-NEXT-MILESTONES.md](EXECUTION-PLAN-NEXT-MILESTONES.md). It defines P0–P8, 0.7.x hardening, 0.8.0 private account garage, 0.9.0 kinematic playback and dynamic-model validation, cross-cutting UI/localization/QA, risks and acceptance gates.
-- Immediate work is specification freeze: Bike Profile data dictionary/JSON contract, legacy ProjectDocument v1 migration plan, and Supabase vs Appwrite security/data proof-of-concept. No application feature implementation is implied by this plan.
+- Initial P0 data-contract work has moved into source code on `0.8.0-domain-foundation`: Bike Profile v1, schema/fixtures, legacy migration and a provisional backend ADR are committed. Remaining P0/P1 gates include full JSON Schema validation, AnalysisRun contract, live backend/network/security proof-of-concept, solver branch-continuity and physical touch QA.
 
 ## Research records
 
@@ -215,7 +225,7 @@ Revisit broader suspension setup and community capabilities only after the perso
 
 ## Current repository truth
 
-At the start of this roadmap, the remote repository contained the 0.6.0 HTML preview, README and two research/specification documents. It did not contain a React/Vite source tree. Earlier prose claiming an implemented TypeScript core and an 18-test suite was not supported by the repository tree and is superseded by the implementation-status document. No implementation is considered complete until its source and tests are committed and verified.
+At the start of the engineering audit, the remote `main` branch contained the 0.6.0 HTML preview and documentation but no React/Vite source tree. The 0.7.0 engineering foundation was subsequently built on its own branch, and the 0.8.0 domain foundation now has a separate development branch. `main` remains untouched. Earlier unsupported claims about a TypeScript core and an 18-test suite were withdrawn; the implementation-status document records the actual source, test counts and CI evidence. No implementation is considered complete until its source and tests are committed and verified.
 
 ## Release discipline
 
