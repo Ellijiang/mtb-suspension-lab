@@ -182,8 +182,7 @@ export function validateSyncMetadata(value: unknown): SyncValidationResult<SyncM
     issues.push(issue('lastError', 'Expected a structured error snapshot or null.'))
   }
 
-  if (value.entityType === 'bike-profile' && value.localRevision !== null &&
-    !isPositiveInteger(value.localRevision)) {
+  if (value.entityType === 'bike-profile' && !isPositiveInteger(value.localRevision)) {
     issues.push(issue('localRevision', 'Bike Profile metadata requires a positive local revision.'))
   }
   if (value.entityType === 'analysis-run' &&
@@ -205,8 +204,16 @@ export function validateSyncMetadata(value: unknown): SyncValidationResult<SyncM
       issues.push(issue('remoteRevision', 'A synced Bike Profile requires a remote revision.'))
     }
   }
-  if (value.state === 'pending-delete' && value.accountId === null) {
-    issues.push(issue('state', 'A pending remote delete requires an account owner.'))
+  if (value.state === 'pending-delete') {
+    if (value.accountId === null) {
+      issues.push(issue('state', 'A pending remote delete requires an account owner.'))
+    }
+    if (value.entityType === 'bike-profile' && value.remoteRevision === null) {
+      issues.push(issue('remoteRevision', 'A Bike Profile delete requires the last known remote revision.'))
+    }
+    if (value.entityType === 'analysis-run' && value.lastSyncedAt === null) {
+      issues.push(issue('lastSyncedAt', 'An AnalysisRun delete requires a previously synchronized snapshot.'))
+    }
   }
   if (value.state === 'blocked' && value.lastError === null) {
     issues.push(issue('lastError', 'A blocked operation requires a diagnostic error.'))
@@ -291,9 +298,9 @@ export function syncOperationKey(operation: SyncOutboxOperation): string {
 }
 
 export function syncEntityKey(metadata: SyncMetadata): string {
-  return [
+  return JSON.stringify([
     metadata.accountId ?? 'unclaimed-local',
     metadata.entityType,
     metadata.entityId,
-  ].join(':')
+  ])
 }
