@@ -280,6 +280,30 @@ describe('AccountSyncCoordinator', () => {
     })
   })
 
+  it('reports pull-detected remote absence as a conflict and keeps the local record', async () => {
+    const bike = makeProfile('coordinator-remote-missing-bike')
+    await repository.reconcileRemoteSnapshot(accountA, [{
+      profile: bike,
+      revision: 3,
+      savedAt: fixedNow.toISOString(),
+    }], [])
+
+    const result = await makeCoordinator().run()
+
+    expect(result).toMatchObject({
+      pullSucceeded: true,
+      attempted: 0,
+      conflicts: 1,
+      pullSummary: { detectedConflicts: 1, preservedLocalChanges: 1 },
+    })
+    expect((await repository.getBikeProfile(accountA, bike.id))?.profile).toEqual(bike)
+    expect(await repository.listConflicts(accountA)).toMatchObject([{
+      entityType: 'bike-profile',
+      entityId: bike.id,
+      remotePayload: null,
+    }])
+  })
+
   it('pulls remote profile revisions into synced local cache before push work', async () => {
     const first = makeProfile('pulled-update-bike', 'Remote Revision 1')
     await repository.reconcileRemoteSnapshot(accountA, [{
