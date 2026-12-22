@@ -269,7 +269,7 @@ export function validateSyncOutboxOperation(
     const validation = validateBikeProfile(value.payload)
     if (!validation.valid) {
       issues.push(...appendDomainIssues('payload.', validation.issues))
-    } else if (value.payload.id !== value.entityId) {
+    } else if (!isRecord(value.payload) || value.payload.id !== value.entityId) {
       issues.push(issue('payload.id', 'Profile payload ID must match entityId.'))
     }
   } else if (value.entityType === 'bike-profile' && value.action === 'delete') {
@@ -280,7 +280,7 @@ export function validateSyncOutboxOperation(
     const validation = validateKinematicAnalysisRun(value.payload)
     if (!validation.valid) {
       issues.push(...appendDomainIssues('payload.', validation.issues))
-    } else if (value.payload.id !== value.entityId) {
+    } else if (!isRecord(value.payload) || value.payload.id !== value.entityId) {
       issues.push(issue('payload.id', 'AnalysisRun payload ID must match entityId.'))
     }
   } else if (value.entityType === 'analysis-run' && value.action === 'delete') {
