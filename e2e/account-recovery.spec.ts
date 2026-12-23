@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { chromium, expect, test, type Browser, type BrowserContext, type Page, type Route } from '@playwright/test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { WORKSPACE_DATABASE_NAME, WORKSPACE_DATABASE_VERSION } from '../src/storage/workspaceDatabase'
@@ -74,6 +74,55 @@ async function newContextPage(browser: Browser): Promise<{ context: Awaited<Retu
   const page = await context.newPage()
   await openBikeGarage(page)
   return { context, page }
+}
+
+
+interface ChromiumProfileProcess {
+  readonly pid: number
+  readonly commandLine: string
+}
+
+async function listChromiumProfileProcesses(userDataDirectory: string): Promise<ChromiumProfileProcess[]> {
+  if (process.platform !== 'linux') {
+    throw new Error('Forced Chromium termination is supported by this test only on Linux CI.')
+  }
+
+  const entries = await readdir('/proc', { withFileTypes: true })
+  const matching: ChromiumProfileProcess[] = []
+
+  await Promise.all(entries.map(async (entry) => {
+    if (!entry.isDirectory() || !/^\\d+$/.test(entry.name)) return
+
+    try {
+      const commandLine = await readFile(join('/proc', entry.name, 'cmdline'), 'utf8')
+      if (commandLine.includes('--user-data-dir=' + userDataDirectory)) {
+        matching.push({ pid: Number(entry.name), commandLine })
+      }
+    } catch {
+      // A Chromium child may exit while /proc is being enumerated.
+    }
+  }))
+
+  return matching
+}
+
+async function forceKillChromiumProfile(userDataDirectory: string): Promise<void> {
+  const processes = await listChromiumProfileProcesses(userDataDirectory)
+  expect(processes.length).toBeGreaterThan(0)
+
+  for (const browserProcess of processes) {
+    try {
+      process.kill(browserProcess.pid, 'SIGKILL')
+    } catch (reason) {
+      const code = (reason as { readonly code?: unknown } | null)?.code
+      if (code !== 'ESRCH') throw reason
+    }
+  }
+
+  await expect.poll(
+    async () => (await listChromiumProfileProcesses(userDataDirectory)).length,
+    { timeout: 20_000, intervals: [100, 250, 500] },
+  ).toBe(0)
 }
 
 test.describe('Authenticated browser recovery', () => {
@@ -368,6 +417,82 @@ test('recovers a committed remote write after a full browser-profile close and r
     await expect(page.locator('.account-conflicts')).toHaveCount(0)
   } finally {
     if (context) await context.close()
+    await rm(userDataDirectory, { recursive: true, force: true })
+  }
+})
+
+
+test('recovers a committed remote write after Chromium is force-killed and relaunched', async () => {
+  test.skip(process.platform !== 'linux', 'The process-level SIGKILL harness uses Linux /proc.')
+  test.setTimeout(120_000)
+  const userDataDirectory = await mkdtemp(join(tmpdir(), 'mtb-suspension-lab-crash-profile-'))
+  const account = createTestAccount()
+  const bikeName = 'Forced crash recovery bike ' + randomUUID()
+  let context: BrowserContext | null = null
+
+  const launchProfile = () => chromium.launchPersistentContext(userDataDirectory, {
+    headless: true,
+    baseURL: 'http://127.0.0.1:4173',
+  })
+
+  try {
+    context = await launchProfile()
+    let page = context.pages()[0] ?? await context.newPage()
+    await openBikeGarage(page)
+    await signUp(page, account)
+    await choosePrivateAccountStorage(page)
+    await createBikeProfile(page, bikeName)
+
+    let committedStatus = 0
+    await page.route('**/rest/v1/bike_profiles*', async (route) => {
+      if (route.request().method() === 'POST') {
+        const response = await route.fetch()
+        committedStatus = response.status()
+        await route.abort('connectionfailed')
+        return
+      }
+      await route.continue()
+    })
+
+    await syncNow(page)
+    expect(committedStatus).toBe(201)
+    await expect(page.locator('.account-sync-message')).toContainText('temporary failures')
+
+    // The failed Sync now result is emitted only after the durable local
+    // failure/outbox transaction has completed. Kill every Chromium process
+    // using this unique profile without allowing a graceful browser shutdown.
+    const browser = context.browser()
+    if (!browser) throw new Error('The persistent Chromium context has no owning browser process.')
+    const disconnected = browser.waitForEvent('disconnected', { timeout: 20_000 })
+    await forceKillChromiumProfile(userDataDirectory)
+    await disconnected
+    context = null
+
+    // Reopen the exact same disk profile. Auth localStorage and the IndexedDB
+    // outbox must survive even though the browser process received SIGKILL.
+    context = await launchProfile()
+    page = context.pages()[0] ?? await context.newPage()
+    await openBikeGarage(page)
+    await openAccountPanel(page)
+    await expect(page.locator('.account-connected')).toContainText(account.email)
+    await choosePrivateAccountStorage(page)
+    await expect(page.getByRole('button', { name: new RegExp(bikeName) })).toBeVisible()
+
+    await page.waitForTimeout(2_500)
+    const remoteListResponse = page.waitForResponse((response) =>
+      response.url().includes('/rest/v1/bike_profiles') &&
+      response.request().method() === 'GET' &&
+      response.status() === 200,
+    )
+    await syncNow(page)
+    const remoteRows = await (await remoteListResponse).json() as unknown[]
+    expect(remoteRows).toHaveLength(1)
+    await expect(page.locator('.account-sync-message'))
+      .toContainText('1 of 1 queued changes acknowledged')
+    await expect(page.locator('.account-conflicts')).toHaveCount(0)
+  } finally {
+    if (context?.browser()?.isConnected()) await context.close()
+    await forceKillChromiumProfile(userDataDirectory).catch(() => {})
     await rm(userDataDirectory, { recursive: true, force: true })
   }
 })
