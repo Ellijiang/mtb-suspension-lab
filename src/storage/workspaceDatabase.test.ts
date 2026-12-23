@@ -137,6 +137,42 @@ describe('shared IndexedDB workspace', () => {
   })
 
 
+
+  it('keeps a blocked upgrade request alive until the older connection closes', async () => {
+    const name = 'mtb-suspension-lab-workspace-blocked-upgrade-test'
+    await createDatabase(name, Object.values(WORKSPACE_STORES), {}, WORKSPACE_DATABASE_VERSION - 1)
+
+    const blocker = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(name, WORKSPACE_DATABASE_VERSION - 1)
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error ?? new Error('Unable to open the blocking connection.'))
+    })
+
+    let outcome: 'pending' | 'opened' | 'failed' = 'pending'
+    const opening = openWorkspaceDatabase(name).then((database) => {
+      outcome = 'opened'
+      return database
+    }, (error: unknown) => {
+      outcome = 'failed'
+      throw error
+    })
+
+    try {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0))
+      expect(outcome).toBe('pending')
+
+      blocker.close()
+      const upgraded = await opening
+      expect(outcome).toBe('opened')
+      expect(upgraded.version).toBe(WORKSPACE_DATABASE_VERSION)
+      expect(upgraded.objectStoreNames.contains(WORKSPACE_STORES.accountBikeProfiles)).toBe(true)
+      upgraded.close()
+    } finally {
+      blocker.close()
+      await deleteDatabase(name)
+    }
+  })
+
   it('upgrades an existing v2 workspace without losing local records', async () => {
     const name = 'mtb-suspension-lab-workspace-v2-upgrade-test'
     await createDatabase(name, Object.values(WORKSPACE_STORES), {
