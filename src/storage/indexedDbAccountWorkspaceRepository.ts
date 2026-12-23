@@ -2401,7 +2401,7 @@ export class IndexedDbAccountWorkspaceRepository {
     })
   }
 
-  async listConflicts(accountId: string): Promise<readonly SyncConflictRecord[]> {
+  async listConflictHistory(accountId: string): Promise<readonly SyncConflictRecord[]> {
     requireAccountId(accountId)
     const database = await this.openDatabase()
     return new Promise((resolve, reject) => {
@@ -2439,6 +2439,12 @@ export class IndexedDbAccountWorkspaceRepository {
       }
       request.onerror = () => reject(request.error ?? new Error('Unable to list sync conflicts.'))
     })
+  }
+
+  /** Only unresolved records are actionable in the account panel. Resolved snapshots stay archived. */
+  async listConflicts(accountId: string): Promise<readonly SyncConflictRecord[]> {
+    return (await this.listConflictHistory(accountId))
+      .filter((conflict) => conflict.resolutionState === 'unresolved')
   }
 
   async getSyncMetadata(
