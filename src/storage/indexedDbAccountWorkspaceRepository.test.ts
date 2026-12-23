@@ -562,6 +562,223 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
     expect(await repository.listConflicts(accountA)).toHaveLength(1)
   })
 
+  it('resolves a Bike Profile conflict by keeping local data and queuing a revision-checked upload', async () => {
+    const local = profile('resolve-bike-local', 'Keep local geometry')
+    const remote = profile(local.id, 'Remote geometry')
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: local, revision: 3, savedAt: '2026-12-23T03:00:00.000Z' }],
+      [],
+      '2026-12-23T03:01:00.000Z',
+    )
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: remote, revision: 3, savedAt: '2026-12-23T03:02:00.000Z' }],
+      [],
+      '2026-12-23T03:03:00.000Z',
+    )
+    const [conflict] = await repository.listConflicts(accountA)
+    expect(conflict).toBeDefined()
+
+    const resolved = await repository.resolveConflict(accountA, conflict.conflictId, 'keep-local')
+
+    expect(resolved).toEqual({ action: 'keep-local', resultingEntityId: local.id })
+    expect(await repository.getBikeProfile(accountA, local.id)).toMatchObject({
+      profile: local,
+      revision: 2,
+      sync: { state: 'pending-upload', localRevision: 2, remoteRevision: 3 },
+    })
+    expect(await repository.listOutbox(accountA)).toMatchObject([{
+      entityType: 'bike-profile',
+      action: 'upsert',
+      entityId: local.id,
+      localRevision: 2,
+      baseRemoteRevision: 3,
+      payload: local,
+    }])
+    expect(await repository.listConflicts(accountA)).toEqual([])
+    expect(await repository.listConflictHistory(accountA)).toMatchObject([{
+      conflictId: conflict.conflictId,
+      resolutionState: 'resolved',
+      resolution: { action: 'keep-local', resultingEntityId: local.id },
+      localPayload: local,
+      remotePayload: remote,
+    }])
+    await expect(repository.resolveConflict(accountA, conflict.conflictId, 'keep-local'))
+      .rejects.toThrow('already been resolved')
+  })
+
+  it('resolves a Bike Profile conflict by adopting the remote snapshot without leaving an upload queued', async () => {
+    const local = profile('resolve-bike-remote', 'Original local geometry')
+    const remote = profile(local.id, 'Adopt this remote geometry')
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: local, revision: 7, savedAt: '2026-12-23T04:00:00.000Z' }],
+      [],
+      '2026-12-23T04:01:00.000Z',
+    )
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: remote, revision: 7, savedAt: '2026-12-23T04:02:00.000Z' }],
+      [],
+      '2026-12-23T04:03:00.000Z',
+    )
+    const [conflict] = await repository.listConflicts(accountA)
+
+    const resolved = await repository.resolveConflict(accountA, conflict.conflictId, 'keep-remote')
+
+    expect(resolved).toEqual({ action: 'keep-remote', resultingEntityId: local.id })
+    expect(await repository.getBikeProfile(accountA, local.id)).toMatchObject({
+      profile: remote,
+      revision: 2,
+      sync: { state: 'synced', localRevision: 2, remoteRevision: 7 },
+    })
+    expect(await repository.listOutbox(accountA)).toEqual([])
+    expect(await repository.listConflicts(accountA)).toEqual([])
+    expect(await repository.listConflictHistory(accountA)).toMatchObject([{
+      resolutionState: 'resolved',
+      resolution: { action: 'keep-remote', resultingEntityId: local.id },
+    }])
+  })
+
+  it('allows keeping a Bike Profile locally when a pull cannot verify a remote copy, but refuses keep-remote', async () => {
+    const local = profile('resolve-bike-remote-missing', 'Keep preserved local bike')
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: local, revision: 5, savedAt: '2026-12-23T05:00:00.000Z' }],
+      [],
+      '2026-12-23T05:01:00.000Z',
+    )
+    await repository.reconcileRemoteSnapshot(accountA, [], [], '2026-12-23T05:02:00.000Z')
+    const [conflict] = await repository.listConflicts(accountA)
+
+    await expect(repository.resolveConflict(accountA, conflict.conflictId, 'keep-remote'))
+      .rejects.toThrow('no verified remote Bike Profile')
+    expect((await repository.getBikeProfile(accountA, local.id))?.profile).toEqual(local)
+    expect(await repository.listConflicts(accountA)).toHaveLength(1)
+
+    await repository.resolveConflict(accountA, conflict.conflictId, 'keep-local')
+    expect(await repository.listOutbox(accountA)).toMatchObject([{
+      entityType: 'bike-profile',
+      action: 'upsert',
+      entityId: local.id,
+      baseRemoteRevision: null,
+      payload: local,
+    }])
+    expect((await repository.getBikeProfile(accountA, local.id))?.sync)
+      .toMatchObject({ state: 'pending-upload', remoteRevision: null })
+  })
+
+  it('keeps both immutable AnalysisRun snapshots when the user chooses the local copy', async () => {
+    const source = profile('resolve-analysis-source-bike', 'Analysis source')
+    const localRun = makeRun('resolve-analysis-local-run', source)
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: source, revision: 2, savedAt: '2026-12-23T06:00:00.000Z' }],
+      [],
+      '2026-12-23T06:01:00.000Z',
+    )
+    await repository.createAnalysisRun(localRun, accountA)
+    const create = (await repository.listOutbox(accountA)).find((item) =>
+      item.entityType === 'analysis-run' && item.action === 'create',
+    )
+    if (!create) throw new Error('Expected the initial AnalysisRun create operation.')
+    await repository.acknowledgeAnalysisRunCreate(accountA, create.operationId)
+
+    const remoteRun = { ...localRun, name: 'Remote immutable AnalysisRun' }
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: source, revision: 2, savedAt: '2026-12-23T06:00:00.000Z' }],
+      [{ run: remoteRun, savedAt: '2026-12-24T06:00:00.000Z' }],
+      '2026-12-24T06:01:00.000Z',
+    )
+    const [conflict] = await repository.listConflicts(accountA)
+
+    const resolved = await repository.resolveConflict(accountA, conflict.conflictId, 'keep-local')
+    const copyId = resolved.resultingEntityId
+
+    expect(resolved.action).toBe('keep-local-as-copy')
+    expect(copyId).not.toBe(localRun.id)
+    expect(await repository.getAnalysisRun(accountA, localRun.id)).toMatchObject({
+      run: remoteRun,
+      sync: { state: 'synced' },
+    })
+    expect(await repository.getAnalysisRun(accountA, copyId)).toMatchObject({
+      run: { ...localRun, id: copyId },
+      sync: { state: 'pending-upload' },
+    })
+    expect(await repository.listOutbox(accountA)).toMatchObject([{
+      entityType: 'analysis-run',
+      action: 'create',
+      entityId: copyId,
+      payload: { ...localRun, id: copyId },
+    }])
+    expect(await repository.listConflicts(accountA)).toEqual([])
+    expect(await repository.listConflictHistory(accountA)).toMatchObject([{
+      resolutionState: 'resolved',
+      resolution: { action: 'keep-local-as-copy', resultingEntityId: copyId },
+      localPayload: localRun,
+      remotePayload: remoteRun,
+    }])
+  })
+
+  it('resolves an AnalysisRun conflict by keeping the remote immutable snapshot', async () => {
+    const source = profile('resolve-analysis-remote-source-bike', 'Analysis source')
+    const localRun = makeRun('resolve-analysis-remote-run', source)
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: source, revision: 2, savedAt: '2026-12-23T07:00:00.000Z' }],
+      [],
+      '2026-12-23T07:01:00.000Z',
+    )
+    await repository.createAnalysisRun(localRun, accountA)
+    const create = (await repository.listOutbox(accountA)).find((item) =>
+      item.entityType === 'analysis-run' && item.action === 'create',
+    )
+    if (!create) throw new Error('Expected the initial AnalysisRun create operation.')
+    await repository.acknowledgeAnalysisRunCreate(accountA, create.operationId)
+
+    const remoteRun = { ...localRun, name: 'Keep remote immutable snapshot' }
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: source, revision: 2, savedAt: '2026-12-23T07:00:00.000Z' }],
+      [{ run: remoteRun, savedAt: '2026-12-24T07:00:00.000Z' }],
+      '2026-12-24T07:01:00.000Z',
+    )
+    const [conflict] = await repository.listConflicts(accountA)
+
+    const resolved = await repository.resolveConflict(accountA, conflict.conflictId, 'keep-remote')
+
+    expect(resolved).toEqual({ action: 'keep-remote', resultingEntityId: localRun.id })
+    expect(await repository.getAnalysisRun(accountA, localRun.id)).toMatchObject({
+      run: remoteRun,
+      sync: { state: 'synced' },
+    })
+    expect(await repository.listOutbox(accountA)).toEqual([])
+    expect(await repository.listConflictHistory(accountA)).toMatchObject([{
+      resolutionState: 'resolved',
+      resolution: { action: 'keep-remote', resultingEntityId: localRun.id },
+    }])
+  })
+
+  it('does not let another account resolve a private conflict', async () => {
+    const local = profile('resolve-cross-account-conflict', 'Private local profile')
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: local, revision: 4, savedAt: '2026-12-23T08:00:00.000Z' }],
+      [],
+      '2026-12-23T08:01:00.000Z',
+    )
+    await repository.reconcileRemoteSnapshot(accountA, [], [], '2026-12-23T08:02:00.000Z')
+    const [conflict] = await repository.listConflicts(accountA)
+
+    await expect(repository.resolveConflict(accountB, conflict.conflictId, 'keep-local'))
+      .rejects.toThrow('not found')
+    expect(await repository.listConflicts(accountA)).toHaveLength(1)
+    expect(await repository.getSyncMetadata(accountA, 'bike-profile', local.id))
+      .toMatchObject({ state: 'conflict' })
+  })
+
   it('keeps another account workspace untouched by a remote snapshot pull', async () => {
     const bikeA = profile('pull-account-private-bike', 'Account A bike')
     const bikeB = profile('pull-account-private-bike', 'Account B bike')
