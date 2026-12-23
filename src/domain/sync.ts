@@ -410,6 +410,9 @@ export function validateSyncConflictRecord(
         if (resolution.action === 'keep-local-as-copy' && value.remotePayload === null) {
           issues.push(issue('resolution.action', 'A local AnalysisRun only needs a new ID when a remote copy already exists.'))
         }
+        if (resolution.action === 'keep-local' && value.remotePayload !== null) {
+          issues.push(issue('resolution.action', 'A local AnalysisRun must use a new ID when a remote immutable copy exists.'))
+        }
         if (
           (resolution.action === 'keep-local' || resolution.action === 'keep-remote') &&
           resolution.resultingEntityId !== value.entityId
