@@ -139,8 +139,28 @@ function errorSnapshot(error: unknown): SyncErrorSnapshot {
 }
 
 function isAuthenticationFailure(error: unknown): boolean {
-  return error instanceof SupabaseSessionRequiredError ||
-    (error instanceof SupabaseRestError && error.status === 401)
+  if (error instanceof SupabaseSessionRequiredError ||
+    (error instanceof SupabaseRestError && error.status === 401)) {
+    return true
+  }
+
+  // Supabase Auth can report an expired/reused refresh token as an AuthApiError
+  // with HTTP 400 rather than 401. Treat only recognizable refresh-token
+  // failures as a sign-in requirement; other 400 responses remain blocked.
+  const candidate = error as {
+    readonly name?: unknown
+    readonly status?: unknown
+    readonly code?: unknown
+    readonly message?: unknown
+  } | null
+  if (candidate?.status === 401) return true
+  const detail = [
+    candidate?.name,
+    candidate?.code,
+    candidate?.message,
+  ].filter((value): value is string => typeof value === 'string').join(' ')
+  return candidate?.status === 400 &&
+    /refresh[\\s_-]*token|invalid[\\s_-]*grant|token[\\s_-]*expired/i.test(detail)
 }
 
 function isTransientTransportFailure(error: unknown): boolean {
