@@ -50,6 +50,7 @@ export default function AccountAccessPanel({
   const [notice, setNotice] = useState('')
   const [syncMessage, setSyncMessage] = useState('')
   const [conflictRecords, setConflictRecords] = useState<readonly SyncConflictRecord[]>([])
+  const [resolvingConflictId, setResolvingConflictId] = useState<string | null>(null)
 
   const runtime = useMemo(() => {
     if (!client || !config || !authSessionProvider || !account) return null
@@ -216,6 +217,48 @@ export default function AccountAccessPanel({
     }
   }
 
+  const resolveConflict = async (
+    conflict: SyncConflictRecord,
+    choice: 'keep-local' | 'keep-remote',
+  ) => {
+    const syncAccountId = account?.id
+    if (!syncAccountId || resolvingConflictId) return
+
+    const isAnalysisRun = conflict.entityType === 'analysis-run'
+    const localCopyMessage = isAnalysisRun && choice === 'keep-local' && conflict.remotePayload !== null
+      ? 'Keeping local will preserve the remote AnalysisRun under its current ID and save your local snapshot as a separate new copy. Neither immutable snapshot will be overwritten.'
+      : isAnalysisRun && choice === 'keep-local'
+        ? 'No remote AnalysisRun copy was found. Keeping local will queue the existing immutable snapshot for upload under its current ID.'
+        : choice === 'keep-remote'
+          ? 'This replaces the current device copy with the saved remote version. The original conflict and both snapshots remain in conflict history.'
+          : 'Your current local Bike Profile will be queued against the latest observed remote revision. The existing remote copy will not be overwritten unless its revision still matches.'
+
+    if (!window.confirm(localCopyMessage + '\n\nContinue?')) return
+
+    setResolvingConflictId(conflict.conflictId)
+    setError('')
+    setSyncMessage('')
+    try {
+      const result = await workspace.resolveConflict(syncAccountId, conflict.conflictId, choice)
+      const unresolved = await workspace.listConflicts(syncAccountId)
+      if (activeAccountIdRef.current !== syncAccountId) return
+      setConflictRecords(unresolved)
+      const message = result.action === 'keep-local-as-copy'
+        ? 'Local AnalysisRun preserved as a new copy: ' + result.resultingEntityId
+        : result.action === 'keep-local'
+          ? 'Local version retained and queued for sync.'
+          : 'Remote version adopted on this device.'
+      setSyncMessage(message)
+      onSyncComplete()
+    } catch (reason) {
+      if (activeAccountIdRef.current === syncAccountId) {
+        setError(reason instanceof Error ? reason.message : 'Unable to resolve the sync conflict.')
+      }
+    } finally {
+      setResolvingConflictId(null)
+    }
+  }
+
   const syncNow = async () => {
     const syncAccountId = account?.id
     if (!runtime || !syncAccountId || syncBusy) return
@@ -297,16 +340,31 @@ export default function AccountAccessPanel({
                     <span>{conflict.entityType === 'bike-profile' ? 'Bike Profile' : 'AnalysisRun'} · {conflict.entityId}</span>
                     <small>{conflict.reason}</small>
                     <div className="account-conflict-actions">
-                      <button type="button" onClick={() => exportConflictPayload(conflict, 'local')}>
+                      <button type="button" disabled={resolvingConflictId !== null || syncBusy}
+                        onClick={() => exportConflictPayload(conflict, 'local')}>
                         Export local JSON
                       </button>
                       {conflict.remotePayload !== null && (
-                        <button type="button" onClick={() => exportConflictPayload(conflict, 'remote')}>
+                        <button type="button" disabled={resolvingConflictId !== null || syncBusy}
+                          onClick={() => exportConflictPayload(conflict, 'remote')}>
                           Export remote JSON
                         </button>
                       )}
                       {conflict.remotePayload === null && (
-                        <small>Remote copy was missing; only the preserved local version is available.</small>
+                        <small>Remote copy was not available in this pull. Only the preserved local version can be selected.</small>
+                      )}
+                      <button type="button" disabled={resolvingConflictId !== null || syncBusy}
+                        onClick={() => void resolveConflict(conflict, 'keep-local')}>
+                        {resolvingConflictId === conflict.conflictId ? 'Resolving…' :
+                          conflict.entityType === 'analysis-run' && conflict.remotePayload !== null
+                            ? 'Keep local as new copy'
+                            : 'Keep local'}
+                      </button>
+                      {conflict.remotePayload !== null && (
+                        <button type="button" disabled={resolvingConflictId !== null || syncBusy}
+                          onClick={() => void resolveConflict(conflict, 'keep-remote')}>
+                          Keep remote
+                        </button>
                       )}
                     </div>
                   </div>
