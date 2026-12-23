@@ -45,6 +45,10 @@ interface BikeFormState {
   wheelbaseMm: string
   chainstayLengthMm: string
   bbDropMm: string
+  bbHeightMm: string
+  seatTubeLengthMm: string
+  effectiveTopTubeLengthMm: string
+  frontCentreMm: string
 }
 
 const emptyBikeForm: BikeFormState = {
@@ -62,6 +66,10 @@ const emptyBikeForm: BikeFormState = {
   wheelbaseMm: '',
   chainstayLengthMm: '',
   bbDropMm: '',
+  bbHeightMm: '',
+  seatTubeLengthMm: '',
+  effectiveTopTubeLengthMm: '',
+  frontCentreMm: '',
 }
 
 const makeId = (prefix: string) => {
@@ -87,6 +95,10 @@ const geometryFromForm = (form: BikeFormState): FrameGeometry => {
     ['wheelbaseMm', form.wheelbaseMm],
     ['chainstayLengthMm', form.chainstayLengthMm],
     ['bbDropMm', form.bbDropMm],
+    ['bbHeightMm', form.bbHeightMm],
+    ['seatTubeLengthMm', form.seatTubeLengthMm],
+    ['effectiveTopTubeLengthMm', form.effectiveTopTubeLengthMm],
+    ['frontCentreMm', form.frontCentreMm],
   ]
   mappings.forEach(([key, value]) => {
     const parsed = numberOrUndefined(value)
@@ -655,13 +667,17 @@ function BikeGarage({
           </div>
           <div className="garage-subheading"><strong>Frame geometry</strong><span>MM / DEGREES · OPTIONAL</span></div>
           <div className="garage-form-grid geometry-fields">
-            <label>Head angle · °<input type="number" step="0.1" value={form.headAngleDeg} onChange={(event) => updateForm('headAngleDeg', event.target.value)} /></label>
-            <label>Seat tube angle · °<input type="number" step="0.1" value={form.seatTubeAngleDeg} onChange={(event) => updateForm('seatTubeAngleDeg', event.target.value)} /></label>
-            <label>Reach · mm<input type="number" step="1" value={form.reachMm} onChange={(event) => updateForm('reachMm', event.target.value)} /></label>
-            <label>Stack · mm<input type="number" step="1" value={form.stackMm} onChange={(event) => updateForm('stackMm', event.target.value)} /></label>
-            <label>Wheelbase · mm<input type="number" step="1" value={form.wheelbaseMm} onChange={(event) => updateForm('wheelbaseMm', event.target.value)} /></label>
-            <label>Chainstay · mm<input type="number" step="1" value={form.chainstayLengthMm} onChange={(event) => updateForm('chainstayLengthMm', event.target.value)} /></label>
-            <label>BB drop · mm<input type="number" step="1" value={form.bbDropMm} onChange={(event) => updateForm('bbDropMm', event.target.value)} /></label>
+            {FRAME_GEOMETRY_FIELDS.map(({ key, label, unit, step }) => (
+              <label key={key}>
+                {label} · {unit}
+                <input
+                  type="number"
+                  step={step}
+                  value={form[key]}
+                  onChange={(event) => updateForm(key, event.target.value)}
+                />
+              </label>
+            ))}
           </div>
           <div className="garage-form-footer">
             <span>Geometry entered here is marked as user input / unverified.</span>
