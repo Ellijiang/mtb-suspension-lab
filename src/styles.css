@@ -317,3 +317,10 @@ h1 em{font-style:normal;color:#84958a}
 .account-conflict-item{display:grid;gap:4px;padding:8px 0;border-top:1px solid #eee5d8}
 .account-conflict-item span{color:#716048;font-size:9px;font-weight:600}
 .account-conflict-item small,.account-conflicts>small{color:#948772;font-size:8px;line-height:1.5}
+
+.garage-delete-confirmation{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:13px;padding:14px 15px;border:1px solid #ecd8d4;border-radius:4px;background:#fbf5f2}
+.garage-delete-confirmation>div:first-child{min-width:0;flex:1}
+.garage-delete-confirmation strong{color:#82534d;font-size:11px}
+.garage-delete-confirmation p{margin:5px 0 0;color:#8f716b;font-size:10px;line-height:1.6}
+.garage-delete-actions{display:flex;flex-wrap:wrap;gap:7px}
+@media(max-width:560px){.garage-delete-confirmation{align-items:stretch;flex-direction:column}.garage-delete-actions{justify-content:flex-end}}

@@ -197,6 +197,7 @@ function BikeGarage({
   const [geometryEditForm, setGeometryEditForm] = useState<FrameGeometryEditForm>(
     () => geometryEditFormFromSize({}),
   )
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
 
   const selectedRecord = records.find((record) => record.profile.id === selectedId) ?? null
 
@@ -247,6 +248,7 @@ function BikeGarage({
 
   useEffect(() => {
     setEditingFrameSizeId(null)
+    setConfirmDeleteOpen(false)
     if (!selectedRecord) {
       setEditName('')
       setEditManufacturer('')
@@ -539,6 +541,7 @@ function BikeGarage({
     try {
       await repository.delete(selectedRecord.profile.id, selectedRecord.revision)
       await refreshProfiles()
+      setConfirmDeleteOpen(false)
       setStatus('PROFILE DELETED')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to delete this profile.')
@@ -554,10 +557,18 @@ function BikeGarage({
       const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
+      const safeName = selectedRecord.profile.name
+        .normalize('NFC')
+        .replace(/[<>:"/\\|?*\\u0000-\\u001F]/g, '-')
+        .replace(/\\s+/g, ' ')
+        .trim()
+        .replace(/[. ]+$/g, '') || 'bike-profile'
       link.href = url
-      link.download = (selectedRecord.profile.name || 'bike-profile') + '.json'
+      link.download = safeName + '.json'
+      document.body.appendChild(link)
       link.click()
-      URL.revokeObjectURL(url)
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
       setStatus('JSON EXPORTED')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to export this profile.')
@@ -807,8 +818,43 @@ function BikeGarage({
 
                 <div className="garage-actions">
                   <button className="garage-secondary-button" onClick={exportSelected}>Export JSON</button>
-                  <button className="garage-danger-button" disabled={busy} onClick={deleteSelected}>Delete profile</button>
+                  <button
+                    className="garage-danger-button"
+                    disabled={busy}
+                    onClick={() => setConfirmDeleteOpen(true)}
+                  >Delete profile</button>
                 </div>
+                {confirmDeleteOpen && (
+                  <div
+                    className="garage-delete-confirmation"
+                    role="alertdialog"
+                    aria-labelledby="garage-delete-title"
+                    aria-describedby="garage-delete-description"
+                  >
+                    <div>
+                      <strong id="garage-delete-title">Delete {selectedRecord.profile.name}?</strong>
+                      <p id="garage-delete-description">
+                        {storageMode === 'account'
+                          ? 'The local account copy will be removed and its deletion will be queued for account sync.'
+                          : 'This bike profile will be removed from this browser. Export a JSON backup first if you need one.'}
+                      </p>
+                    </div>
+                    <div className="garage-delete-actions">
+                      <button
+                        type="button"
+                        className="garage-secondary-button"
+                        disabled={busy}
+                        onClick={() => setConfirmDeleteOpen(false)}
+                      >Cancel</button>
+                      <button
+                        type="button"
+                        className="garage-danger-button"
+                        disabled={busy}
+                        onClick={() => void deleteSelected()}
+                      >{busy ? 'Deleting…' : 'Delete bike profile'}</button>
+                    </div>
+                  </div>
+                )}
               </>
             ) : (
               <div className="garage-empty garage-empty-detail"><strong>Choose a bike profile</strong><span>Select a bike from the library, create a new one, or import a JSON file.</span></div>

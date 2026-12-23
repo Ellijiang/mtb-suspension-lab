@@ -214,3 +214,25 @@ test('edits an existing suspension model in place instead of creating a duplicat
   await expect(configurationRows.first()).toContainText('70 mm stroke')
   await expect(page.getByText(/Previous AnalysisRun snapshots remain unchanged/)).toBeVisible()
 })
+
+
+test('requires confirmation before deleting a bike profile', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Bike Garage' }).click()
+  await page.getByRole('button', { name: /Add a bike/ }).click()
+  await page.getByLabel('Profile name *').fill('Delete confirmation test bike')
+  await page.getByLabel('First frame size *').fill('M')
+  await page.getByRole('button', { name: 'Create bike profile' }).click()
+
+  const bikeCard = page.getByRole('button', { name: /Delete confirmation test bike/ })
+  await expect(bikeCard).toBeVisible()
+  await page.getByRole('button', { name: 'Delete profile' }).click()
+  const confirmation = page.getByRole('alertdialog')
+  await expect(confirmation.getByText('Delete Delete confirmation test bike?')).toBeVisible()
+  await confirmation.getByRole('button', { name: 'Cancel' }).click()
+  await expect(bikeCard).toBeVisible()
+
+  await page.getByRole('button', { name: 'Delete profile' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete bike profile' }).click()
+  await expect(page.getByText('No bike profiles yet. Create one above or import a JSON profile.')).toBeVisible()
+})
