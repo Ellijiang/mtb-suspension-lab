@@ -157,6 +157,51 @@ describe('account-scoped sync contracts', () => {
     }).valid).toBe(false)
   })
 
+  it('allows a validated Bike Profile merge record but never an AnalysisRun merge record', () => {
+    const profileConflict = {
+      documentType: 'mtb-suspension-lab/sync-conflict',
+      schemaVersion: 1,
+      conflictId: 'profile-merge-contract',
+      accountId: accountA,
+      entityType: 'bike-profile',
+      entityId: syntheticSinglePivotProfile.id,
+      operationId: 'profile-merge-operation',
+      detectedAt: timestamp,
+      baseRemoteRevision: 2,
+      observedRemoteRevision: 3,
+      localPayload: syntheticSinglePivotProfile,
+      remotePayload: { ...syntheticSinglePivotProfile, name: 'Remote profile' },
+      reason: 'Two profile copies differ.',
+      resolutionState: 'resolved',
+      resolution: {
+        action: 'merge',
+        resolvedAt: timestamp,
+        resultingEntityId: syntheticSinglePivotProfile.id,
+      },
+    }
+    expect(validateSyncConflictRecord(profileConflict).valid).toBe(true)
+    expect(validateSyncConflictRecord({
+      ...profileConflict,
+      remotePayload: null,
+    }).valid).toBe(false)
+
+    const run = makeRun('analysis-merge-forbidden')
+    const analysisConflict = {
+      ...profileConflict,
+      conflictId: 'analysis-merge-forbidden-conflict',
+      entityType: 'analysis-run',
+      entityId: run.id,
+      localPayload: run,
+      remotePayload: { ...run, name: 'Remote immutable run' },
+      resolution: {
+        action: 'merge',
+        resolvedAt: timestamp,
+        resultingEntityId: run.id,
+      },
+    }
+    expect(validateSyncConflictRecord(analysisConflict).valid).toBe(false)
+  })
+
   it('requires a new ID when preserving a local AnalysisRun alongside an immutable remote copy', () => {
     const run = makeRun('analysis-resolution-contract')
     const base = {
