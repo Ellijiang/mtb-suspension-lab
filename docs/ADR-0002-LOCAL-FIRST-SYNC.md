@@ -1,6 +1,6 @@
 # ADR-0002 — Local-first synchronization for private Bike Garage
 
-**Status:** Adopted; account-scoped local persistence, explicit manual push/pull sync and user-facing conflict resolution are implemented on the development branch. Hosted production enablement remains open.  
+**Status:** Adopted; account-scoped local persistence, explicit manual push/pull sync, user-facing conflict resolution, same-origin multi-tab sync serialization, ambiguous-commit recovery and IndexedDB upgrade lifecycle handling are implemented and Chromium/local-Supabase CI-verified. Hosted production enablement remains open.  
 **Date:** 2026-12-23  
 **Scope:** 0.8.0 account-backed Bike Garage and AnalysisRun history.  
 **Depends on:** ADR-0001 and the local Supabase database/Auth/PostgREST proof of concept.
@@ -120,6 +120,42 @@ The account panel is wired to the official Supabase JavaScript client when the b
 The official SDK handles token refresh. The coordinator obtains a current session for the pull and refreshes/checks account identity between pushed operations. No service-role or admin credential is accepted in browser variables.
 
 **Deployment boundary:** no hosted Supabase project is configured in the public Pages preview. The real Auth UI and sync path are available in a configured local/development environment, and CI tests the local Supabase CLI stack. Hosted signup, hosted RLS/Data API permissions, account recovery and target-network behavior remain unverified.
+
+## Cross-tab coordination and IndexedDB schema lifecycle
+
+### Application sync mutex
+
+`Sync now` is serialized across same-origin browser tabs with the Web Locks API.
+
+- The lock name is `mtb-suspension-lab:account-sync:v1`; it is a single origin-wide exclusive lock, deliberately not one lock per account.
+- It covers the complete coordinator run: remote pull, local reconciliation, and outbox push. Locking only the POST phase would still permit duplicate pulls/reconciliation races.
+- `ifAvailable: true` makes a second tab receive a typed busy result rather than queueing another sync run or issuing a second write.
+- The lock is independent of Supabase Auth's own session-refresh coordination. Do not restore the deprecated Supabase Auth custom `lock` option; Auth state propagation remains the responsibility of the official SDK.
+- Existing account/session identity checks remain mandatory after lock acquisition and before each operation/request. The global lock prevents two coordinators from racing; it does not replace authorization or account pinning.
+- A browser without Web Locks fails closed for cloud Sync now and keeps local editing/storage available. No uncoordinated fallback is allowed.
+
+CI uses two pages in the same Playwright BrowserContext. The test holds Tab A's profile POST, requests Sync now in Tab B, verifies that Tab B gets the busy response and emits no second profile write, then releases Tab A and confirms one acknowledged outbox operation.
+
+### Ambiguous remote commit
+
+An HTTP request can be committed by PostgREST while the response never reaches the page. The durable outbox must remain the source of retry truth.
+
+A browser E2E intercepts the request with `route.fetch()`, allows PostgREST to return HTTP 201, then aborts the response back to the application. The browser is closed and reopened, the operation retries after its normal bounded backoff, the coordinator detects the identical remote profile and acknowledges the original outbox operation. Acceptance requires exactly one remote row, no unresolved conflict and no lost local payload.
+
+### IndexedDB upgrade lifecycle
+
+- An IndexedDB `blocked` event is informational, not terminal. The open request remains alive and can succeed after the old connection closes.
+- Existing connections handle `versionchange` by emitting an application event and closing. This allows the newer tab's upgrade to proceed.
+- An older repository is invalidated and refuses further operations with `WorkspaceDatabaseVersionChangedError`; it must not transparently open a newer schema with stale in-memory application code.
+- The old tab receives a visible refresh-required notice. The user can reload into the new application/database schema.
+- Failed open promises are evicted from the repository cache so a subsequent open can retry.
+- Unit and browser tests verify blocked-then-success, existing Bike Profile/outbox preservation, old-tab refusal/notice and version bump.
+
+### Verified evidence and limits
+
+Run [#586](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51312061343) on `c02d3043d28dd878c0471f9a9491b5b4cddb2b12` passed 215 unit tests, 17 standard Chromium E2E, 7 authenticated Chromium E2E, two pgTAP files / 36 assertions and one local Auth/PostgREST dual-account integration test. The authenticated tests include same-origin multi-tab locking, cross-tab account switching/partition isolation, lost-response recovery, graceful persistent-profile close/relaunch and IndexedDB upgrade notice.
+
+This is disposable local Supabase + Chromium evidence. It does not prove hosted Supabase behavior, physical iOS Safari or Firefox/WebKit compatibility, forced process termination, OS crash, power loss, disk corruption or production backups. The app still performs only user-triggered sync; no background sync or Realtime is enabled.
 
 ## Automatic sync and Realtime decision
 
