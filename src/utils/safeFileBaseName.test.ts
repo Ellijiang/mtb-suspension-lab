@@ -11,7 +11,7 @@ describe('safeFileBaseName', () => {
   })
 
   it('replaces path separators, reserved punctuation and control characters', () => {
-    expect(safeFileBaseName('A/B\\C:?*|name\nnext', 'fallback')).toBe('A-B-C---name-next')
+    expect(safeFileBaseName('A/B\\C:?*|name\nnext', 'fallback')).toBe('A-B-C----name-next')
   })
 
   it('uses a fallback for empty or punctuation-only names', () => {
