@@ -6,13 +6,11 @@ on:
   pull_request:
     branches: [main]
 
-# Only the newest repository CI run should own the shared local Docker/Supabase ports.
-concurrency:
-  group: mtb-suspension-lab-ci
-  cancel-in-progress: true
-
 jobs:
   verify:
+    concurrency:
+      group: verify-${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -107,3 +105,6 @@ jobs:
           VITE_SUPABASE_URL: ${{ steps.supabase.outputs.api_url }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ steps.supabase.outputs.publishable_key }}
           VITE_GIT_COMMIT_SHA: ${{ github.sha }}
+      - name: Stop local Supabase stack and release Docker resources
+        if: always()
+        run: supabase stop --no-backup || true
