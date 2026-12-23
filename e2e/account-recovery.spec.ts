@@ -91,7 +91,7 @@ async function listChromiumProfileProcesses(userDataDirectory: string): Promise<
   const matching: ChromiumProfileProcess[] = []
 
   await Promise.all(entries.map(async (entry) => {
-    if (!entry.isDirectory() || !/^\\d+$/.test(entry.name)) return
+    if (!entry.isDirectory() || !/^\d+$/.test(entry.name)) return
 
     try {
       const commandLine = await readFile(join('/proc', entry.name, 'cmdline'), 'utf8')
