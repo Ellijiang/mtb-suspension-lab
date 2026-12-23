@@ -184,12 +184,9 @@ function BikeGarage({
   const [form, setForm] = useState<BikeFormState>(emptyBikeForm)
   const [createOpen, setCreateOpen] = useState(false)
   const [newSizeLabel, setNewSizeLabel] = useState('L')
-  const [newSizeGeometry, setNewSizeGeometry] = useState({
-    headAngleDeg: '',
-    reachMm: '',
-    stackMm: '',
-    chainstayLengthMm: '',
-  })
+  const [newSizeGeometry, setNewSizeGeometry] = useState<FrameGeometryEditForm>(
+    () => geometryEditFormFromSize({}),
+  )
   const [editName, setEditName] = useState('')
   const [editManufacturer, setEditManufacturer] = useState('')
   const [editModel, setEditModel] = useState('')
@@ -403,16 +400,7 @@ function BikeGarage({
       const now = new Date().toISOString()
       const coordinateSystemId = makeId('coords')
       const frameSizeId = makeId('size')
-      const geometry: FrameGeometry = {
-        ...(numberOrUndefined(newSizeGeometry.headAngleDeg) !== undefined
-          ? { headAngleDeg: numberOrUndefined(newSizeGeometry.headAngleDeg) } : {}),
-        ...(numberOrUndefined(newSizeGeometry.reachMm) !== undefined
-          ? { reachMm: numberOrUndefined(newSizeGeometry.reachMm) } : {}),
-        ...(numberOrUndefined(newSizeGeometry.stackMm) !== undefined
-          ? { stackMm: numberOrUndefined(newSizeGeometry.stackMm) } : {}),
-        ...(numberOrUndefined(newSizeGeometry.chainstayLengthMm) !== undefined
-          ? { chainstayLengthMm: numberOrUndefined(newSizeGeometry.chainstayLengthMm) } : {}),
-      }
+      const geometry: FrameGeometry = geometryFromEditForm(newSizeGeometry)
       const newSize: FrameSize = {
         id: frameSizeId,
         label: newSizeLabel.trim(),
@@ -443,12 +431,7 @@ function BikeGarage({
       await repository.save(updated, selectedRecord.revision)
       await refreshProfiles(updated.id)
       setNewSizeLabel('')
-      setNewSizeGeometry({
-        headAngleDeg: '',
-        reachMm: '',
-        stackMm: '',
-        chainstayLengthMm: '',
-      })
+      setNewSizeGeometry(geometryEditFormFromSize({}))
       setStatus('FRAME SIZE ADDED')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to add this frame size.')
@@ -815,10 +798,20 @@ function BikeGarage({
                   <div className="garage-subheading"><strong>Add another frame size</strong><span>NEW COORDINATE SYSTEM</span></div>
                   <div className="garage-form-grid geometry-fields">
                     <label>Size label *<input required value={newSizeLabel} onChange={(event) => setNewSizeLabel(event.target.value)} placeholder="e.g. XL" /></label>
-                    <label>Head angle · °<input type="number" step="0.1" value={newSizeGeometry.headAngleDeg} onChange={(event) => setNewSizeGeometry((current) => ({ ...current, headAngleDeg: event.target.value }))} /></label>
-                    <label>Reach · mm<input type="number" step="1" value={newSizeGeometry.reachMm} onChange={(event) => setNewSizeGeometry((current) => ({ ...current, reachMm: event.target.value }))} /></label>
-                    <label>Stack · mm<input type="number" step="1" value={newSizeGeometry.stackMm} onChange={(event) => setNewSizeGeometry((current) => ({ ...current, stackMm: event.target.value }))} /></label>
-                    <label>Chainstay · mm<input type="number" step="1" value={newSizeGeometry.chainstayLengthMm} onChange={(event) => setNewSizeGeometry((current) => ({ ...current, chainstayLengthMm: event.target.value }))} /></label>
+                    {FRAME_GEOMETRY_FIELDS.map(({ key, label, unit, step }) => (
+                      <label key={key}>
+                        {label} · {unit}
+                        <input
+                          type="number"
+                          step={step}
+                          value={newSizeGeometry[key]}
+                          onChange={(event) => setNewSizeGeometry((current) => ({
+                            ...current,
+                            [key]: event.target.value,
+                          }))}
+                        />
+                      </label>
+                    ))}
                   </div>
                   <div className="garage-form-footer">
                     <span>Each size gets its own frame-side coordinate system.</span>
