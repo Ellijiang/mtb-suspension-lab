@@ -615,7 +615,7 @@ describe('AccountSyncCoordinator', () => {
     expect((await repository.getBikeProfile(accountA, bikeId))?.profile).toEqual(merge.profile)
     expect((await repository.getSyncMetadata(accountA, 'bike-profile', bikeId))?.state)
       .toBe('conflict')
-    expect(await repository.listConflicts(accountA)).toMatchObject([{
+    expect(await repository.listConflictHistory(accountA)).toMatchObject([{
       conflictId: originalConflict.conflictId,
       resolutionState: 'resolved',
       resolution: { action: 'merge', resultingEntityId: bikeId },
@@ -627,6 +627,11 @@ describe('AccountSyncCoordinator', () => {
       localPayload: merge.profile,
       remotePayload: newerRemote,
       resolutionState: 'unresolved',
+    }])
+    expect(await repository.listConflicts(accountA)).toMatchObject([{
+      entityId: bikeId,
+      resolutionState: 'unresolved',
+      observedRemoteRevision: 5,
     }])
     expect(await repository.listOutbox(accountA)).toHaveLength(1)
   })
