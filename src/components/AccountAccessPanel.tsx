@@ -5,6 +5,11 @@ import { createSupabaseAccountSyncRuntime } from '../storage/createSupabaseAccou
 import { IndexedDbAccountWorkspaceRepository } from '../storage/indexedDbAccountWorkspaceRepository'
 import { SupabaseAuthSessionProvider } from '../storage/supabaseRestClient'
 import type { SyncConflictRecord } from '../domain/sync'
+import type { BikeProfileDocument } from '../domain/bikeProfile'
+import {
+  collectBikeProfileConflictDifferences,
+  mergeBikeProfileConflict,
+} from '../domain/bikeProfileConflictMerge'
 import { exportSyncConflictPayload, type SyncConflictPayloadSide } from '../domain/syncConflictExport'
 import {
   getSupabaseBrowserClient,
@@ -28,6 +33,16 @@ function sessionSummary(session: Session | null): { readonly id: string; readonl
   return { id: session.user.id, email: session.user.email ?? null }
 }
 
+function conflictValueSummary(present: boolean, value: unknown): string {
+  if (!present) return '(not present)'
+  if (value === null) return 'null'
+  if (typeof value === 'string') return value.length > 100 ? value.slice(0, 97) + '…' : value
+  const serialized = JSON.stringify(value)
+  if (serialized === undefined) return '(undefined)'
+  return serialized.length > 100 ? serialized.slice(0, 97) + '…' : serialized
+}
+
+
 export default function AccountAccessPanel({
   workspace,
   onAccountChange,
@@ -50,7 +65,10 @@ export default function AccountAccessPanel({
   const [notice, setNotice] = useState('')
   const [syncMessage, setSyncMessage] = useState('')
   const [conflictRecords, setConflictRecords] = useState<readonly SyncConflictRecord[]>([])
+  const [conflictHistoryRecords, setConflictHistoryRecords] = useState<readonly SyncConflictRecord[]>([])
   const [resolvingConflictId, setResolvingConflictId] = useState<string | null>(null)
+  const [mergeConflictId, setMergeConflictId] = useState<string | null>(null)
+  const [mergeSelections, setMergeSelections] = useState<Record<string, Record<string, 'local' | 'remote'>>>({})
 
   const runtime = useMemo(() => {
     if (!client || !config || !authSessionProvider || !account) return null
@@ -79,6 +97,9 @@ export default function AccountAccessPanel({
       if (activeAccountIdRef.current !== nextAccountId) {
         activeAccountIdRef.current = nextAccountId
         setConflictRecords([])
+        setConflictHistoryRecords([])
+        setMergeConflictId(null)
+        setMergeSelections({})
         setSyncMessage('')
       }
       setAccount(next)
@@ -123,11 +144,17 @@ export default function AccountAccessPanel({
     const syncAccountId = account?.id
     if (!syncAccountId) {
       setConflictRecords([])
+      setConflictHistoryRecords([])
       return () => { active = false }
     }
-    void workspace.listConflicts(syncAccountId)
-      .then((records) => {
-        if (active) setConflictRecords(records)
+    void Promise.all([
+      workspace.listConflicts(syncAccountId),
+      workspace.listConflictHistory(syncAccountId),
+    ])
+      .then(([unresolved, history]) => {
+        if (!active) return
+        setConflictRecords(unresolved)
+        setConflictHistoryRecords(history)
       })
       .catch((reason: unknown) => {
         if (active) {
@@ -219,35 +246,45 @@ export default function AccountAccessPanel({
 
   const resolveConflict = async (
     conflict: SyncConflictRecord,
-    choice: 'keep-local' | 'keep-remote',
+    choice: 'keep-local' | 'keep-remote' | 'merge',
+    mergedProfile?: BikeProfileDocument,
   ) => {
     const syncAccountId = account?.id
     if (!syncAccountId || resolvingConflictId) return
 
     const isAnalysisRun = conflict.entityType === 'analysis-run'
-    const localCopyMessage = isAnalysisRun && choice === 'keep-local' && conflict.remotePayload !== null
-      ? 'Keeping local will preserve the remote AnalysisRun under its current ID and save your local snapshot as a separate new copy. Neither immutable snapshot will be overwritten.'
-      : isAnalysisRun && choice === 'keep-local'
-        ? 'No remote AnalysisRun copy was found. Keeping local will queue the existing immutable snapshot for upload under its current ID.'
-        : choice === 'keep-remote'
-          ? 'This replaces the current device copy with the saved remote version. The original conflict and both snapshots remain in conflict history.'
-          : 'Your current local Bike Profile will be queued against the latest observed remote revision. The existing remote copy will not be overwritten unless its revision still matches.'
+    const confirmation = choice === 'merge'
+      ? 'The selected local and remote fields will be combined, the full Bike Profile will be validated, and a new revision-checked upload will be queued. If validation fails, nothing will be saved.'
+      : isAnalysisRun && choice === 'keep-local' && conflict.remotePayload !== null
+        ? 'Keeping local will preserve the remote AnalysisRun under its current ID and save your local snapshot as a separate new copy. Neither immutable snapshot will be overwritten.'
+        : isAnalysisRun && choice === 'keep-local'
+          ? 'No remote AnalysisRun copy was found. Keeping local will queue the existing immutable snapshot for upload under its current ID.'
+          : choice === 'keep-remote'
+            ? 'This replaces the current device copy with the saved remote version. The original conflict and both snapshots remain in conflict history.'
+            : 'Your current local Bike Profile will be queued against the latest observed remote revision. The existing remote copy will not be overwritten unless its revision still matches.'
 
-    if (!window.confirm(localCopyMessage + '\n\nContinue?')) return
+    if (!window.confirm(confirmation + '\n\nContinue?')) return
 
     setResolvingConflictId(conflict.conflictId)
     setError('')
     setSyncMessage('')
     try {
-      const result = await workspace.resolveConflict(syncAccountId, conflict.conflictId, choice)
-      const unresolved = await workspace.listConflicts(syncAccountId)
+      const result = await workspace.resolveConflict(syncAccountId, conflict.conflictId, choice, mergedProfile)
+      const [unresolved, history] = await Promise.all([
+        workspace.listConflicts(syncAccountId),
+        workspace.listConflictHistory(syncAccountId),
+      ])
       if (activeAccountIdRef.current !== syncAccountId) return
       setConflictRecords(unresolved)
+      setConflictHistoryRecords(history)
+      setMergeConflictId(null)
       const message = result.action === 'keep-local-as-copy'
         ? 'Local AnalysisRun preserved as a new copy: ' + result.resultingEntityId
-        : result.action === 'keep-local'
-          ? 'Local version retained and queued for sync.'
-          : 'Remote version adopted on this device.'
+        : result.action === 'merge'
+          ? 'Merged Bike Profile validated and queued for sync.'
+          : result.action === 'keep-local'
+            ? 'Local version retained and queued for sync.'
+            : 'Remote version adopted on this device.'
       setSyncMessage(message)
       onSyncComplete()
     } catch (reason) {
@@ -257,6 +294,37 @@ export default function AccountAccessPanel({
     } finally {
       setResolvingConflictId(null)
     }
+  }
+
+  const applyConflictMerge = (conflict: SyncConflictRecord) => {
+    if (conflict.entityType !== 'bike-profile' || conflict.remotePayload === null) return
+    const selections = mergeSelections[conflict.conflictId] ?? {}
+    const merged = mergeBikeProfileConflict(
+      conflict.localPayload as BikeProfileDocument,
+      conflict.remotePayload as BikeProfileDocument,
+      selections,
+      new Date().toISOString(),
+    )
+    if (!merged.ok) {
+      setError(merged.issues.map((item) => item.path + ': ' + item.message).join(' · '))
+      return
+    }
+    void resolveConflict(conflict, 'merge', merged.profile)
+  }
+
+  const updateMergeSelection = (
+    conflictId: string,
+    pointer: string,
+    side: 'local' | 'remote',
+  ) => {
+    setMergeSelections((current) => ({
+      ...current,
+      [conflictId]: {
+        ...(current[conflictId] ?? {}),
+        [pointer]: side,
+      },
+    }))
+    setError('')
   }
 
   const syncNow = async () => {
@@ -281,9 +349,13 @@ export default function AccountAccessPanel({
       if (result.transientFailures > 0) parts.push(String(result.transientFailures) + ' temporary failures')
       if (result.authenticationRequired) parts.push('Sign in again to continue')
       if (result.pendingRemaining > 0) parts.push(String(result.pendingRemaining) + ' pending items remain')
-      const unresolved = await workspace.listConflicts(syncAccountId)
+      const [unresolved, history] = await Promise.all([
+        workspace.listConflicts(syncAccountId),
+        workspace.listConflictHistory(syncAccountId),
+      ])
       if (activeAccountIdRef.current !== syncAccountId) return
       setConflictRecords(unresolved)
+      setConflictHistoryRecords(history)
       if (unresolved.length > 0) parts.push(String(unresolved.length) + ' unresolved conflicts saved locally')
       setSyncMessage(parts.join(' · '))
       onSyncComplete()
@@ -327,7 +399,7 @@ export default function AccountAccessPanel({
               </div>
             </div>
             <p className="account-hint">Your private Bike Garage is stored in a separate account partition on this device. Changes are queued locally until you sync.</p>
-            <button type="button" className="account-primary" disabled={syncBusy || busy} onClick={() => void syncNow()}>
+            <button type="button" className="account-primary" disabled={syncBusy || busy || resolvingConflictId !== null} onClick={() => void syncNow()}>
               {syncBusy ? 'Syncing…' : 'Sync now'}
             </button>
             {syncMessage && <p className="account-sync-message" role="status">{syncMessage}</p>}
@@ -335,44 +407,114 @@ export default function AccountAccessPanel({
               <div className="account-conflicts">
                 <strong>{conflictRecords.length} unresolved sync {conflictRecords.length === 1 ? 'conflict' : 'conflicts'}</strong>
                 <p>Local copies are preserved. Automatic overwrites are blocked until each conflict is reviewed.</p>
-                {conflictRecords.slice(0, 5).map((conflict) => (
-                  <div className="account-conflict-item" key={conflict.conflictId}>
-                    <span>{conflict.entityType === 'bike-profile' ? 'Bike Profile' : 'AnalysisRun'} · {conflict.entityId}</span>
-                    <small>{conflict.reason}</small>
+                {conflictRecords.slice(0, 5).map((conflict) => {
+                  const canMerge = conflict.entityType === 'bike-profile' && conflict.remotePayload !== null
+                  const differences = canMerge
+                    ? collectBikeProfileConflictDifferences(
+                      conflict.localPayload as BikeProfileDocument,
+                      conflict.remotePayload as BikeProfileDocument,
+                    )
+                    : []
+                  const selections = mergeSelections[conflict.conflictId] ?? {}
+                  const allFieldsSelected = differences.length > 0 &&
+                    differences.every((difference) => selections[difference.pointer] === 'local' ||
+                      selections[difference.pointer] === 'remote')
+                  return (
+                    <div className="account-conflict-item" key={conflict.conflictId}>
+                      <span>{conflict.entityType === 'bike-profile' ? 'Bike Profile' : 'AnalysisRun'} · {conflict.entityId}</span>
+                      <small>{conflict.reason}</small>
+                      <small>Base remote revision: {conflict.baseRemoteRevision ?? 'none'} · Observed remote revision: {conflict.observedRemoteRevision ?? 'none'}</small>
+                      <div className="account-conflict-actions">
+                        <button type="button" disabled={resolvingConflictId !== null || syncBusy}
+                          onClick={() => exportConflictPayload(conflict, 'local')}>
+                          Export local JSON
+                        </button>
+                        {conflict.remotePayload !== null && (
+                          <button type="button" disabled={resolvingConflictId !== null || syncBusy}
+                            onClick={() => exportConflictPayload(conflict, 'remote')}>
+                            Export remote JSON
+                          </button>
+                        )}
+                        {conflict.remotePayload === null && (
+                          <small>Remote copy was not available in this pull. Only the preserved local version can be selected.</small>
+                        )}
+                        <button type="button" disabled={resolvingConflictId !== null || syncBusy}
+                          onClick={() => void resolveConflict(conflict, 'keep-local')}>
+                          {resolvingConflictId === conflict.conflictId ? 'Resolving…' :
+                            conflict.entityType === 'analysis-run' && conflict.remotePayload !== null
+                              ? 'Keep local as new copy'
+                              : 'Keep local'}
+                        </button>
+                        {conflict.remotePayload !== null && (
+                          <button type="button" disabled={resolvingConflictId !== null || syncBusy}
+                            onClick={() => void resolveConflict(conflict, 'keep-remote')}>
+                            Keep remote
+                          </button>
+                        )}
+                        {canMerge && (
+                          <button type="button" disabled={resolvingConflictId !== null || syncBusy}
+                            onClick={() => setMergeConflictId(
+                              mergeConflictId === conflict.conflictId ? null : conflict.conflictId,
+                            )}>
+                            {mergeConflictId === conflict.conflictId ? 'Close field merge' : 'Merge fields'}
+                          </button>
+                        )}
+                      </div>
+                      {mergeConflictId === conflict.conflictId && canMerge && (
+                        <div className="account-conflict-merge">
+                          <p>Choose a local or remote value for every difference. Lists are selected as a whole to keep linked records together.</p>
+                          {differences.length === 0 ? (
+                            <small>No differing fields were found in these snapshots.</small>
+                          ) : differences.map((difference) => (
+                            <fieldset className="account-merge-field" key={difference.pointer}>
+                              <legend>{difference.label}</legend>
+                              <label className={selections[difference.pointer] === 'local' ? 'selected' : ''}>
+                                <input type="radio" name={conflict.conflictId + difference.pointer}
+                                  checked={selections[difference.pointer] === 'local'}
+                                  onChange={() => updateMergeSelection(conflict.conflictId, difference.pointer, 'local')} />
+                                <span>Local</span>
+                                <code>{conflictValueSummary(difference.localPresent, difference.localValue)}</code>
+                              </label>
+                              <label className={selections[difference.pointer] === 'remote' ? 'selected' : ''}>
+                                <input type="radio" name={conflict.conflictId + difference.pointer}
+                                  checked={selections[difference.pointer] === 'remote'}
+                                  onChange={() => updateMergeSelection(conflict.conflictId, difference.pointer, 'remote')} />
+                                <span>Remote</span>
+                                <code>{conflictValueSummary(difference.remotePresent, difference.remoteValue)}</code>
+                              </label>
+                            </fieldset>
+                          ))}
+                          <button type="button" disabled={!allFieldsSelected || resolvingConflictId !== null || syncBusy}
+                            onClick={() => applyConflictMerge(conflict)}>
+                            {resolvingConflictId === conflict.conflictId ? 'Applying merge…' : 'Apply merged Bike Profile'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+                {conflictRecords.length > 5 && <small>And {conflictRecords.length - 5} more saved conflicts.</small>}
+              </div>
+            )}
+            {conflictHistoryRecords.some((item) => item.resolutionState === 'resolved') && (
+              <details className="account-conflict-history">
+                <summary>Resolved conflict history ({conflictHistoryRecords.filter((item) => item.resolutionState === 'resolved').length})</summary>
+                {conflictHistoryRecords.filter((item) => item.resolutionState === 'resolved').slice().reverse().slice(0, 8).map((item) => (
+                  <div className="account-conflict-history-item" key={item.conflictId}>
+                    <strong>{item.entityType === 'bike-profile' ? 'Bike Profile' : 'AnalysisRun'} · {item.entityId}</strong>
+                    <small>{item.resolution?.action ?? 'Resolved'} · {item.resolution?.resolvedAt ?? item.detectedAt}</small>
+                    <small>{item.reason}</small>
                     <div className="account-conflict-actions">
-                      <button type="button" disabled={resolvingConflictId !== null || syncBusy}
-                        onClick={() => exportConflictPayload(conflict, 'local')}>
-                        Export local JSON
-                      </button>
-                      {conflict.remotePayload !== null && (
-                        <button type="button" disabled={resolvingConflictId !== null || syncBusy}
-                          onClick={() => exportConflictPayload(conflict, 'remote')}>
-                          Export remote JSON
-                        </button>
-                      )}
-                      {conflict.remotePayload === null && (
-                        <small>Remote copy was not available in this pull. Only the preserved local version can be selected.</small>
-                      )}
-                      <button type="button" disabled={resolvingConflictId !== null || syncBusy}
-                        onClick={() => void resolveConflict(conflict, 'keep-local')}>
-                        {resolvingConflictId === conflict.conflictId ? 'Resolving…' :
-                          conflict.entityType === 'analysis-run' && conflict.remotePayload !== null
-                            ? 'Keep local as new copy'
-                            : 'Keep local'}
-                      </button>
-                      {conflict.remotePayload !== null && (
-                        <button type="button" disabled={resolvingConflictId !== null || syncBusy}
-                          onClick={() => void resolveConflict(conflict, 'keep-remote')}>
-                          Keep remote
-                        </button>
+                      <button type="button" onClick={() => exportConflictPayload(item, 'local')}>Export local JSON</button>
+                      {item.remotePayload !== null && (
+                        <button type="button" onClick={() => exportConflictPayload(item, 'remote')}>Export remote JSON</button>
                       )}
                     </div>
                   </div>
                 ))}
-                {conflictRecords.length > 5 && <small>And {conflictRecords.length - 5} more saved conflicts.</small>}
-              </div>
+              </details>
             )}
-            <button type="button" className="account-secondary" disabled={busy || syncBusy} onClick={() => void signOut()}>
+            <button type="button" className="account-secondary" disabled={busy || syncBusy || resolvingConflictId !== null} onClick={() => void signOut()}>
               Sign out on this device
             </button>
           </>
