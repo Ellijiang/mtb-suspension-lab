@@ -1,3 +1,4 @@
+import { createSupabaseAuthDeadlineFetch } from './supabaseDeadlineFetch'
 import { createClient } from '@supabase/supabase-js'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -32,6 +33,9 @@ export function getSupabaseBrowserClient(
       autoRefreshToken: true,
       persistSession: true,
       detectSessionInUrl: true,
+    },
+    global: {
+      fetch: createSupabaseAuthDeadlineFetch(),
     },
   })
   browserClientConfigKey = configKey
