@@ -52,6 +52,12 @@ const numeric = (value: string): number | null => {
   return Number.isFinite(parsed) ? parsed : null
 }
 
+const analysisMetric = (value: number | null | undefined, digits = 2): string =>
+  value === null || value === undefined || !Number.isFinite(value)
+    ? '—'
+    : value.toFixed(digits)
+
+
 const makePoint = (fields: SetupFields, xKey: string, yKey: string): Point2 | null => {
   const x = numeric(fields[xKey])
   const y = numeric(fields[yKey])
@@ -635,17 +641,76 @@ function SuspensionSetupEditor({ record, analysisRepository, onSaveProfile }: Su
           {analysisHistory.length > 0 && (
             <div className="saved-analysis-history">
               <div className="garage-subheading"><strong>Analysis history</strong><span>IMMUTABLE SNAPSHOTS</span></div>
-              {analysisHistory.map(({ run }) => (
-                <div className="saved-analysis-row" key={run.id}>
-                  <div><strong>{run.name}</strong><span>{new Date(run.createdAt).toLocaleString()} · {run.result.mechanism} · {run.result.solverResult.samples.length} samples · {run.solver.solverRevision.slice(0, 7)}</span></div>
-                  <div className="saved-analysis-actions">
-                    <span className={run.result.solverResult.valid ? 'analysis-valid' : 'analysis-warning'}>
-                      {run.result.solverResult.valid ? 'VALID' : 'CHECK'}
-                    </span>
-                    <button className="garage-secondary-button" onClick={() => exportAnalysisRun(run)}>Export JSON</button>
-                  </div>
-                </div>
-              ))}
+              {analysisHistory.map(({ run }) => {
+                const solverResult = run.result.solverResult
+                const finalSample = solverResult.samples.at(-1)
+                const finalFourBarSample = run.result.mechanism === 'four-bar'
+                  ? run.result.solverResult.samples.at(-1)
+                  : null
+                return (
+                  <article className="saved-analysis-entry" key={run.id}>
+                    <div className="saved-analysis-row">
+                      <div>
+                        <strong>{run.name}</strong>
+                        <span>{new Date(run.createdAt).toLocaleString()} · {run.result.mechanism} · {solverResult.samples.length} samples · {run.solver.solverRevision.slice(0, 7)}</span>
+                      </div>
+                      <div className="saved-analysis-actions">
+                        <span className={solverResult.valid ? 'analysis-valid' : 'analysis-warning'}>
+                          {solverResult.valid ? 'VALID' : 'CHECK'}
+                        </span>
+                        <button className="garage-secondary-button" onClick={() => exportAnalysisRun(run)}>Export JSON</button>
+                      </div>
+                    </div>
+                    <details className="saved-analysis-details">
+                      <summary>View saved results</summary>
+                      <div className="analysis-detail-grid">
+                        <div><span>Shock eye-to-eye</span><strong>{analysisMetric(finalSample?.shockLengthMm)} mm</strong></div>
+                        <div><span>Shock compression</span><strong>{analysisMetric(finalSample?.shockCompressionMm)} mm</strong></div>
+                        <div><span>Vertical wheel travel</span><strong>{analysisMetric(finalSample?.verticalWheelTravelMm)} mm</strong></div>
+                        <div><span>Axle path length</span><strong>{analysisMetric(finalSample?.axlePathMm)} mm</strong></div>
+                        <div><span>Vertical leverage ratio</span><strong>{analysisMetric(finalSample?.verticalLeverageRatio)} : 1</strong></div>
+                        <div><span>Path motion ratio</span><strong>{analysisMetric(finalSample?.pathMotionRatio)} : 1</strong></div>
+                        <div><span>Rear axle X</span><strong>{analysisMetric(finalSample?.axle.x)} mm</strong></div>
+                        <div><span>Rear axle Y</span><strong>{analysisMetric(finalSample?.axle.y)} mm</strong></div>
+                        {finalFourBarSample && (
+                          <>
+                            <div><span>Four-bar closure residual</span><strong>{analysisMetric(finalFourBarSample.closureResidualMm, 4)} mm</strong></div>
+                            <div><span>Instant centre X</span><strong>{analysisMetric(finalFourBarSample.instantCenter?.x)} mm</strong></div>
+                            <div><span>Instant centre Y</span><strong>{analysisMetric(finalFourBarSample.instantCenter?.y)} mm</strong></div>
+                          </>
+                        )}
+                      </div>
+                      <div className="analysis-detail-section">
+                        <strong>Model assumptions</strong>
+                        <ul>
+                          {run.inputSnapshot.assumptions.map((assumption, index) => (
+                            <li key={index}>{assumption}</li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div className="analysis-detail-section">
+                        <strong>Solver diagnostics</strong>
+                        {solverResult.diagnostics.length === 0 ? (
+                          <p className="analysis-no-diagnostics">No solver diagnostics were recorded.</p>
+                        ) : (
+                          <ul className="analysis-diagnostics">
+                            {solverResult.diagnostics.map((diagnostic, index) => (
+                              <li key={index}>
+                                <span className={diagnostic.severity === 'error' ? 'diagnostic-error' : 'diagnostic-warning'}>
+                                  {diagnostic.severity.toUpperCase()}
+                                </span>
+                                <strong>{diagnostic.code}</strong>
+                                <p>{diagnostic.message}</p>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                      <p className="analysis-snapshot-note">Read-only snapshot · source revision {run.solver.solverRevision}</p>
+                    </details>
+                  </article>
+                )
+              })}
             </div>
           )}
         </div>

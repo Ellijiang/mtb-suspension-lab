@@ -97,6 +97,15 @@ test('creates a measured Single Pivot setup and saves an immutable analysis run'
   }).toContain('Analysis snapshot saved')
 
   await expect(page.getByText('Saved analysis snapshots').locator('..').getByText('1')).toBeVisible()
+
+  const resultDetails = page.locator('.saved-analysis-details').first()
+  await resultDetails.locator('summary').click()
+  await expect(resultDetails.getByText('Shock compression', { exact: true })).toBeVisible()
+  await expect(resultDetails.getByText('Vertical leverage ratio', { exact: true })).toBeVisible()
+  await expect(resultDetails.getByText('Model assumptions', { exact: true })).toBeVisible()
+  await expect(resultDetails.getByText('Solver diagnostics', { exact: true })).toBeVisible()
+  await expect(resultDetails.getByText('Read-only snapshot', { exact: false })).toBeVisible()
+
   const downloadPromise = page.waitForEvent('download')
   await page.locator('.saved-analysis-row').getByRole('button', { name: 'Export JSON' }).click()
   const download = await downloadPromise
