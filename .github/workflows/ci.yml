@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
 
+# Only the newest repository CI run should own the shared local Docker/Supabase ports.
+concurrency:
+  group: mtb-suspension-lab-ci
+  cancel-in-progress: true
+
 jobs:
   verify:
     runs-on: ubuntu-latest
