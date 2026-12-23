@@ -462,14 +462,31 @@
 
 ## 13. 下一步立即执行的工作
 
-P2 本地车库与分析已通过 CI；P3 已有本地数据库/Auth/API 安全 POC 和独立云仓储适配器。后续按以下顺序推进，不能跳过数据安全和离线同步契约：
+P2 Bike Garage / AnalysisRun 与 P3 账户分区缓存、Supabase Auth 接入、持久 outbox、手动 pull/push 已进入代码并通过本地 CI。当前切片已验证数据隔离、版本冲突保护、不可变快照、拓扑/尺码坐标系切换和本地双账号 RLS。下一节点不再重复设计已经落地的架构，而是完成 **P3 Sync Reliability & Conflict Resolution（同步可靠性与冲突解决）**。
 
-1. **完成适配器回归：** 验证 Auth session provider、PostgREST client、Bike Profile revision-CAS repository 和 create-only AnalysisRun repository；运行完整应用 + local Supabase security CI。
-2. **确定同步契约：** 依据 [ADR-0002 Local-first Sync](ADR-0002-LOCAL-FIRST-SYNC.md)，设计 account-partitioned IndexedDB、sync metadata、outbox、tombstone、分页和冲突状态；本地数据不得在登录后自动归属到当前用户。
-3. **实现会话与云端切换：** 接入官方 Supabase Auth SDK 的 session refresh 生命周期；保持 session provider 依赖注入；在 auth UI 完成前，Bike Garage 继续使用 IndexedDB。
-4. **实现离线 outbox 和冲突处理：** Profile 使用 remoteRevision CAS；AnalysisRun create-only；本地/云端版本不一致时保留两份数据并要求用户选择，不使用几何数据 last-write-wins。
-5. **托管环境验证后才启用云功能：** 对比 Supabase/Appwrite、选定部署地区、测试托管 Auth/Data API 双账号、备份/恢复、账号导出/删除，并在杭州中国移动 5G 和固定宽带测 DNS/TLS/CRUD p95。
-6. **完成真实移动设备 QA：** iPhone Safari、iPadOS Safari 触控；Chromium viewport 仅作为自动化补充。
+### P3-R — 同步可靠性与冲突解决
+
+1. **锁定依赖安装。** 生成并审查 `package-lock.json`，记录 Node/npm 版本和依赖来源；在本地与 CI 复现 `npm ci`，确认干净环境下 typecheck、单测、构建和 E2E 一致后，再替换 CI 的 `npm install`。
+2. **为远端请求设置明确期限。** 给 Supabase REST 请求加可配置的总时限与 `AbortSignal`；将连接失败、超时、响应体读取中断统一映射为 transient transport error。测试请求头等待、响应体读取、主动 abort、HTTP 4xx/5xx 和成功响应，确保超时后 Outbox payload 不丢失、不会被错误标记为永久 blocked。
+3. **收紧 Auth session 失败路径。** 验证 pull 前、pull 后和逐条 push 前发生 token refresh / session lookup 错误时的行为；保留未确认操作，显示可恢复错误，不让身份切换后的 JWT 发送旧账户 payload。
+4. **补齐冲突解决闭环。** 冲突列表要能查看冲突原因、基准/远端版本和本地/远端数据。Bike Profile 可在用户明确选择后保留本地、采用远端或逐字段合并；合并结果必须经过完整 schema/domain validation 和 revision-CAS。AnalysisRun 是不可变快照，不提供字段合并，只允许保留指定副本或导出两份。解决动作本身也必须可恢复、幂等并写入 outbox。
+5. **覆盖恢复与重复执行。** 增加测试：重复 pull 不产生重复冲突、重复 Sync now 不重复创建快照、超时重试后只确认服务端已接受的操作、删除 tombstone 不越过依赖操作、账号切换/退出不会串发请求。
+
+### P3-R 验收门槛
+
+- 干净 checkout 可用 `npm ci` 安装；同一 lockfile 下 CI 与本地依赖树一致。
+- 所有远端 HTTP 请求都有明确上限；超时在 UI 中可见、分类可恢复，队列与本地数据完整保留。
+- Profile 冲突解决后本地/远端 revision 状态一致；AnalysisRun 冲突解决不会改变任何已保存快照内容。
+- 双账号隔离、RLS、迁移、pgTAP、Auth/PostgREST 集成测试和全部应用测试持续全绿。
+- 所有冲突操作能在断网、刷新、重试和重新登录后恢复；无静默覆盖或静默丢弃。
+
+### 后续独立验收（不属于本轮本地 CI 通过的范围）
+
+- 配置托管 Supabase 项目后，执行托管 Auth/Data API 双账号权限验收、账号导出/删除、备份恢复演练；在目标网络测 DNS、TLS 与 CRUD p95。
+- 在真实 iPhone Safari / iPadOS Safari 与桌面浏览器矩阵中验收触控、几何编辑、图表和滚动。
+- 上述托管与真实设备验收完成前，公开 Pages 预览继续保持 device-only；不宣传跨设备云同步已经可用。
+
+**本阶段边界：** 不新增机构求解器、前叉模型、动态整车模拟、Setup Advisor 或 UI 全面翻新。先将当前已实现数据与同步闭环做到可重复、可恢复、可解释，再进入下一个产品能力阶段。
 
 任何阶段都不能把本地 POC、mock repository 单测或 Chromium 视口测试描述成生产云同步/真实设备验收。
 
