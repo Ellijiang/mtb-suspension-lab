@@ -392,13 +392,35 @@ export function validateSyncConflictRecord(
     ) {
       issues.push(issue('resolution', 'A resolved conflict requires a valid resolution action, timestamp and resulting entity ID.'))
     }
-    if (isRecord(resolution) && value.entityType === 'bike-profile' &&
-      resolution.action === 'keep-local-as-copy') {
-      issues.push(issue('resolution.action', 'Bike Profile conflicts cannot be resolved as an immutable copy.'))
-    }
-    if (isRecord(resolution) && value.entityType === 'analysis-run' &&
-      resolution.action === 'keep-local') {
-      issues.push(issue('resolution.action', 'An AnalysisRun local copy must use a new immutable ID when a remote copy exists.'))
+    if (isRecord(resolution)) {
+      if (value.entityType === 'bike-profile') {
+        if (resolution.action === 'keep-local-as-copy') {
+          issues.push(issue('resolution.action', 'Bike Profile conflicts cannot be resolved as an immutable copy.'))
+        }
+        if (resolution.action === 'keep-remote' && value.remotePayload === null) {
+          issues.push(issue('resolution.action', 'A missing remote Bike Profile cannot be selected as the retained copy.'))
+        }
+        if (resolution.resultingEntityId !== value.entityId) {
+          issues.push(issue('resolution.resultingEntityId', 'Bike Profile resolution must retain the original entity ID.'))
+        }
+      } else {
+        if (resolution.action === 'keep-remote' && value.remotePayload === null) {
+          issues.push(issue('resolution.action', 'A missing remote AnalysisRun cannot be selected as the retained copy.'))
+        }
+        if (resolution.action === 'keep-local-as-copy' && value.remotePayload === null) {
+          issues.push(issue('resolution.action', 'A local AnalysisRun only needs a new ID when a remote copy already exists.'))
+        }
+        if (
+          (resolution.action === 'keep-local' || resolution.action === 'keep-remote') &&
+          resolution.resultingEntityId !== value.entityId
+        ) {
+          issues.push(issue('resolution.resultingEntityId', 'This AnalysisRun resolution must retain the original entity ID.'))
+        }
+        if (resolution.action === 'keep-local-as-copy' &&
+          resolution.resultingEntityId === value.entityId) {
+          issues.push(issue('resolution.resultingEntityId', 'A retained local AnalysisRun copy must use a new entity ID.'))
+        }
+      }
     }
   }
   if (!Object.prototype.hasOwnProperty.call(value, 'remotePayload')) {
