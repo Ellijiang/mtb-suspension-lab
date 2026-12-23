@@ -35,6 +35,12 @@ import type {
   IndexedDbAccountWorkspaceRepository,
   SyncFailureKind,
 } from './indexedDbAccountWorkspaceRepository'
+import {
+  BrowserCrossTabSyncLockProvider,
+  CrossTabSyncLockBusyError,
+  CrossTabSyncLockUnavailableError,
+} from './browserCrossTabSyncLock'
+import type { CrossTabSyncLockProvider } from './browserCrossTabSyncLock'
 
 export interface SyncBikeProfileGateway {
   save(
@@ -70,6 +76,7 @@ export interface AccountSyncCoordinatorOptions {
   readonly now?: () => Date
   readonly retryBaseMs?: number
   readonly retryMaxMs?: number
+  readonly crossTabSyncLock?: CrossTabSyncLockProvider | null
 }
 
 export interface AccountSyncRunOptions {
@@ -251,12 +258,16 @@ export class AccountSyncCoordinator {
   private readonly now: () => Date
   private readonly retryBaseMs: number
   private readonly retryMaxMs: number
+  private readonly crossTabSyncLock: CrossTabSyncLockProvider | null
 
   constructor(private readonly options: AccountSyncCoordinatorOptions) {
     if (!options.accountId.trim()) throw new TypeError('Account ID is required.')
     this.now = options.now ?? (() => new Date())
     this.retryBaseMs = options.retryBaseMs ?? 2_000
     this.retryMaxMs = options.retryMaxMs ?? 5 * 60_000
+    this.crossTabSyncLock = options.crossTabSyncLock === undefined
+      ? typeof window === 'undefined' ? null : new BrowserCrossTabSyncLockProvider()
+      : options.crossTabSyncLock
     if (!Number.isFinite(this.retryBaseMs) || this.retryBaseMs < 1) {
       throw new RangeError('Retry base must be a positive finite number of milliseconds.')
     }
@@ -267,6 +278,29 @@ export class AccountSyncCoordinator {
 
   async run(options: AccountSyncRunOptions = {}): Promise<AccountSyncRunResult> {
     if (this.running) throw new AccountSyncAlreadyRunningError(this.options.accountId)
+    this.running = true
+
+    try {
+      const execute = () => this.runOnce(options)
+      if (!this.crossTabSyncLock) {
+        if (typeof window !== 'undefined') throw new CrossTabSyncLockUnavailableError()
+        return await execute()
+      }
+
+      try {
+        return await this.crossTabSyncLock.runExclusive(execute)
+      } catch (error) {
+        if (error instanceof CrossTabSyncLockBusyError) {
+          throw new AccountSyncAlreadyRunningError(this.options.accountId)
+        }
+        throw error
+      }
+    } finally {
+      this.running = false
+    }
+  }
+
+  private async runOnce(options: AccountSyncRunOptions): Promise<AccountSyncRunResult> {
     const maxOperations = options.maxOperations ?? 100
     if (!Number.isInteger(maxOperations) || maxOperations < 1 || maxOperations > 1000) {
       throw new RangeError('maxOperations must be an integer between 1 and 1000.')
@@ -453,7 +487,7 @@ export class AccountSyncCoordinator {
         completedAt: this.now().toISOString(),
       }
     } finally {
-      this.running = false
+      // The public run() method releases the in-process and cross-tab locks.
     }
   }
 
