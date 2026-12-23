@@ -27,6 +27,7 @@ import type {
   SyncConflictRecord,
   SyncState,
   SyncEntityType,
+  SyncConflictResolutionAction,
 } from '../domain/sync'
 import { openWorkspaceDatabase, WORKSPACE_DATABASE_NAME, WORKSPACE_STORES } from './workspaceDatabase'
 
@@ -1987,6 +1988,416 @@ export class IndexedDbAccountWorkspaceRepository {
       transaction.oncomplete = () => resolve()
       transaction.onerror = () => reject(failure ?? transaction.error ?? new Error('Sync conflict transaction failed.'))
       transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('Sync conflict transaction aborted.'))
+    })
+  }
+
+  /**
+   * Resolve one saved conflict atomically. Profile choices create a revision-aware
+   * upsert or adopt the observed remote revision. AnalysisRun choices never
+   * overwrite an immutable remote snapshot: keeping local creates a new ID.
+   */
+  async resolveConflict(
+    accountId: string,
+    conflictId: string,
+    choice: 'keep-local' | 'keep-remote',
+  ): Promise<{
+    readonly action: SyncConflictResolutionAction
+    readonly resultingEntityId: string
+  }> {
+    requireAccountId(accountId)
+    if (choice !== 'keep-local' && choice !== 'keep-remote') {
+      throw new TypeError('Unsupported sync conflict resolution choice.')
+    }
+
+    const database = await this.openDatabase()
+    const now = new Date().toISOString()
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction([
+        WORKSPACE_STORES.syncConflicts,
+        WORKSPACE_STORES.syncMetadata,
+        WORKSPACE_STORES.syncOutbox,
+        WORKSPACE_STORES.accountBikeProfiles,
+        WORKSPACE_STORES.accountAnalysisRuns,
+      ], 'readwrite')
+      const conflictStore = transaction.objectStore(WORKSPACE_STORES.syncConflicts)
+      const metadataStore = transaction.objectStore(WORKSPACE_STORES.syncMetadata)
+      const outbox = transaction.objectStore(WORKSPACE_STORES.syncOutbox)
+      const profileStore = transaction.objectStore(WORKSPACE_STORES.accountBikeProfiles)
+      const analysisStore = transaction.objectStore(WORKSPACE_STORES.accountAnalysisRuns)
+      const conflictRequest = conflictStore.get(conflictId)
+      let failure: Error | null = null
+      let result: {
+        readonly action: SyncConflictResolutionAction
+        readonly resultingEntityId: string
+      } | null = null
+
+      const fail = (error: Error) => {
+        if (failure) return
+        failure = error
+        try { transaction.abort() } catch { /* transaction may already be inactive */ }
+      }
+
+      conflictRequest.onsuccess = () => {
+        try {
+          if (conflictRequest.result === undefined) {
+            fail(new Error('Sync conflict not found: ' + conflictId))
+            return
+          }
+          const wrapper = conflictRequest.result as Record<string, unknown>
+          const checkedConflict = validateSyncConflictRecord(wrapper.conflict)
+          if (
+            wrapper.id !== conflictId ||
+            !checkedConflict.valid ||
+            !checkedConflict.value ||
+            checkedConflict.value.accountId !== accountId ||
+            checkedConflict.value.conflictId !== conflictId
+          ) {
+            fail(new Error('Stored sync conflict failed account or schema validation.'))
+            return
+          }
+          const conflict = checkedConflict.value
+          if (conflict.resolutionState !== 'unresolved') {
+            fail(new Error('This sync conflict has already been resolved.'))
+            return
+          }
+
+          const metaId = metadataKey(accountId, conflict.entityType, conflict.entityId)
+          const metadataRequest = metadataStore.get(metaId)
+          const entityRequest = conflict.entityType === 'bike-profile'
+            ? profileStore.get(profileCacheKey(accountId, conflict.entityId))
+            : analysisStore.get(analysisCacheKey(accountId, conflict.entityId))
+          const outboxRequest = outbox.index('by-account-enqueued')
+            .getAll(outboxAccountRange(accountId))
+
+          let pending = 3
+          let metadataValue: unknown
+          let entityValue: unknown
+          let outboxValues: unknown[] = []
+          const complete = () => {
+            pending -= 1
+            if (pending !== 0 || failure) return
+            try {
+              if (metadataValue === undefined) {
+                throw new Error('Sync metadata is missing for the conflicted entity.')
+              }
+              const metadataWrapper = metadataValue as StoredSyncMetadata
+              const checkedMetadata = validateSyncMetadata(metadataWrapper.metadata)
+              if (
+                metadataWrapper.id !== metaId ||
+                !checkedMetadata.valid ||
+                !checkedMetadata.value ||
+                !metadataMatches(
+                  checkedMetadata.value,
+                  accountId,
+                  conflict.entityType,
+                  conflict.entityId,
+                ) ||
+                checkedMetadata.value.state !== 'conflict'
+              ) {
+                throw new Error('The conflicted entity metadata failed validation or is no longer conflicted.')
+              }
+              const metadata = checkedMetadata.value
+
+              const matchingOperationIds: string[] = []
+              for (const value of outboxValues) {
+                if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+                  throw new Error('Stored account outbox contains a malformed row.')
+                }
+                const operationWrapper = value as Record<string, unknown>
+                const checkedOperation = validateSyncOutboxOperation(operationWrapper.operation)
+                if (
+                  typeof operationWrapper.id !== 'string' ||
+                  !checkedOperation.valid ||
+                  !checkedOperation.value ||
+                  checkedOperation.value.operationId !== operationWrapper.id ||
+                  checkedOperation.value.accountId !== accountId
+                ) {
+                  throw new Error('Stored account outbox operation failed validation.')
+                }
+                if (isMatchingOperation(
+                  checkedOperation.value,
+                  accountId,
+                  conflict.entityType,
+                  conflict.entityId,
+                )) {
+                  matchingOperationIds.push(operationWrapper.id)
+                }
+              }
+
+              for (const operationId of matchingOperationIds) outbox.delete(operationId)
+
+              let action: SyncConflictResolutionAction
+              let resultingEntityId = conflict.entityId
+
+              if (conflict.entityType === 'bike-profile') {
+                if (entityValue === undefined) {
+                  throw new Error('The local Bike Profile copy is missing; refusing to resolve without it.')
+                }
+                const stored = decodeAccountBikeProfile(entityValue, metadata, accountId)
+                const nextRevision = stored.revision + 1
+
+                if (choice === 'keep-remote') {
+                  if (conflict.remotePayload === null || conflict.observedRemoteRevision === null) {
+                    throw new Error('There is no verified remote Bike Profile copy to keep.')
+                  }
+                  const remoteProfile = conflict.remotePayload as BikeProfileDocument
+                  const updatedRecord: AccountBikeProfileRecord = {
+                    id: profileCacheKey(accountId, conflict.entityId),
+                    accountId,
+                    entityId: conflict.entityId,
+                    profile: cloneJson(remoteProfile),
+                    revision: nextRevision,
+                    savedAt: now,
+                  }
+                  const updatedMetadata = makeSyncMetadata({
+                    ...metadata,
+                    localRevision: nextRevision,
+                    remoteRevision: conflict.observedRemoteRevision,
+                    state: 'synced',
+                    lastSyncedAt: now,
+                    updatedAt: now,
+                    lastError: null,
+                  })
+                  profileStore.put(updatedRecord)
+                  metadataStore.put({ id: metaId, metadata: updatedMetadata } satisfies StoredSyncMetadata)
+                  action = 'keep-remote'
+                } else {
+                  const updatedRecord: AccountBikeProfileRecord = {
+                    id: profileCacheKey(accountId, conflict.entityId),
+                    accountId,
+                    entityId: conflict.entityId,
+                    profile: cloneJson(stored.profile),
+                    revision: nextRevision,
+                    savedAt: now,
+                  }
+                  const operation: SyncOutboxOperation = validateOperation({
+                    documentType: 'mtb-suspension-lab/sync-operation',
+                    schemaVersion: 1,
+                    operationId: makeOperationId(this.idFactory),
+                    accountId,
+                    enqueuedAt: now,
+                    attemptCount: 0,
+                    nextAttemptAt: null,
+                    lastError: null,
+                    entityType: 'bike-profile',
+                    action: 'upsert',
+                    entityId: conflict.entityId,
+                    localRevision: nextRevision,
+                    baseRemoteRevision: conflict.observedRemoteRevision,
+                    payload: cloneJson(stored.profile),
+                  })
+                  const updatedMetadata = makeSyncMetadata({
+                    ...metadata,
+                    localRevision: nextRevision,
+                    remoteRevision: conflict.observedRemoteRevision,
+                    state: 'pending-upload',
+                    lastSyncedAt: conflict.observedRemoteRevision === null
+                      ? null
+                      : metadata.lastSyncedAt,
+                    updatedAt: now,
+                    lastError: null,
+                  })
+                  profileStore.put(updatedRecord)
+                  metadataStore.put({ id: metaId, metadata: updatedMetadata } satisfies StoredSyncMetadata)
+                  outbox.add({ id: operation.operationId, operation } satisfies StoredSyncOperation)
+                  action = 'keep-local'
+                }
+              } else {
+                if (entityValue === undefined) {
+                  throw new Error('The local immutable AnalysisRun copy is missing; refusing to resolve without it.')
+                }
+                const stored = decodeAccountAnalysisRun(entityValue, metadata, accountId)
+                const remoteRun = conflict.remotePayload as KinematicAnalysisRunDocument | null
+
+                if (choice === 'keep-remote') {
+                  if (remoteRun === null) {
+                    throw new Error('There is no remote AnalysisRun copy to keep.')
+                  }
+                  analysisStore.put({
+                    id: analysisCacheKey(accountId, conflict.entityId),
+                    accountId,
+                    entityId: conflict.entityId,
+                    run: cloneJson(remoteRun),
+                    savedAt: now,
+                  } satisfies AccountAnalysisRunRecord)
+                  const updatedMetadata = makeSyncMetadata({
+                    ...metadata,
+                    state: 'synced',
+                    lastSyncedAt: now,
+                    updatedAt: now,
+                    lastError: null,
+                  })
+                  metadataStore.put({ id: metaId, metadata: updatedMetadata } satisfies StoredSyncMetadata)
+                  action = 'keep-remote'
+                } else if (remoteRun !== null) {
+                  // Preserve the server's immutable record under its original ID.
+                  // The local result is copied with a new ID and uploaded separately.
+                  const copiedRunId = this.idFactory('analysis-run-copy')
+                  if (!copiedRunId.trim() || copiedRunId === conflict.entityId) {
+                    throw new Error('Unable to allocate a distinct AnalysisRun copy ID.')
+                  }
+                  const copiedRun: KinematicAnalysisRunDocument = {
+                    ...cloneJson(stored.run),
+                    id: copiedRunId,
+                  }
+                  const copiedValidation = validateKinematicAnalysisRun(copiedRun)
+                  if (!copiedValidation.valid) {
+                    throw new TypeError('The copied AnalysisRun failed validation: ' +
+                      copiedValidation.issues.map((item) => item.path + ' ' + item.message).join('; '))
+                  }
+                  const originalRecord: AccountAnalysisRunRecord = {
+                    id: analysisCacheKey(accountId, conflict.entityId),
+                    accountId,
+                    entityId: conflict.entityId,
+                    run: cloneJson(remoteRun),
+                    savedAt: now,
+                  }
+                  const originalMetadata = makeSyncMetadata({
+                    ...metadata,
+                    state: 'synced',
+                    lastSyncedAt: now,
+                    updatedAt: now,
+                    lastError: null,
+                  })
+                  const copiedMetadata = makeSyncMetadata({
+                    accountId,
+                    entityType: 'analysis-run',
+                    entityId: copiedRunId,
+                    localRevision: null,
+                    remoteRevision: null,
+                    state: 'pending-upload',
+                    lastSyncedAt: null,
+                    updatedAt: now,
+                    lastError: null,
+                  })
+                  const copiedOperation: SyncOutboxOperation = validateOperation({
+                    documentType: 'mtb-suspension-lab/sync-operation',
+                    schemaVersion: 1,
+                    operationId: makeOperationId(this.idFactory),
+                    accountId,
+                    enqueuedAt: now,
+                    attemptCount: 0,
+                    nextAttemptAt: null,
+                    lastError: null,
+                    entityType: 'analysis-run',
+                    action: 'create',
+                    entityId: copiedRunId,
+                    payload: cloneJson(copiedRun),
+                  })
+                  analysisStore.put(originalRecord)
+                  metadataStore.put({ id: metaId, metadata: originalMetadata } satisfies StoredSyncMetadata)
+                  analysisStore.add({
+                    id: analysisCacheKey(accountId, copiedRunId),
+                    accountId,
+                    entityId: copiedRunId,
+                    run: cloneJson(copiedRun),
+                    savedAt: now,
+                  } satisfies AccountAnalysisRunRecord)
+                  metadataStore.add({
+                    id: metadataKey(accountId, 'analysis-run', copiedRunId),
+                    metadata: copiedMetadata,
+                  } satisfies StoredSyncMetadata)
+                  outbox.add({
+                    id: copiedOperation.operationId,
+                    operation: copiedOperation,
+                  } satisfies StoredSyncOperation)
+                  action = 'keep-local-as-copy'
+                  resultingEntityId = copiedRunId
+                } else {
+                  // With no remote record, a local immutable snapshot can safely
+                  // be retried under its existing ID.
+                  const pendingMetadata = makeSyncMetadata({
+                    ...metadata,
+                    state: 'pending-upload',
+                    lastSyncedAt: null,
+                    updatedAt: now,
+                    lastError: null,
+                  })
+                  const createOperation: SyncOutboxOperation = validateOperation({
+                    documentType: 'mtb-suspension-lab/sync-operation',
+                    schemaVersion: 1,
+                    operationId: makeOperationId(this.idFactory),
+                    accountId,
+                    enqueuedAt: now,
+                    attemptCount: 0,
+                    nextAttemptAt: null,
+                    lastError: null,
+                    entityType: 'analysis-run',
+                    action: 'create',
+                    entityId: conflict.entityId,
+                    payload: cloneJson(stored.run),
+                  })
+                  metadataStore.put({ id: metaId, metadata: pendingMetadata } satisfies StoredSyncMetadata)
+                  outbox.add({
+                    id: createOperation.operationId,
+                    operation: createOperation,
+                  } satisfies StoredSyncOperation)
+                  action = 'keep-local'
+                }
+              }
+
+              const resolvedConflict = {
+                ...conflict,
+                resolutionState: 'resolved' as const,
+                resolution: {
+                  action,
+                  resolvedAt: now,
+                  resultingEntityId,
+                },
+              }
+              const resolvedValidation = validateSyncConflictRecord(resolvedConflict)
+              if (!resolvedValidation.valid || !resolvedValidation.value) {
+                throw new TypeError('Resolved conflict failed validation: ' +
+                  resolvedValidation.issues.map((item) => item.path + ' ' + item.message).join('; '))
+              }
+              conflictStore.put({
+                id: conflictId,
+                conflict: resolvedValidation.value,
+              } satisfies StoredSyncConflict)
+              result = { action, resultingEntityId }
+            } catch (error) {
+              fail(error instanceof Error ? error : new Error(String(error)))
+            }
+          }
+
+          metadataRequest.onsuccess = () => {
+            metadataValue = metadataRequest.result
+            complete()
+          }
+          entityRequest.onsuccess = () => {
+            entityValue = entityRequest.result
+            complete()
+          }
+          outboxRequest.onsuccess = () => {
+            outboxValues = outboxRequest.result as unknown[]
+            complete()
+          }
+          metadataRequest.onerror = () => fail(
+            metadataRequest.error ?? new Error('Unable to read conflicted sync metadata.'),
+          )
+          entityRequest.onerror = () => fail(
+            entityRequest.error ?? new Error('Unable to read conflicted local entity.'),
+          )
+          outboxRequest.onerror = () => fail(
+            outboxRequest.error ?? new Error('Unable to read account outbox while resolving conflict.'),
+          )
+        } catch (error) {
+          fail(error instanceof Error ? error : new Error(String(error)))
+        }
+      }
+      conflictRequest.onerror = () => fail(
+        conflictRequest.error ?? new Error('Unable to read sync conflict before resolution.'),
+      )
+      transaction.oncomplete = () => {
+        if (result) resolve(result)
+        else reject(failure ?? new Error('Conflict resolution completed without a result.'))
+      }
+      transaction.onerror = () => reject(
+        failure ?? transaction.error ?? new Error('Conflict resolution transaction failed.'),
+      )
+      transaction.onabort = () => reject(
+        failure ?? transaction.error ?? new Error('Conflict resolution transaction was aborted.'),
+      )
     })
   }
 
