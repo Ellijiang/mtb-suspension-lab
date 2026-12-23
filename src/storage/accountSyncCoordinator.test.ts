@@ -903,11 +903,14 @@ describe('AccountSyncCoordinator', () => {
     }
     const gate: { release: () => void } = { release: () => {} }
     profiles.waitBeforeSave = new Promise<void>((resolve) => { gate.release = resolve })
+    let signalStarted!: () => void
+    const started = new Promise<void>((resolve) => { signalStarted = resolve })
+    profiles.onSaveWait = signalStarted
     const first = makeCoordinator([sessionA], 2_000, sharedLock)
     const second = makeCoordinator([sessionA], 2_000, sharedLock)
 
     const firstRun = first.run()
-    await expect.poll(() => profiles.calls.some((call) => call.startsWith('save:'))).toBe(true)
+    await started
     await expect(second.run()).rejects.toBeInstanceOf(AccountSyncAlreadyRunningError)
     expect(profiles.calls.filter((call) => call.startsWith('save:'))).toHaveLength(1)
     expect(await repository.listOutbox(accountA)).toHaveLength(1)
