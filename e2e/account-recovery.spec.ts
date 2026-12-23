@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Page, type Route } from '@playwright/test'
 
 interface TestAccount {
   readonly email: string
@@ -176,7 +176,7 @@ test('serializes Sync now across two tabs sharing the same account', async ({ pa
   const firstPostGate = new Promise<void>((resolve) => { releaseFirstPost = resolve })
   let notifyPostStarted!: () => void
   const postStarted = new Promise<void>((resolve) => { notifyPostStarted = resolve })
-  const stallFirstProfilePost = async (route: import('@playwright/test').Route) => {
+  const stallFirstProfilePost = async (route: Route) => {
     if (route.request().method() === 'POST') {
       postCount += 1
       if (postCount === 1) {
