@@ -121,3 +121,28 @@ test('keeps the Bike Garage usable without horizontal overflow at a mobile width
   await page.getByRole('button', { name: 'Create bike profile' }).click()
   await expect(page.getByRole('button', { name: /Mobile layout test bike/ })).toBeVisible()
 })
+
+
+test('resets unsaved suspension geometry when switching to another bike profile', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Bike Garage' }).click()
+
+  await page.getByRole('button', { name: /Add a bike/ }).click()
+  await page.getByLabel('Profile name *').fill('Suspension draft source bike')
+  await page.getByLabel('First frame size *').fill('M')
+  await page.getByRole('button', { name: 'Create bike profile' }).click()
+
+  const shockStroke = page.getByLabel('Rear shock stroke · mm')
+  const mainPivotX = page.getByLabel('Main pivot X · mm')
+  await shockStroke.fill('65')
+  await mainPivotX.fill('123')
+
+  await page.getByRole('button', { name: /Add a bike/ }).click()
+  await page.getByLabel('Profile name *').fill('Suspension draft destination bike')
+  await page.getByLabel('First frame size *').fill('L')
+  await page.getByRole('button', { name: 'Create bike profile' }).click()
+
+  await expect(page.getByRole('button', { name: /Suspension draft destination bike/ })).toBeVisible()
+  await expect(page.getByLabel('Rear shock stroke · mm')).toHaveValue('')
+  await expect(page.getByLabel('Main pivot X · mm')).toHaveValue('')
+})

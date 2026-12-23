@@ -609,7 +609,7 @@ function BikeGarage({
                   ))}
                 </div>
 
-                <SuspensionSetupEditor record={selectedRecord} onSaveProfile={saveProfileRevision} />
+                <SuspensionSetupEditor key={`${storageMode}:${selectedRecord.profile.id}`} record={selectedRecord} onSaveProfile={saveProfileRevision} />
 
                 <form className="garage-add-size" onSubmit={addFrameSize}>
                   <div className="garage-subheading"><strong>Add another frame size</strong><span>NEW COORDINATE SYSTEM</span></div>
