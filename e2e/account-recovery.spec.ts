@@ -512,8 +512,15 @@ test('recovers a committed remote write after Chromium is force-killed and relau
       }))
     console.log('[forced-crash] auth storage after SIGKILL/relaunch:', JSON.stringify(authStorageAfterCrash))
     await openAccountPanel(page)
-    const restoredAccountText = await page.locator('.account-connected').textContent().catch(() => null)
-    const authErrorText = await page.locator('.account-error').textContent().catch(() => null)
+    const accountConnectedLocator = page.locator('.account-connected')
+    const accountErrorLocator = page.locator('.account-error')
+    const hasConnectedElement = await accountConnectedLocator.count() > 0
+    const restoredAccountText = hasConnectedElement
+      ? await accountConnectedLocator.textContent({ timeout: 1_000 })
+      : null
+    const authErrorText = await accountErrorLocator.count() > 0
+      ? await accountErrorLocator.textContent({ timeout: 1_000 })
+      : null
     const sessionRestored = restoredAccountText?.includes(account.email) ?? false
     console.log('[forced-crash] restored account UI:', JSON.stringify({
       sessionRestored,
