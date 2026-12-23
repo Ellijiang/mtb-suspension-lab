@@ -15,6 +15,7 @@ import type {
 import type { Point2 } from '../../engine/kinematics/types'
 import type { StoredBikeProfile } from '../../storage/bikeProfileRepository'
 import type { AnalysisRunRepository, StoredAnalysisRun } from '../../storage/analysisRunRepository'
+import { safeFileBaseName } from '../../utils/safeFileBaseName'
 
 type Mechanism = 'single-pivot' | 'four-bar'
 
@@ -208,8 +209,10 @@ function exportAnalysisRun(run: KinematicAnalysisRunDocument) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = run.name.replace(/[^a-z0-9-_]+/gi, '-').replace(/^-+|-+$/g, '') + '.analysis.json'
+  link.download = safeFileBaseName(run.name, 'analysis-run') + '.analysis.json'
+  document.body.appendChild(link)
   link.click()
+  link.remove()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 

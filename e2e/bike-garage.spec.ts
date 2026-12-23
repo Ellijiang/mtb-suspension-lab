@@ -71,7 +71,7 @@ test('creates a measured Single Pivot setup and saves an immutable analysis run'
   await page.goto('/')
   await page.getByRole('button', { name: 'Bike Garage' }).click()
   await page.getByRole('button', { name: /Add a bike/ }).click()
-  await page.getByLabel('Profile name *').fill('Single Pivot analysis test')
+  await page.getByLabel('Profile name *').fill('山地速降测试车')
   await page.getByRole('button', { name: 'Create bike profile' }).click()
 
   await page.getByLabel('Rear shock stroke · mm').fill('65')
@@ -100,6 +100,7 @@ test('creates a measured Single Pivot setup and saves an immutable analysis run'
   const downloadPromise = page.waitForEvent('download')
   await page.locator('.saved-analysis-row').getByRole('button', { name: 'Export JSON' }).click()
   const download = await downloadPromise
+  expect(download.suggestedFilename()).toContain('山地速降测试车')
   expect(download.suggestedFilename()).toContain('.analysis.json')
 })
 
@@ -235,4 +236,19 @@ test('requires confirmation before deleting a bike profile', async ({ page }) =>
   await page.getByRole('button', { name: 'Delete profile' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete bike profile' }).click()
   await expect(page.getByText('No bike profiles yet. Create one above or import a JSON profile.')).toBeVisible()
+})
+
+
+test('preserves Chinese bike profile names in JSON export filenames', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Bike Garage' }).click()
+  await page.getByRole('button', { name: /Add a bike/ }).click()
+  await page.getByLabel('Profile name *').fill('山地车架参数档案')
+  await page.getByLabel('First frame size *').fill('L')
+  await page.getByRole('button', { name: 'Create bike profile' }).click()
+
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export JSON' }).click()
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toBe('山地车架参数档案.json')
 })

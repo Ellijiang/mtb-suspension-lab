@@ -18,6 +18,7 @@ import {
 import type { BikeProfileRepository, StoredBikeProfile } from '../../storage/bikeProfileRepository'
 import { IndexedDbAnalysisRunRepository } from '../../storage/indexedDbAnalysisRunRepository'
 import type { AnalysisRunRepository } from '../../storage/analysisRunRepository'
+import { safeFileBaseName } from '../../utils/safeFileBaseName'
 import SuspensionSetupEditor from './SuspensionSetupEditor'
 
 interface BikeGarageProps {
@@ -557,13 +558,7 @@ function BikeGarage({
       const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
-      const safeName = selectedRecord.profile.name
-        .normalize('NFC')
-        .replaceAll('/', '-')
-        .replace(/[<>:"\\|?*\u0000-\u001F]/g, '-')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .replace(/[. ]+$/g, '') || 'bike-profile'
+      const safeName = safeFileBaseName(selectedRecord.profile.name, 'bike-profile')
       link.href = url
       link.download = safeName + '.json'
       document.body.appendChild(link)
