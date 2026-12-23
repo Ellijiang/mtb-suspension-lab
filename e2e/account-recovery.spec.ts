@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { expect, test, type Browser, type Page, type Route } from '@playwright/test'
+import { chromium, expect, test, type Browser, type BrowserContext, type Page, type Route } from '@playwright/test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { WORKSPACE_DATABASE_NAME, WORKSPACE_DATABASE_VERSION } from '../src/storage/workspaceDatabase'
 
 interface TestAccount {
   readonly email: string
@@ -299,5 +303,120 @@ test('recovers a committed profile create when its response is lost and the tab 
   await expect(resumedPage.locator('.account-conflicts')).toHaveCount(0)
   await resumedPage.close()
 })
+
+
+test('recovers a committed remote write after a full browser-profile close and relaunch', async () => {
+  test.setTimeout(120_000)
+  const userDataDirectory = await mkdtemp(join(tmpdir(), 'mtb-suspension-lab-profile-'))
+  const account = createTestAccount()
+  const bikeName = 'Process restart bike ' + randomUUID()
+  let context: BrowserContext | null = null
+
+  const launchProfile = () => chromium.launchPersistentContext(userDataDirectory, {
+    headless: true,
+    baseURL: 'http://127.0.0.1:4173',
+  })
+
+  try {
+    context = await launchProfile()
+    let page = context.pages()[0] ?? await context.newPage()
+    await openBikeGarage(page)
+    await signUp(page, account)
+    await choosePrivateAccountStorage(page)
+    await createBikeProfile(page, bikeName)
+
+    let committedStatus = 0
+    await page.route('**/rest/v1/bike_profiles*', async (route) => {
+      if (route.request().method() === 'POST') {
+        const response = await route.fetch()
+        committedStatus = response.status()
+        await route.abort('connectionfailed')
+        return
+      }
+      await route.continue()
+    })
+
+    await syncNow(page)
+    expect(committedStatus).toBe(201)
+    await expect(page.locator('.account-sync-message')).toContainText('temporary failures')
+
+    // Close the entire persistent browser context, not just the tab. Relaunch
+    // Chromium against the exact same profile directory to restore localStorage
+    // Auth state and IndexedDB-backed outbox data from disk.
+    await context.close()
+    context = null
+
+    context = await launchProfile()
+    page = context.pages()[0] ?? await context.newPage()
+    await openBikeGarage(page)
+    await openAccountPanel(page)
+    await expect(page.locator('.account-connected')).toContainText(account.email)
+    await choosePrivateAccountStorage(page)
+    await expect(page.getByRole('button', { name: new RegExp(bikeName) })).toBeVisible()
+
+    await page.waitForTimeout(2_500)
+    const remoteListResponse = page.waitForResponse((response) =>
+      response.url().includes('/rest/v1/bike_profiles') &&
+      response.request().method() === 'GET' &&
+      response.status() === 200,
+    )
+    await syncNow(page)
+    const remoteRows = await (await remoteListResponse).json() as unknown[]
+    expect(remoteRows).toHaveLength(1)
+    await expect(page.locator('.account-sync-message'))
+      .toContainText('1 of 1 queued changes acknowledged')
+    await expect(page.locator('.account-conflicts')).toHaveCount(0)
+  } finally {
+    if (context) await context.close()
+    await rm(userDataDirectory, { recursive: true, force: true })
+  }
+})
+
+test('shows a reload notice in an older tab when a newer tab upgrades the workspace database', async ({ page }) => {
+  test.setTimeout(60_000)
+  const account = createTestAccount()
+  const bikeName = 'Workspace upgrade bike ' + randomUUID()
+
+  await openBikeGarage(page)
+  await signUp(page, account)
+  await choosePrivateAccountStorage(page)
+  await createBikeProfile(page, bikeName)
+
+  const newerTab = await page.context().newPage()
+  await openBikeGarage(newerTab)
+  await openAccountPanel(newerTab)
+  await expect(newerTab.locator('.account-connected')).toContainText(account.email)
+
+  const upgradedVersion = await newerTab.evaluate(async ({ databaseName, nextVersion }) => {
+    return await new Promise<number>((resolve, reject) => {
+      const request = indexedDB.open(databaseName, nextVersion)
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains('future-schema-probe')) {
+          request.result.createObjectStore('future-schema-probe', { keyPath: 'id' })
+        }
+      }
+      request.onsuccess = () => {
+        const database = request.result
+        const version = database.version
+        database.close()
+        resolve(version)
+      }
+      request.onerror = () => reject(
+        request.error ?? new Error('Unable to complete the simulated workspace upgrade.'),
+      )
+    })
+  }, {
+    databaseName: WORKSPACE_DATABASE_NAME,
+    nextVersion: WORKSPACE_DATABASE_VERSION + 1,
+  })
+
+  expect(upgradedVersion).toBe(WORKSPACE_DATABASE_VERSION + 1)
+  await expect(page.locator('.workspace-database-notice'))
+    .toContainText('本地数据结构已升级，需要刷新页面')
+  await expect(newerTab.locator('.workspace-database-notice'))
+    .toContainText('本地数据结构已升级，需要刷新页面')
+  await newerTab.close()
+})
+
 
 })
