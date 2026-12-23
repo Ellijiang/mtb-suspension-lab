@@ -1,7 +1,7 @@
 # MTB Suspension Lab — 下一阶段执行计划
 
 **制定日期：** 2026-12-23  
-**计划状态：** P2 本地 Bike Garage/AnalysisRun 已通过 CI；P3 账户同步与冲突解决已实现；刷新/重新登录、断网恢复、跨浏览器恢复及账号隔离已通过本地 Supabase + Chromium E2E；托管 Supabase 与真实设备 QA 仍未完成  
+**计划状态：** P2 本地 Bike Garage/AnalysisRun 已通过 CI；P3 账户登录、账户分区缓存、持久 outbox、手动 pull/push、字段级冲突处理及本地浏览器恢复/隔离 E2E 已通过 CI；托管 Supabase、账号导出/删除/备份恢复、多标签页/浏览器崩溃和真实设备 QA 仍未完成  
 **当前执行分支：** `p3-browser-recovery-e2e`（基于 `0.8.0-domain-foundation`，尚未合并）  
 **上游稳定基线：** 0.7.0-engineering-foundation  
 **产品方向与验收：** Elliot  
@@ -469,19 +469,19 @@ P2 Bike Garage / AnalysisRun 与 P3 账户分区缓存、Supabase Auth 接入、
 
 ### P3-R — 同步可靠性与冲突解决
 
-1. **锁定依赖安装（CI 已完成）。** 已提交 npm v3 `package-lock.json`，以 `.nvmrc` 固定 Node 22.24.0，GitHub Actions 固定 npm 10.9.9 并切换为 `npm ci`；最新干净 runner 的安装、typecheck、197 项单测、构建、17 项 E2E 均通过。本机离线工作环境尚未独立执行 `npm ci`，因此不声称本机复现已完成。
+1. **锁定依赖安装（CI 已完成）。** 已提交 npm v3 `package-lock.json`，以 `.nvmrc` 固定 Node 22.24.0，GitHub Actions 固定 npm 10.9.9 并切换为 `npm ci`；最新干净 runner 的安装、typecheck、208 项单测（26 个文件）、构建和 17 项标准 Chromium E2E 均通过。本机离线环境尚未独立执行 `npm ci`，因此不声称本机复现已完成。
 2. **远端请求期限与传输故障归类（HTTP 层已完成）。** PostgREST 和 Supabase Auth SDK 网络请求均有默认 30 秒总时限，覆盖 fetch 与响应体读取；超时会 abort，fetch/body-stream 故障归入可恢复传输错误，Auth SDK 提供的 AbortSignal 会向底层传递。测试覆盖 headers/body 卡住、主动 abort、外部取消、非法 timeout 配置、响应状态/headers/body 保留，以及原有 HTTP 错误/成功响应。`getSession()` 外层本地存储和 SDK 调用本身没有另设 Promise 总时限。
 3. **Auth session 失败处理（网络层已完成）。** pull 前网络失败按 transient 报告；push 前 transient refresh 错误会持久化当前 outbox 操作的重试时间并停止本轮发送；HTTP 401 和可识别的 invalid/reused refresh-token HTTP 400 会提示重新登录且不改动队列。Auth SDK 网络请求具有与 PostgREST 相同的 30 秒总时限，覆盖响应体读取并传播 SDK 提供的 AbortSignal。`getSession()` 外层本地存储/SDK 执行没有额外 Promise 期限。
 4. **基础冲突处理（已实现并通过 CI）。** Bike Profile 支持明确选择 Keep local / Keep remote；Keep local 使用捕获的远端 revision 作为 CAS 基准，远端版本缺失时不允许 Keep remote。AnalysisRun 不可变：Keep remote 采用远端快照；Keep local 保留远端原 ID，并把本地快照另存为新 ID。实体、metadata、outbox 和解决历史在单个 IndexedDB 事务中更新，已解决冲突不会再进入未解决列表。测试覆盖两类实体、远端缺失、原 outbox 替换、冲突历史和账号隔离。
 5. **Bike Profile 字段级合并与解决历史（已实现）。** 普通对象字段递归比较、数组整体选择；所有差异必须显式选择，合并后执行完整 domain validation，再按观察到的远端 revision 排队。账户面板提供已解决记录浏览和原始 JSON 导出。AnalysisRun 仍禁止字段合并。
-6. **继续覆盖恢复与重复执行。** 已有测试覆盖账号在 pull 前切换、两条 outbox 操作之间切换、IndexedDB 双重重启，以及 Bike Profile 合并后远端再次变化时的 CAS 冲突重开。继续增加真正浏览器 reload、Auth re-login、网络中断/恢复、浏览器崩溃和并发标签页的端到端场景。
+6. **本地浏览器恢复与账号隔离（已通过 Run #564）。** 两条 Chromium + disposable local Supabase E2E 覆盖实际 UI 注册、PostgREST 断网、离线刷新、登录会话与待同步 outbox 持久化、恢复网络后的 Sync now、登出/重新登录、同账号新浏览器拉取远端车辆，以及第二账号不可见。已有单测另覆盖 pull 前账号切换、两条 outbox 操作之间切换、IndexedDB 双重重启与 CAS 冲突重开。仍需增加多标签页/session 竞态、浏览器崩溃/恢复和 hosted Supabase acceptance。
 
 ### P3-R 验收门槛
 
 - 干净 GitHub Actions runner 已用固定 Node/npm 与同一 `package-lock.json` 成功执行 `npm ci`；本地机器复现仍待在有网络的开发环境单独验收。
 - PostgREST 和 Supabase Auth SDK 的远端 HTTP 请求均有明确上限；超时分类为可恢复错误，队列与本地数据完整保留。`getSession()` 外层非网络工作另作验证。
 - 已实现的 Profile Keep local / Keep remote 能维持 revision-CAS 语义；AnalysisRun 冲突解决不会改变远端原 ID 下的不可变快照内容。
-- 双账号隔离、RLS、迁移、pgTAP、Auth/PostgREST 集成测试和全部应用测试在 Run #51277069344 全绿。
+- 双账号隔离、RLS、迁移、2 pgTAP 文件 / 36 断言、1 个 Auth/PostgREST HTTP 集成测试、208 单元测试、17 标准浏览器 E2E 和 2 个认证恢复浏览器 E2E
 - 字段级合并、历史浏览及本地浏览器断网/刷新/重新登录恢复均已通过 CI。托管 Supabase 双账号、生产备份恢复和目标网络验收仍开放；本地 CI 不等同于托管生产验收.
 
 ### 后续独立验收（不属于本轮本地 CI 通过的范围）
