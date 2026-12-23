@@ -463,9 +463,8 @@ test('recovers a committed remote write after Chromium is force-killed and relau
     // using this unique profile without allowing a graceful browser shutdown.
     const browser = context.browser()
     if (!browser) throw new Error('The persistent Chromium context has no owning browser process.')
-    const disconnected = browser.waitForEvent('disconnected', { timeout: 20_000 })
     await forceKillChromiumProfile(userDataDirectory)
-    await disconnected
+    await expect.poll(() => browser.isConnected(), { timeout: 15_000 }).toBe(false)
     context = null
 
     // Reopen the exact same disk profile. Auth localStorage and the IndexedDB
