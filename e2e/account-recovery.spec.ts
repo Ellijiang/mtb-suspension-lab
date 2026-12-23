@@ -227,9 +227,11 @@ test('broadcasts account switches across tabs without exposing the previous priv
   await expect(secondTab.getByRole('button', { name: new RegExp(bikeName) })).toBeVisible()
 
   await secondTab.getByRole('button', { name: 'Sign out on this device', exact: true }).click()
+  await openAccountPanel(page)
   await expect(page.locator('.account-mode-switch')).toBeVisible()
 
   await signUp(secondTab, accountB)
+  await openAccountPanel(page)
   await expect(page.locator('.account-connected')).toContainText(accountB.email)
   await choosePrivateAccountStorage(page)
   await choosePrivateAccountStorage(secondTab)
@@ -238,6 +240,7 @@ test('broadcasts account switches across tabs without exposing the previous priv
 
   await secondTab.getByRole('button', { name: 'Sign out on this device', exact: true }).click()
   await signIn(secondTab, accountA)
+  await openAccountPanel(page)
   await expect(page.locator('.account-connected')).toContainText(accountA.email)
   await choosePrivateAccountStorage(page)
   await choosePrivateAccountStorage(secondTab)
@@ -279,6 +282,9 @@ test('recovers a committed profile create when its response is lost and the tab 
   await choosePrivateAccountStorage(resumedPage)
   await expect(resumedPage.getByRole('button', { name: new RegExp(bikeName) })).toBeVisible()
 
+  // The first lost-response attempt is retained with the normal 2s exponential-backoff.
+  // An explicit retry after that deadline proves the same durable operation is recovered.
+  await resumedPage.waitForTimeout(2_500)
   const remoteListResponse = resumedPage.waitForResponse((response) =>
     response.url().includes('/rest/v1/bike_profiles') &&
     response.request().method() === 'GET' &&
