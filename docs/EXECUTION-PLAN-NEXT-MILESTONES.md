@@ -467,7 +467,7 @@ P2 Bike Garage / AnalysisRun 与 P3 账户分区缓存、Supabase Auth 接入、
 
 ### P3-R — 同步可靠性与冲突解决
 
-1. **锁定依赖安装（CI 已完成）。** 已提交 npm v3 `package-lock.json`，以 `.nvmrc` 固定 Node 22.24.0，GitHub Actions 固定 npm 10.9.9 并切换为 `npm ci`；最新干净 runner 的安装、typecheck、180 项单测、构建、17 项 E2E 均通过。本机离线工作环境尚未独立执行 `npm ci`，因此不声称本机复现已完成。
+1. **锁定依赖安装（CI 已完成）。** 已提交 npm v3 `package-lock.json`，以 `.nvmrc` 固定 Node 22.24.0，GitHub Actions 固定 npm 10.9.9 并切换为 `npm ci`；最新干净 runner 的安装、typecheck、185 项单测、构建、17 项 E2E 均通过。本机离线工作环境尚未独立执行 `npm ci`，因此不声称本机复现已完成。
 2. **远端请求期限与传输故障归类（HTTP 层已完成）。** PostgREST 和 Supabase Auth SDK 网络请求均有默认 30 秒总时限，覆盖 fetch 与响应体读取；超时会 abort，fetch/body-stream 故障归入可恢复传输错误，Auth SDK 提供的 AbortSignal 会向底层传递。测试覆盖 headers/body 卡住、主动 abort、外部取消、非法 timeout 配置、响应状态/headers/body 保留，以及原有 HTTP 错误/成功响应。`getSession()` 外层本地存储和 SDK 调用本身没有另设 Promise 总时限。
 3. **Auth session 失败处理（网络层已完成）。** pull 前网络失败按 transient 报告；push 前 transient refresh 错误会持久化当前 outbox 操作的重试时间并停止本轮发送；HTTP 401 和可识别的 invalid/reused refresh-token HTTP 400 会提示重新登录且不改动队列。Auth SDK 网络请求具有与 PostgREST 相同的 30 秒总时限，覆盖响应体读取并传播 SDK 提供的 AbortSignal。`getSession()` 外层本地存储/SDK 执行没有额外 Promise 期限。
 4. **补齐冲突解决闭环。** 冲突列表要能查看冲突原因、基准/远端版本和本地/远端数据。Bike Profile 可在用户明确选择后保留本地、采用远端或逐字段合并；合并结果必须经过完整 schema/domain validation 和 revision-CAS。AnalysisRun 是不可变快照，不提供字段合并，只允许保留指定副本或导出两份。解决动作本身也必须可恢复、幂等并写入 outbox。
