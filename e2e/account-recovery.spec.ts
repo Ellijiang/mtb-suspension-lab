@@ -108,6 +108,7 @@ test('retains pending account data through a PostgREST outage and restores the s
   await expect(page.locator('.account-sync-message')).not.toContainText('pending items remain')
 
   await page.getByRole('button', { name: 'Sign out on this device', exact: true }).click()
+  await openAccountPanel(page)
   await expect(page.locator('.account-mode-switch')).toBeVisible()
   await signIn(page, account)
   await choosePrivateAccountStorage(page)
