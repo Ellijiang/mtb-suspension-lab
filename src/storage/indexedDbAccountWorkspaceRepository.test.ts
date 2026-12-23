@@ -714,6 +714,91 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
     }])
   })
 
+  it('restores an unresolved Bike Profile merge after repository restart and preserves resolved history plus outbox', async () => {
+    const base = profile('resolve-bike-merge-restart', 'Shared profile')
+    const local = {
+      ...base,
+      identity: { ...base.identity, manufacturer: 'Local manufacturer' },
+      frameSizes: [{
+        ...base.frameSizes[0],
+        geometry: { ...base.frameSizes[0].geometry, reachMm: 458 },
+      }, ...base.frameSizes.slice(1)],
+    }
+    const remote = {
+      ...base,
+      identity: { ...base.identity, manufacturer: 'Remote manufacturer' },
+      frameSizes: [{
+        ...base.frameSizes[0],
+        geometry: { ...base.frameSizes[0].geometry, reachMm: 462 },
+      }, ...base.frameSizes.slice(1)],
+    }
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: local, revision: 12, savedAt: '2026-12-23T03:40:00.000Z' }],
+      [],
+      '2026-12-23T03:41:00.000Z',
+    )
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: remote, revision: 12, savedAt: '2026-12-23T03:42:00.000Z' }],
+      [],
+      '2026-12-23T03:43:00.000Z',
+    )
+    const [originalConflict] = await repository.listConflicts(accountA)
+    const merge = mergeBikeProfileConflict(local, remote, {
+      '/identity/manufacturer': 'remote',
+      '/frameSizes': 'local',
+    }, '2026-12-23T03:44:00.000Z')
+    if (!merge.ok) throw new Error(merge.issues.map((issue) => issue.message).join('; '))
+
+    await repository.close()
+    idSequence = 0
+    repository = new IndexedDbAccountWorkspaceRepository({
+      databaseName: currentDatabaseName,
+      idFactory: (prefix) => prefix + '-after-refresh-' + (++idSequence),
+    })
+
+    const [restoredConflict] = await repository.listConflicts(accountA)
+    expect(restoredConflict).toMatchObject({
+      conflictId: originalConflict.conflictId,
+      resolutionState: 'unresolved',
+      localPayload: local,
+      remotePayload: remote,
+      observedRemoteRevision: 12,
+    })
+    expect(await repository.listConflictHistory(accountB)).toEqual([])
+
+    await repository.resolveConflict(accountA, restoredConflict.conflictId, 'merge', merge.profile)
+    const queuedBeforeSecondRestart = await repository.listOutbox(accountA)
+    expect(queuedBeforeSecondRestart).toMatchObject([{
+      entityType: 'bike-profile',
+      action: 'upsert',
+      entityId: local.id,
+      baseRemoteRevision: 12,
+      payload: merge.profile,
+    }])
+
+    await repository.close()
+    repository = new IndexedDbAccountWorkspaceRepository({
+      databaseName: currentDatabaseName,
+      idFactory: (prefix) => prefix + '-after-second-refresh-' + (++idSequence),
+    })
+
+    expect(await repository.listConflicts(accountA)).toEqual([])
+    expect(await repository.listConflictHistory(accountA)).toMatchObject([{
+      conflictId: originalConflict.conflictId,
+      resolutionState: 'resolved',
+      resolution: { action: 'merge', resultingEntityId: local.id },
+      localPayload: local,
+      remotePayload: remote,
+    }])
+    expect(await repository.listConflictHistory(accountB)).toEqual([])
+    expect((await repository.getBikeProfile(accountA, local.id))?.profile).toEqual(merge.profile)
+    expect(await repository.listOutbox(accountA)).toEqual(queuedBeforeSecondRestart)
+    await expect(repository.resolveConflict(accountA, originalConflict.conflictId, 'merge', merge.profile))
+      .rejects.toThrow('already been resolved')
+  })
+
   it('refuses invalid Bike Profile merge payloads without resolving or changing a conflict', async () => {
     const local = profile('resolve-bike-invalid-merge', 'Local profile')
     const remote = profile(local.id, 'Remote profile')
