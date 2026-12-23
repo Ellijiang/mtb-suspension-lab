@@ -35,13 +35,13 @@
 - AccountSyncCoordinator：用户点击 Sync now 后先拉取/合并远端快照，再按依赖顺序推送可执行操作；包含 session/account guard、幂等恢复、有限重试和 durable conflict 记录。相同 revision 内容不一致、AnalysisRun 同 ID 内容不一致及分页拉取中的远端缺失，都会保留两份数据并进入 conflict，而非静默覆盖/删除。
 - 本地 Supabase CLI / PostgreSQL 17 migration、两份 pgTAP / 36 项断言，以及双 Auth 用户 + JWT 的 PostgREST HTTP 安全集成测试。
 
-**最新完全通过的代码 CI：** [Run #51265292160](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51265292160)，代码 commit `516782db8a980c632a0a2ec03d7c9c37e70ca120`：168 unit tests / 23 files、17 Chromium E2E、typecheck、生产构建、2 pgTAP files / 36 assertions 和 1 个本地双账号 Auth/PostgREST 集成测试全部通过。
+**最新完全通过的代码 CI：** [Run #51267197990](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51267197990)，代码 commit `0eb59faf695cc970e063d0086203e3924be0bbc1`：175 unit tests / 24 files、17 Chromium E2E、typecheck、生产构建、2 pgTAP files / 36 assertions 和 1 个本地双账号 Auth/PostgREST 集成测试全部通过。
 
 ### 当前边界与未完成项
 
 - 公共 Pages 预览没有配置托管 Supabase URL / publishable key，因此公开站点目前仍为 device-only；当前代码中的登录与 Sync now 仅在配置项目的环境可用。
 - 同步是用户主动点击，不是应用启动自动同步、后台任务或 realtime。
-- 冲突数据会保留本地/远端快照并在 UI 显示；Profile keep local / keep remote / 字段合并与 AnalysisRun 双副本选择/导出等人工解决操作尚未实现。
+- 冲突数据会保留本地/远端快照并在 UI 显示，且可分别导出本地与远端 JSON 快照；Profile keep local / keep remote / 字段合并与 AnalysisRun 副本选择/正式解决动作仍未实现。
 - 没有托管 Supabase 双账号验收、生产备份/恢复、账号删除/导出闭环或杭州目标网络 DNS/TLS/p95 测量；Supabase 仍是候选，不把本地 POC 说成生产服务。
 - 四连杆当前只支持 coupler-axle planar adapter；没有任意拓扑求解、完整前叉、整车 ground-frame、轮胎接触或时域动态骑行模拟。
 - 没有已验证的 Commencal/OEM suspension pivot coordinate dataset；真实 iPhone/iPad Safari、触屏和完整桌面浏览器矩阵仍待验收。
@@ -248,11 +248,11 @@
 
 - 没有后台 worker、应用启动自动同步、foreground timer 或 Supabase Realtime。
 - 尚无 keep-local / keep-remote / field-by-field merge 等用户冲突解决操作。
-- 尚无 `package-lock.json`；CI 目前使用 `npm install`。Supabase REST 请求尚未设置应用层总时限，响应体读取异常也尚未统一归类为可重试传输错误。
+- 尚无 `package-lock.json`；CI 目前使用 `npm install`，完整 transitive dependency tree 尚未锁定。PostgREST 请求现在有默认 30 秒总时限（可配置），包含响应体读取；超时会 abort，fetch/body-stream 传输故障统一按 transient error 处理。Auth SDK 的 `getSession()`/token refresh 路径尚无应用层期限。
 - 没有托管 Supabase project 配置给公共 Pages 预览；公开站点当前仍显示 not configured，运行 device-only 模式。
 - 尚无托管 Auth/Data API 两用户验收、生产备份/恢复、账户删除/完整导出闭环或目标网络延迟测量。
 
-**最新验证：** [GitHub Actions Run #51265292160](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51265292160) 在代码 commit `516782db8a980c632a0a2ec03d7c9c37e70ca120` 全绿：168 unit tests / 23 files、17 Chromium E2E、typecheck、生产 build、2 pgTAP files / 36 assertions，以及 1 个本地 Auth + PostgREST 双账号集成测试。
+**最新验证：** [GitHub Actions Run #51267197990](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51267197990) 在代码 commit `0eb59faf695cc970e063d0086203e3924be0bbc1` 全绿：175 unit tests / 24 files、17 Chromium E2E、typecheck、生产 build、2 pgTAP files / 36 assertions，以及 1 个本地 Auth + PostgREST 双账号集成测试。
 
 ### P3.2 安全验收
 
@@ -468,7 +468,7 @@ P2 Bike Garage / AnalysisRun 与 P3 账户分区缓存、Supabase Auth 接入、
 ### P3-R — 同步可靠性与冲突解决
 
 1. **锁定依赖安装。** 生成并审查 `package-lock.json`，记录 Node/npm 版本和依赖来源；在本地与 CI 复现 `npm ci`，确认干净环境下 typecheck、单测、构建和 E2E 一致后，再替换 CI 的 `npm install`。
-2. **为远端请求设置明确期限。** 给 Supabase REST 请求加可配置的总时限与 `AbortSignal`；将连接失败、超时、响应体读取中断统一映射为 transient transport error。测试请求头等待、响应体读取、主动 abort、HTTP 4xx/5xx 和成功响应，确保超时后 Outbox payload 不丢失、不会被错误标记为永久 blocked。
+2. **远端请求期限与传输故障归类（已完成）。** SupabaseRestClient 默认 30 秒总时限覆盖 fetch 和响应体读取；超时会 abort，响应体读取中断与 fetch 失败统一成为 transient `SupabaseTransportError`，HTTP 4xx/5xx 的状态、错误码和详情仍保留。测试覆盖主动 abort、body-stream failure、非法 timeout 配置、现有 HTTP 错误和成功响应。Auth SDK session lookup 本身的总时限仍待独立评估。
 3. **收紧 Auth session 失败路径。** 验证 pull 前、pull 后和逐条 push 前发生 token refresh / session lookup 错误时的行为；保留未确认操作，显示可恢复错误，不让身份切换后的 JWT 发送旧账户 payload。
 4. **补齐冲突解决闭环。** 冲突列表要能查看冲突原因、基准/远端版本和本地/远端数据。Bike Profile 可在用户明确选择后保留本地、采用远端或逐字段合并；合并结果必须经过完整 schema/domain validation 和 revision-CAS。AnalysisRun 是不可变快照，不提供字段合并，只允许保留指定副本或导出两份。解决动作本身也必须可恢复、幂等并写入 outbox。
 5. **覆盖恢复与重复执行。** 增加测试：重复 pull 不产生重复冲突、重复 Sync now 不重复创建快照、超时重试后只确认服务端已接受的操作、删除 tombstone 不越过依赖操作、账号切换/退出不会串发请求。

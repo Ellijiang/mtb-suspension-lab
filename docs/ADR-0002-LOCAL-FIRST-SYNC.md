@@ -136,6 +136,7 @@ Realtime notifications are hints, not the source of truth and not a substitute f
 ## Failure handling
 
 - Network/DNS/TLS timeout: preserve local changes and retry with bounded exponential backoff.
+- Every PostgREST request is bounded by a configurable total deadline (30 seconds by default), including response-body consumption. A stalled fetch is aborted; fetch and body-stream failures are normalized to a transient transport error, so the local outbox payload remains pending and follows bounded retry policy. The deadline begins after Auth session lookup returns; hosted-network latency and Auth SDK session-refresh deadlines remain separate acceptance work.
 - Expired/invalid session: pause sync and request re-authentication; never fall back to an admin credential.
 - RLS 401/403: permanent authorization error; do not retry indefinitely.
 - Revision mismatch: mark conflict and stop pushing that entity until resolved.
