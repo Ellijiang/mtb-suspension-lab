@@ -111,7 +111,8 @@ export default function AccountAccessPanel({
 
   useEffect(() => {
     let active = true
-    if (!account) {
+    const syncAccountId = account?.id
+    if (!syncAccountId) {
       setConflictRecords([])
       return () => { active = false }
     }

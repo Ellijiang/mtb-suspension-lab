@@ -37,8 +37,8 @@ jobs:
       - uses: supabase/setup-cli@v3
         with:
           version: ^3
-      - name: Start an isolated local Supabase stack
-        run: supabase start
+      - name: Start the local Supabase stack without unused UI and email services
+        run: supabase start --exclude studio,mailpit
       - name: Apply migrations to the local database
         run: supabase db reset --local
       - name: Run pgTAP authorization tests
