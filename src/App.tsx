@@ -11,6 +11,8 @@ import AccountAccessPanel from './components/AccountAccessPanel'
 import { IndexedDbAccountWorkspaceRepository } from './storage/indexedDbAccountWorkspaceRepository'
 import { IndexedDbAccountBikeProfileRepository } from './storage/indexedDbAccountBikeProfileRepository'
 import { IndexedDbAccountAnalysisRunRepository } from './storage/indexedDbAccountAnalysisRunRepository'
+import { WORKSPACE_DATABASE_EVENT, WORKSPACE_DATABASE_NAME } from './storage/workspaceDatabase'
+import type { WorkspaceDatabaseEventDetail } from './storage/workspaceDatabase'
 
 type Mechanism = 'single-pivot' | 'four-bar'
 type Segment = { from: Point2; to: Point2; kind: 'frame' | 'link' | 'shock' }
@@ -60,7 +62,43 @@ function App() {
   const projectStore = useMemo(() => new IndexedDbProjectStore(), [])
   const accountWorkspace = useMemo(() => new IndexedDbAccountWorkspaceRepository(), [])
   const [accountId, setAccountId] = useState<string | null>(null)
+  const [workspaceDatabaseNotice, setWorkspaceDatabaseNotice] = useState<'blocked' | 'reload-required' | null>(null)
   const [accountRefreshKey, setAccountRefreshKey] = useState(0)
+  useEffect(() => {
+    const handleWorkspaceDatabaseEvent = (event: Event) => {
+      const detail = (event as CustomEvent<WorkspaceDatabaseEventDetail>).detail
+      if (!detail || detail.databaseName !== WORKSPACE_DATABASE_NAME) return
+      if (detail.type === 'versionchange') {
+        setWorkspaceDatabaseNotice('reload-required')
+      } else if (detail.type === 'blocked') {
+        setWorkspaceDatabaseNotice('blocked')
+      } else if (detail.type === 'opened' || detail.type === 'open-failed') {
+        setWorkspaceDatabaseNotice((current) =>
+          current === 'reload-required' ? current : null,
+        )
+      }
+    }
+
+    window.addEventListener(WORKSPACE_DATABASE_EVENT, handleWorkspaceDatabaseEvent)
+    return () => window.removeEventListener(WORKSPACE_DATABASE_EVENT, handleWorkspaceDatabaseEvent)
+  }, [])
+
+  const workspaceDatabaseNoticeNode = workspaceDatabaseNotice ? (
+    <div className="workspace-database-notice" role="alert">
+      <div>
+        <strong>{workspaceDatabaseNotice === 'reload-required'
+          ? '本地数据结构已升级，需要刷新页面'
+          : '本地数据升级正在等待其他标签页释放连接'}</strong>
+        <p>{workspaceDatabaseNotice === 'reload-required'
+          ? '为了避免旧版本继续读写，请刷新本页后再继续。已保存的本地档案和待同步数据不会因此被删除。'
+          : '请关闭或刷新其他 MTB Suspension Lab 标签页。当前升级请求会在旧连接关闭后继续。'}</p>
+      </div>
+      <button type="button" onClick={() => window.location.reload()}>
+        刷新页面
+      </button>
+    </div>
+  ) : null
+
   const handleAccountChange = useCallback((nextAccountId: string | null) => {
     setAccountId(nextAccountId)
   }, [])
@@ -437,7 +475,9 @@ function App() {
 
   if (activeModule === 'garage') {
     return (
-      <BikeGarage
+      <>
+        {workspaceDatabaseNoticeNode}
+        <BikeGarage
         key={accountId ?? 'signed-out'}
         onOpenKinematics={() => setActiveModule('kinematics')}
         accountId={accountId}
@@ -445,12 +485,14 @@ function App() {
         accountAnalysisRepository={accountAnalysisRepository}
         refreshKey={accountRefreshKey}
         accountPanel={accountPanel}
-      />
+        />
+      </>
     )
   }
 
   return (
     <main className="app-shell" data-drag-target={dragTarget ?? undefined}>
+      {workspaceDatabaseNoticeNode}
       <header className="topbar">
         <a className="wordmark" href="#" aria-label="MTB Suspension Lab home">
           <span className="mark">M</span>
