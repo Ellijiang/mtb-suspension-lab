@@ -160,7 +160,7 @@ function isAuthenticationFailure(error: unknown): boolean {
     candidate?.message,
   ].filter((value): value is string => typeof value === 'string').join(' ')
   return candidate?.status === 400 &&
-    /refresh[\\s_-]*token|invalid[\\s_-]*grant|token[\\s_-]*expired/i.test(detail)
+    /refresh[\s_-]*token|invalid[\s_-]*grant|token[\s_-]*expired/i.test(detail)
 }
 
 function isTransientTransportFailure(error: unknown): boolean {
