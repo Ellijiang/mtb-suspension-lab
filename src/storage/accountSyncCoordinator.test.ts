@@ -35,6 +35,8 @@ import type {
 import type {
   StoredAnalysisRun,
 } from './analysisRunRepository'
+import type { CrossTabSyncLockProvider } from './browserCrossTabSyncLock'
+import { CrossTabSyncLockBusyError } from './browserCrossTabSyncLock'
 
 const accountA = 'account-a'
 const accountB = 'account-b'
@@ -232,6 +234,7 @@ afterEach(async () => {
 function makeCoordinator(
   sessions: readonly (SupabaseSessionSnapshot | null | Error)[] = [sessionA],
   retryBaseMs = 2_000,
+  crossTabSyncLock?: CrossTabSyncLockProvider,
 ) {
   return new AccountSyncCoordinator({
     accountId: accountA,
@@ -242,6 +245,7 @@ function makeCoordinator(
     now: () => new Date(fixedNow),
     retryBaseMs,
     retryMaxMs: 60_000,
+    ...(crossTabSyncLock ? { crossTabSyncLock } : {}),
   })
 }
 
@@ -879,6 +883,39 @@ describe('AccountSyncCoordinator', () => {
     expect(profiles.records.has(first.id)).toBe(true)
     expect(profiles.records.has(second.id)).toBe(false)
     expect(await repository.listOutbox(accountA)).toHaveLength(1)
+  })
+
+  it('blocks a second independent coordinator while another tab owns the shared sync lock', async () => {
+    const bike = makeProfile('cross-tab-lock-bike')
+    await repository.saveBikeProfile(bike, null, accountA)
+
+    let held = false
+    const sharedLock: CrossTabSyncLockProvider = {
+      async runExclusive<T>(operation: () => Promise<T>): Promise<T> {
+        if (held) throw new CrossTabSyncLockBusyError()
+        held = true
+        try {
+          return await operation()
+        } finally {
+          held = false
+        }
+      },
+    }
+    const gate: { release: () => void } = { release: () => {} }
+    profiles.waitBeforeSave = new Promise<void>((resolve) => { gate.release = resolve })
+    const first = makeCoordinator([sessionA], 2_000, sharedLock)
+    const second = makeCoordinator([sessionA], 2_000, sharedLock)
+
+    const firstRun = first.run()
+    await expect.poll(() => profiles.calls.some((call) => call.startsWith('save:'))).toBe(true)
+    await expect(second.run()).rejects.toBeInstanceOf(AccountSyncAlreadyRunningError)
+    expect(profiles.calls.filter((call) => call.startsWith('save:'))).toHaveLength(1)
+    expect(await repository.listOutbox(accountA)).toHaveLength(1)
+
+    gate.release()
+    const result = await firstRun
+    expect(result.acknowledged).toBe(1)
+    expect(await repository.listOutbox(accountA)).toHaveLength(0)
   })
 
   it('throws when another run is started on the same coordinator concurrently', async () => {
