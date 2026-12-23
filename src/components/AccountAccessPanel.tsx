@@ -226,9 +226,9 @@ export default function AccountAccessPanel({
       <details className="account-access account-access-unconfigured">
         <summary>Account sync · not configured</summary>
         <div className="account-access-popover">
-          <strong>Private account sync is optional.</strong>
-          <p>Add your Supabase project URL and publishable key to a local <code>.env</code> file using <code>.env.example</code> as a template. Never put a service-role or secret key in browser variables.</p>
-          <span className="account-hint">The device-only Bike Garage continues to work without an account.</span>
+          <strong>Account sync isn't configured for this site.</strong>
+          <p>Bike Garage remains available in device-only mode. Your bike profiles and analysis snapshots stay in this browser and are not uploaded from this site.</p>
+          <span className="account-hint">You can continue to save locally and export JSON backups.</span>
         </div>
       </details>
     )
