@@ -76,7 +76,7 @@ Steps:
 4. Record physical iOS Safari, other engines, hosted Supabase, production backups and target-network latency as still open unless separately verified.
 5. Stop before merge/release/deploy.
 
-## Review checklist — current implementation acceptance passed in Run #586
+## Review checklist — current implementation acceptance passed in Run #602
 
 - [x] No unprotected duplicate sync path remains in the browser runtime; the full coordinator run is guarded by the Web Locks provider.
 - [x] A busy tab never clears or mutates another tab's outbox state; two-tab browser E2E asserts only one profile writer.
@@ -84,12 +84,13 @@ Steps:
 - [x] A lost response after successful remote commit is recoverable without duplicate records; both page-reopen and full persistent-profile relaunch E2E pass after an accepted HTTP 201.
 - [x] No data is removed to “fix” a failed test; retry backoff and durable outbox semantics are preserved.
 - [x] IndexedDB blocked/versionchange lifecycle tests prove delayed upgrade completion, old repository invalidation, data preservation and reload-required UI notice.
-- [x] CI green for implementation commit `c02d3043d28dd878c0471f9a9491b5b4cddb2b12`: 215 unit tests, 17 standard Chromium E2E, 7 authenticated browser E2E, 36 pgTAP assertions and 1 dual-account Auth/PostgREST integration.
+- [x] CI green for implementation commit `7ce7240f43e0c1407691165eecad59b0ed5d9d29` in [Run #602](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51333606305): 215 unit tests, 17 standard Chromium E2E, 8 authenticated browser E2E, 36 pgTAP assertions and 1 dual-account Auth/PostgREST integration.
 - [x] Documentation evidence records the exact run and keeps hosted, physical-device and forced-crash limitations explicit.
 
 ## Follow-up outside this slice
 
-- [ ] Force-kill browser process / simulate OS crash or power loss; verify browser-profile recovery under ungraceful termination.
+- [x] Force-kill the Chromium process group on Linux; after relaunching the same profile, explicitly sign in again and verify account Bike Profile/outbox recovery with exactly one remote row (Run #602).
+- [ ] Simulate OS-level crash, power loss or storage-device corruption; these are distinct from killing browser processes.
 - [ ] Real iOS Safari/iPadOS Safari, Firefox and WebKit acceptance.
 - [ ] Hosted Supabase two-account Auth/Data API security and account export/delete/backup/restore.
 - [ ] Measure DNS, TLS, sign-in and profile/AnalysisRun CRUD p95 on the target China/Hangzhou networks.

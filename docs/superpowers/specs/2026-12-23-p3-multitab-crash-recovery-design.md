@@ -1,7 +1,7 @@
 # P3 Multi-tab and Crash Recovery — Design
 
 **Date:** 2026-12-23  
-**Status:** Implemented and CI-verified on `p3-multitab-crash-recovery`; implementation evidence: [Run #586](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51312061343)  
+**Status:** Implemented and CI-verified on `p3-multitab-crash-recovery`; latest implementation evidence: [Run #602](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51333606305)  
 **Branch:** `p3-multitab-crash-recovery`  
 **Parent:** `p3-browser-recovery-e2e` at `b45ff35b9dfa9b9aab5c20494bbb9e17e27eda3e`
 
@@ -55,15 +55,16 @@ The old page must be told that a new application version/database schema is read
 
 **Out of scope:** hosted Supabase activation, background/timer sync, Supabase Realtime, a new backend provider decision, account deletion/export/production backup, dynamic simulation, new kinematic solvers, merging to main, release or deployment.
 
-## Acceptance — verified in Run #586 (2026-12-23)
+## Acceptance — verified in Run #602 (2026-12-23)
 
 - Two tabs sharing one browser context cannot run duplicate push flows; only one writer reaches the remote profile create endpoint for the queued profile.
 - A concurrent second-tab Sync now reports the lock state without corrupting local state.
 - Auth session changes propagate across tabs; account B never sees account A's private local or remote records after the switch.
 - A committed remote create with a lost browser response recovers after reload with exactly one remote record and zero pending operations.
 - IndexedDB blocked/versionchange tests prove the open promise and cached connection cannot leak or leave the old application tab using a closed connection silently.
-- Full typecheck, 215 unit tests / 27 files, production build, 17 standard Chromium E2E, local Supabase RLS/Auth/PostgREST tests, and 7 authenticated browser E2E pass on implementation commit `c02d3043d28dd878c0471f9a9491b5b4cddb2b12`.
-- The status documents continue to distinguish Chromium/local-Supabase CI evidence from physical Safari, hosted service, forced-process-crash/power-loss and production recovery evidence.
+- Full typecheck, 215 unit tests / 27 files, production build, 17 standard Chromium E2E, local Supabase RLS/Auth/PostgREST tests, and 8 authenticated browser E2E pass on implementation commit `7ce7240f43e0c1407691165eecad59b0ed5d9d29`.
+- A Linux-only E2E sends `SIGKILL` to every Chromium process using the unique persistent profile after an accepted remote write; on relaunch, the test explicitly signs in again because Auth localStorage session persistence is not guaranteed under forced termination. The original account Bike Profile and pending outbox are recovered, and retry leaves exactly one remote row without conflict.
+- The status documents continue to distinguish Chromium/local-Supabase CI evidence from physical Safari, hosted service, OS-crash/power-loss and production recovery evidence.
 - No merge, release or deployment occurs.
 
 ## References checked 2026-12-23
@@ -79,7 +80,7 @@ The old page must be told that a new application version/database schema is read
 
 Implemented files include `src/storage/browserCrossTabSyncLock.ts`, its tests, `src/storage/accountSyncCoordinator.ts`, the coordinator test suite, `src/storage/workspaceDatabase.ts`, `src/storage/indexedDbAccountWorkspaceRepository.ts`, their tests, `src/App.tsx`, `src/styles.css`, and `e2e/account-recovery.spec.ts`.
 
-Run #586 passed these seven authenticated browser scenarios against the disposable local Supabase stack:
+Run #602 passed these eight authenticated browser scenarios against the disposable local Supabase stack:
 1. Offline PostgREST recovery after reload and re-login.
 2. Same-account fresh browser-context retrieval and second-account isolation.
 3. Same-context two-tab Sync now contention with one remote writer.
@@ -87,7 +88,8 @@ Run #586 passed these seven authenticated browser scenarios against the disposab
 5. Remote profile insert accepted (HTTP 201), browser response dropped, tab reopened and outbox retry idempotently reconciles one remote row.
 6. Entire Chromium persistent profile gracefully closed and relaunched; Auth session, IndexedDB Bike Profile and pending outbox recover.
 7. A newer tab upgrades the IndexedDB schema and older tab receives a refresh-required UI notice.
+8. Chromium is force-killed on Linux and relaunched with the same profile; after explicit re-login, the original Bike Profile and durable outbox remain available and retry converges to one remote row with no conflict. The Auth localStorage session itself was not restored by the forced kill.
 
 Unit tests additionally confirm a blocked database open request waits for the old connection to close, and a repository invalidated by versionchange cannot keep writing through a stale cached connection; pre-upgrade Bike Profile and outbox rows remain present.
 
-Not proven: forced process kill, OS crash, power loss, disk corruption, physical iOS Safari/iPadOS Safari, Firefox/WebKit matrix, hosted Supabase, production backup/restore or target-network latency. No merge/release/deployment was performed.
+Not proven: OS-level crash, power loss, disk corruption, physical iOS Safari/iPadOS Safari, Firefox/WebKit matrix, hosted Supabase, production backup/restore or target-network latency. The Linux Chromium process-level `SIGKILL` test passes only with explicit re-login; automatic Auth session restoration after forced termination is not claimed. No merge/release/deployment was performed.

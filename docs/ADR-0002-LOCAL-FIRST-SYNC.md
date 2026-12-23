@@ -153,9 +153,9 @@ A browser E2E intercepts the request with `route.fetch()`, allows PostgREST to r
 
 ### Verified evidence and limits
 
-Run [#586](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51312061343) on `c02d3043d28dd878c0471f9a9491b5b4cddb2b12` passed 215 unit tests, 17 standard Chromium E2E, 7 authenticated Chromium E2E, two pgTAP files / 36 assertions and one local Auth/PostgREST dual-account integration test. The authenticated tests include same-origin multi-tab locking, cross-tab account switching/partition isolation, lost-response recovery, graceful persistent-profile close/relaunch and IndexedDB upgrade notice.
+Run [#602](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51333606305) on `7ce7240f43e0c1407691165eecad59b0ed5d9d29` passed 215 unit tests across 27 files, 17 standard Chromium E2E, 8 authenticated Chromium E2E, two pgTAP files / 36 assertions and one local Auth/PostgREST dual-account integration test. The authenticated tests include same-origin multi-tab locking, cross-tab account switching/partition isolation, lost-response recovery, graceful persistent-profile close/relaunch, IndexedDB upgrade notice, and Linux Chromium process-group `SIGKILL` followed by explicit re-login and recovery of the original account Bike Profile/outbox with exactly one remote row and no conflict.
 
-This is disposable local Supabase + Chromium evidence. It does not prove hosted Supabase behavior, physical iOS Safari or Firefox/WebKit compatibility, forced process termination, OS crash, power loss, disk corruption or production backups. The app still performs only user-triggered sync; no background sync or Realtime is enabled.
+This is disposable local Supabase + Chromium evidence, not hosted production evidence. The Linux `SIGKILL` scenario confirms the account's IndexedDB Bike Profile and outbox can be recovered after the user signs in again, but the Supabase Auth localStorage session key is absent after the forced termination; automatic sign-in restoration is not guaranteed. The test does not prove OS crash, power loss, disk corruption, physical iOS Safari or Firefox/WebKit compatibility, or production backups. The app still performs only user-triggered sync; no background sync or Realtime is enabled.
 
 ## Automatic sync and Realtime decision
 
