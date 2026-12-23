@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { createSupabaseAccountSyncRuntime } from '../storage/createSupabaseAccountSyncRuntime'
@@ -39,6 +39,7 @@ export default function AccountAccessPanel({
     [client],
   )
   const [account, setAccount] = useState<{ readonly id: string; readonly email: string | null } | null>(null)
+  const activeAccountIdRef = useRef<string | null>(null)
   const [mode, setMode] = useState<AuthMode>('sign-in')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -72,8 +73,14 @@ export default function AccountAccessPanel({
     const publishSession = (session: Session | null) => {
       if (!active) return
       const next = sessionSummary(session)
+      const nextAccountId = next?.id ?? null
+      if (activeAccountIdRef.current !== nextAccountId) {
+        activeAccountIdRef.current = nextAccountId
+        setConflictRecords([])
+        setSyncMessage('')
+      }
       setAccount(next)
-      onAccountChange(next?.id ?? null)
+      onAccountChange(nextAccountId)
       setError('')
     }
 
@@ -209,13 +216,16 @@ export default function AccountAccessPanel({
       if (result.transientFailures > 0) parts.push(String(result.transientFailures) + ' temporary failures')
       if (result.authenticationRequired) parts.push('Sign in again to continue')
       if (result.pendingRemaining > 0) parts.push(String(result.pendingRemaining) + ' pending items remain')
-      const unresolved = await workspace.listConflicts(account.id)
+      const unresolved = await workspace.listConflicts(syncAccountId)
+      if (activeAccountIdRef.current !== syncAccountId) return
       setConflictRecords(unresolved)
       if (unresolved.length > 0) parts.push(String(unresolved.length) + ' unresolved conflicts saved locally')
       setSyncMessage(parts.join(' · '))
       onSyncComplete()
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Account sync failed.')
+      if (activeAccountIdRef.current === syncAccountId) {
+        setError(reason instanceof Error ? reason.message : 'Account sync failed.')
+      }
     } finally {
       setSyncBusy(false)
     }
