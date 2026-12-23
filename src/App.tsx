@@ -10,6 +10,7 @@ import BikeGarage from './features/garage/BikeGarage'
 import AccountAccessPanel from './components/AccountAccessPanel'
 import { IndexedDbAccountWorkspaceRepository } from './storage/indexedDbAccountWorkspaceRepository'
 import { IndexedDbAccountBikeProfileRepository } from './storage/indexedDbAccountBikeProfileRepository'
+import { IndexedDbAccountAnalysisRunRepository } from './storage/indexedDbAccountAnalysisRunRepository'
 
 type Mechanism = 'single-pivot' | 'four-bar'
 type Segment = { from: Point2; to: Point2; kind: 'frame' | 'link' | 'shock' }
@@ -68,6 +69,10 @@ function App() {
   }, [])
   const accountRepository = useMemo(
     () => accountId ? new IndexedDbAccountBikeProfileRepository(accountId, accountWorkspace) : null,
+    [accountId, accountWorkspace],
+  )
+  const accountAnalysisRepository = useMemo(
+    () => accountId ? new IndexedDbAccountAnalysisRunRepository(accountId, accountWorkspace) : null,
     [accountId, accountWorkspace],
   )
   const accountPanel = (
@@ -436,6 +441,7 @@ function App() {
         onOpenKinematics={() => setActiveModule('kinematics')}
         accountId={accountId}
         accountRepository={accountRepository}
+        accountAnalysisRepository={accountAnalysisRepository}
         refreshKey={accountRefreshKey}
         accountPanel={accountPanel}
       />

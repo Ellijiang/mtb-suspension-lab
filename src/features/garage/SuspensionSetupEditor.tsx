@@ -14,13 +14,13 @@ import type {
 } from '../../domain/bikeProfile'
 import type { Point2 } from '../../engine/kinematics/types'
 import type { StoredBikeProfile } from '../../storage/bikeProfileRepository'
-import { IndexedDbAnalysisRunRepository } from '../../storage/indexedDbAnalysisRunRepository'
-import type { StoredAnalysisRun } from '../../storage/analysisRunRepository'
+import type { AnalysisRunRepository, StoredAnalysisRun } from '../../storage/analysisRunRepository'
 
 type Mechanism = 'single-pivot' | 'four-bar'
 
 interface SuspensionSetupEditorProps {
   readonly record: StoredBikeProfile
+  readonly analysisRepository: AnalysisRunRepository
   readonly onSaveProfile: (
     profile: BikeProfileDocument,
     expectedRevision: number,
@@ -188,8 +188,7 @@ function exportAnalysisRun(run: KinematicAnalysisRunDocument) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-function SuspensionSetupEditor({ record, onSaveProfile }: SuspensionSetupEditorProps) {
-  const analysisRepository = useMemo(() => new IndexedDbAnalysisRunRepository(), [])
+function SuspensionSetupEditor({ record, analysisRepository, onSaveProfile }: SuspensionSetupEditorProps) {
   const [mechanism, setMechanism] = useState<Mechanism>('single-pivot')
   const [frameSizeId, setFrameSizeId] = useState(record.profile.frameSizes[0]?.id ?? '')
   const [modelName, setModelName] = useState('Rear suspension')

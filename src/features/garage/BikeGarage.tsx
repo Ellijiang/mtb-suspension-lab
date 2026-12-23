@@ -16,12 +16,15 @@ import {
   IndexedDbBikeProfileRepository,
 } from '../../storage/indexedDbBikeProfileRepository'
 import type { BikeProfileRepository, StoredBikeProfile } from '../../storage/bikeProfileRepository'
+import { IndexedDbAnalysisRunRepository } from '../../storage/indexedDbAnalysisRunRepository'
+import type { AnalysisRunRepository } from '../../storage/analysisRunRepository'
 import SuspensionSetupEditor from './SuspensionSetupEditor'
 
 interface BikeGarageProps {
   readonly onOpenKinematics: () => void
   readonly accountId: string | null
   readonly accountRepository: BikeProfileRepository | null
+  readonly accountAnalysisRepository: AnalysisRunRepository | null
   readonly refreshKey: number
   readonly accountPanel: ReactNode
 }
@@ -119,10 +122,15 @@ function BikeGarage({
   onOpenKinematics,
   accountId,
   accountRepository,
+  accountAnalysisRepository,
   refreshKey,
   accountPanel,
 }: BikeGarageProps) {
   const localRepository = useMemo(() => new IndexedDbBikeProfileRepository(), [])
+  const localAnalysisRepository = useMemo(() => new IndexedDbAnalysisRunRepository(), [])
+  const activeAnalysisRepository = storageMode === 'account' && accountAnalysisRepository
+    ? accountAnalysisRepository
+    : localAnalysisRepository
   const [storageMode, setStorageMode] = useState<'device' | 'account'>('device')
   const repository = storageMode === 'account' && accountRepository
     ? accountRepository
@@ -609,7 +617,12 @@ function BikeGarage({
                   ))}
                 </div>
 
-                <SuspensionSetupEditor key={`${storageMode}:${selectedRecord.profile.id}`} record={selectedRecord} onSaveProfile={saveProfileRevision} />
+                <SuspensionSetupEditor
+                  key={`${storageMode}:${accountId ?? 'device'}:${selectedRecord.profile.id}`}
+                  record={selectedRecord}
+                  analysisRepository={activeAnalysisRepository}
+                  onSaveProfile={saveProfileRevision}
+                />
 
                 <form className="garage-add-size" onSubmit={addFrameSize}>
                   <div className="garage-subheading"><strong>Add another frame size</strong><span>NEW COORDINATE SYSTEM</span></div>
