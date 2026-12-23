@@ -98,6 +98,13 @@ export class AccountWorkspaceConflictError extends Error {
   }
 }
 
+export class WorkspaceDatabaseVersionChangedError extends Error {
+  constructor(readonly databaseName: string) {
+    super('The local workspace database was upgraded by another tab. Refresh this page before continuing.')
+    this.name = 'WorkspaceDatabaseVersionChangedError'
+  }
+}
+
 export class AccountWorkspaceRecordNotFoundError extends Error {
   constructor(
     readonly entityType: SyncEntityType,
@@ -363,6 +370,7 @@ function operationPriority(operation: SyncOutboxOperation): number {
 
 export class IndexedDbAccountWorkspaceRepository {
   private databasePromise: Promise<IDBDatabase> | null = null
+  private databaseVersionChanged = false
   private readonly databaseName: string
   private readonly idFactory: (prefix: string) => string
 
@@ -372,9 +380,24 @@ export class IndexedDbAccountWorkspaceRepository {
   }
 
   private openDatabase(): Promise<IDBDatabase> {
+    if (this.databaseVersionChanged) {
+      return Promise.reject(new WorkspaceDatabaseVersionChangedError(this.databaseName))
+    }
     if (this.databasePromise) return this.databasePromise
-    this.databasePromise = openWorkspaceDatabase(this.databaseName)
-    return this.databasePromise
+
+    const pending = openWorkspaceDatabase(this.databaseName).then((database) => {
+      database.addEventListener('versionchange', () => {
+        this.databaseVersionChanged = true
+      })
+      return database
+    })
+    this.databasePromise = pending
+    // Failed opens must be retryable. In particular, never retain a rejected
+    // Promise forever after an IndexedDB open/upgrade error.
+    void pending.catch(() => {
+      if (this.databasePromise === pending) this.databasePromise = null
+    })
+    return pending
   }
 
   /**
@@ -3133,8 +3156,12 @@ export class IndexedDbAccountWorkspaceRepository {
 
   async close(): Promise<void> {
     if (!this.databasePromise) return
-    const database = await this.databasePromise
-    database.close()
-    this.databasePromise = null
+    const pending = this.databasePromise
+    try {
+      const database = await pending
+      database.close()
+    } finally {
+      if (this.databasePromise === pending) this.databasePromise = null
+    }
   }
 }
