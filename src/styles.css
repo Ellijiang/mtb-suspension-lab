@@ -350,3 +350,7 @@ h1 em{font-style:normal;color:#84958a}
   .analysis-detail-grid>div{padding:8px 0}
   .saved-analysis-actions{align-items:flex-end}
 }
+.account-conflict-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}
+.account-conflict-actions button{padding:4px 7px;border:1px solid #dcd2c3;border-radius:3px;background:#fff;color:#716048;font:600 8px Manrope,sans-serif;cursor:pointer}
+.account-conflict-actions button:hover{border-color:#bda98b;background:#faf7f1}
+.account-conflict-actions small{color:#948772;font-size:8px;line-height:1.5}

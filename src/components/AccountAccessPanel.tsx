@@ -5,6 +5,7 @@ import { createSupabaseAccountSyncRuntime } from '../storage/createSupabaseAccou
 import { IndexedDbAccountWorkspaceRepository } from '../storage/indexedDbAccountWorkspaceRepository'
 import { SupabaseAuthSessionProvider } from '../storage/supabaseRestClient'
 import type { SyncConflictRecord } from '../domain/sync'
+import { exportSyncConflictPayload, type SyncConflictPayloadSide } from '../domain/syncConflictExport'
 import {
   getSupabaseBrowserClient,
   readSupabaseBrowserConfig,
@@ -194,6 +195,27 @@ export default function AccountAccessPanel({
     }
   }
 
+  const exportConflictPayload = (
+    conflict: SyncConflictRecord,
+    side: SyncConflictPayloadSide,
+  ) => {
+    try {
+      const exported = exportSyncConflictPayload(conflict, side)
+      if (!exported) return
+      const blob = new Blob([exported.json], { type: 'application/json;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = exported.filename
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to export the conflict snapshot.')
+    }
+  }
+
   const syncNow = async () => {
     const syncAccountId = account?.id
     if (!runtime || !syncAccountId || syncBusy) return
@@ -274,6 +296,19 @@ export default function AccountAccessPanel({
                   <div className="account-conflict-item" key={conflict.conflictId}>
                     <span>{conflict.entityType === 'bike-profile' ? 'Bike Profile' : 'AnalysisRun'} · {conflict.entityId}</span>
                     <small>{conflict.reason}</small>
+                    <div className="account-conflict-actions">
+                      <button type="button" onClick={() => exportConflictPayload(conflict, 'local')}>
+                        Export local JSON
+                      </button>
+                      {conflict.remotePayload !== null && (
+                        <button type="button" onClick={() => exportConflictPayload(conflict, 'remote')}>
+                          Export remote JSON
+                        </button>
+                      )}
+                      {conflict.remotePayload === null && (
+                        <small>Remote copy was missing; only the preserved local version is available.</small>
+                      )}
+                    </div>
                   </div>
                 ))}
                 {conflictRecords.length > 5 && <small>And {conflictRecords.length - 5} more saved conflicts.</small>}
