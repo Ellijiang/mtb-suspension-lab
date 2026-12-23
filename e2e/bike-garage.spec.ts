@@ -283,3 +283,18 @@ test('preserves Chinese bike profile names in JSON export filenames', async ({ p
   const download = await downloadPromise
   expect(download.suggestedFilename()).toBe('山地车架参数档案.json')
 })
+
+
+test('shows a plain device-only status when account sync is not configured', async ({ page }) => {
+  await page.goto('/')
+  const accountSummary = page.getByText('Account sync · not configured')
+  await expect(accountSummary).toBeVisible()
+  await accountSummary.click()
+  await expect(page.getByText("Account sync isn't configured for this site.")).toBeVisible()
+  await expect(page.getByText(/not uploaded from this site/)).toBeVisible()
+  await expect(page.getByText(/Add your Supabase project URL/)).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Bike Garage' }).click()
+  await expect(page.getByText('Device-only storage')).toBeVisible()
+  await expect(page.getByText(/Nothing is uploaded automatically/)).toBeVisible()
+})
