@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 0.7.0-engineering-foundation, 0.8.0-domain-foundation]
+    branches: [main, 0.7.0-engineering-foundation, 0.8.0-domain-foundation, 'p3-*']
   pull_request:
     branches: [main]
 
@@ -56,6 +56,7 @@ jobs:
       - name: Run pgTAP authorization tests
         run: supabase test db --local
       - name: Export ephemeral local API credentials
+        id: supabase
         run: |
           supabase status -o env > "$RUNNER_TEMP/local-supabase-env"
           SUPABASE_STATUS_FILE="$RUNNER_TEMP/local-supabase-env" node --input-type=module <<'NODE'
@@ -73,6 +74,11 @@ jobs:
           if (!apiUrl || !publishableKey || !adminApiKey || !serviceRoleJwt) {
             throw new Error('Local Supabase env output missing API_URL, PUBLISHABLE_KEY/ANON_KEY or admin key/JWT. Available variable names: ' + Object.keys(values).join(', '))
           }
+          const outputs = [
+            'api_url=' + apiUrl,
+            'publishable_key=' + publishableKey,
+          ]
+          appendFileSync(process.env.GITHUB_OUTPUT, outputs.join(String.fromCharCode(10)) + String.fromCharCode(10))
           appendFileSync(process.env.GITHUB_ENV, [
             'API_URL=' + apiUrl,
             'PUBLISHABLE_KEY=' + publishableKey,
@@ -83,3 +89,15 @@ jobs:
           NODE
       - name: Test real Auth and PostgREST with two temporary accounts
         run: node --test supabase/tests/api/private_garage_api.test.mjs
+
+      - name: Install app dependencies and Chromium for authenticated browser tests
+        run: |
+          npm install --global npm@10.9.9
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Exercise browser recovery against the local Supabase stack
+        run: npm run test:e2e -- e2e/account-recovery.spec.ts
+        env:
+          VITE_SUPABASE_URL: ${{ steps.supabase.outputs.api_url }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ steps.supabase.outputs.publishable_key }}
+          VITE_GIT_COMMIT_SHA: ${{ github.sha }}
