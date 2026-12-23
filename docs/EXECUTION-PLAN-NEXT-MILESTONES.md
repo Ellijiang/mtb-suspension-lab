@@ -35,7 +35,7 @@
 - AccountSyncCoordinator：用户点击 Sync now 后先拉取/合并远端快照，再按依赖顺序推送可执行操作；包含 session/account guard、幂等恢复、有限重试和 durable conflict 记录。相同 revision 内容不一致、AnalysisRun 同 ID 内容不一致及分页拉取中的远端缺失，都会保留两份数据并进入 conflict，而非静默覆盖/删除。
 - 本地 Supabase CLI / PostgreSQL 17 migration、两份 pgTAP / 36 项断言，以及双 Auth 用户 + JWT 的 PostgREST HTTP 安全集成测试。
 
-**最新完全通过的代码 CI：** [Run #51269607802](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51269607802)，代码 commit `4c6201e28b6d8a960a8a605cc685c3b882528344`：180 unit tests / 24 files、17 Chromium E2E、typecheck、生产构建、2 pgTAP files / 36 assertions 和 1 个本地双账号 Auth/PostgREST 集成测试全部通过。Node 22.24.0 / npm 10.9.9 与锁文件安装 `npm ci` 已在同一干净 runner 验证。
+**最新完全通过的代码 CI：** [Run #51270470857](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51270470857)，代码 commit `d21f89ba0b7aa607d641d803f375ca5e62c230f6`：185 unit tests / 25 files、17 Chromium E2E、typecheck、生产构建、2 pgTAP files / 36 assertions 和 1 个本地双账号 Auth/PostgREST 集成测试全部通过。Node 22.24.0 / npm 10.9.9 与锁文件安装 `npm ci` 已在同一干净 runner 验证。
 
 ### 当前边界与未完成项
 
@@ -248,11 +248,11 @@
 
 - 没有后台 worker、应用启动自动同步、foreground timer 或 Supabase Realtime。
 - 尚无 keep-local / keep-remote / field-by-field merge 等用户冲突解决操作。
-- 已提交 npm v3 `package-lock.json`（175 个 package records，含根项目），`.nvmrc` 固定 Node 22.24.0；CI 固定 npm 10.9.9 并使用 `npm ci`，干净 GitHub runner 已验证通过。本机离线环境尚未独立执行 `npm ci`。PostgREST 请求有默认 30 秒总时限，覆盖响应体读取；Auth SDK `getSession()`/token refresh 网络请求自身仍没有应用层总时限。
+- 已提交 npm v3 `package-lock.json`（175 个 package records，含根项目），`.nvmrc` 固定 Node 22.24.0；CI 固定 npm 10.9.9 并使用 `npm ci`，干净 GitHub runner 已验证通过。本机离线环境尚未独立执行 `npm ci`。PostgREST 和 Supabase Auth SDK 发出的网络请求均有默认 30 秒总时限，覆盖响应体读取；`getSession()` 的本地会话存储/SDK 调用过程本身未另设外层总时限。
 - 没有托管 Supabase project 配置给公共 Pages 预览；公开站点当前仍显示 not configured，运行 device-only 模式。
 - 尚无托管 Auth/Data API 两用户验收、生产备份/恢复、账户删除/完整导出闭环或目标网络延迟测量。
 
-**最新验证：** [GitHub Actions Run #51269607802](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51269607802) 在代码 commit `4c6201e28b6d8a960a8a605cc685c3b882528344` 全绿：180 unit tests / 24 files、17 Chromium E2E、typecheck、生产 build、2 pgTAP files / 36 assertions，以及 1 个本地 Auth + PostgREST 双账号集成测试。
+**最新验证：** [GitHub Actions Run #51270470857](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51270470857) 在代码 commit `d21f89ba0b7aa607d641d803f375ca5e62c230f6` 全绿：185 unit tests / 25 files、17 Chromium E2E、typecheck、生产 build、2 pgTAP files / 36 assertions，以及 1 个本地 Auth + PostgREST 双账号集成测试。
 
 ### P3.2 安全验收
 
@@ -468,15 +468,15 @@ P2 Bike Garage / AnalysisRun 与 P3 账户分区缓存、Supabase Auth 接入、
 ### P3-R — 同步可靠性与冲突解决
 
 1. **锁定依赖安装（CI 已完成）。** 已提交 npm v3 `package-lock.json`，以 `.nvmrc` 固定 Node 22.24.0，GitHub Actions 固定 npm 10.9.9 并切换为 `npm ci`；最新干净 runner 的安装、typecheck、180 项单测、构建、17 项 E2E 均通过。本机离线工作环境尚未独立执行 `npm ci`，因此不声称本机复现已完成。
-2. **远端请求期限与传输故障归类（已完成）。** SupabaseRestClient 默认 30 秒总时限覆盖 fetch 和响应体读取；超时会 abort，响应体读取中断与 fetch 失败统一成为 transient `SupabaseTransportError`，HTTP 4xx/5xx 的状态、错误码和详情仍保留。测试覆盖主动 abort、body-stream failure、非法 timeout 配置、现有 HTTP 错误和成功响应。Auth SDK session lookup 本身的总时限仍待独立评估。
-3. **Auth session 失败处理（核心路径已覆盖，Auth 网络总时限仍待做）。** pull 前的网络 fetch 错误按 transient 报告；push 前的 transient refresh 错误会持久化当前 outbox 操作的重试时间并停止本轮发送；HTTP 401 和可识别的 invalid/reused refresh-token HTTP 400 会提示重新登录且不改动队列。现有账号身份 pin/切换 guard 保持生效。Supabase Auth SDK `getSession()`/refresh 本身仍没有应用层总期限或外部 AbortSignal。
+2. **远端请求期限与传输故障归类（HTTP 层已完成）。** PostgREST 和 Supabase Auth SDK 网络请求均有默认 30 秒总时限，覆盖 fetch 与响应体读取；超时会 abort，fetch/body-stream 故障归入可恢复传输错误，Auth SDK 提供的 AbortSignal 会向底层传递。测试覆盖 headers/body 卡住、主动 abort、外部取消、非法 timeout 配置、响应状态/headers/body 保留，以及原有 HTTP 错误/成功响应。`getSession()` 外层本地存储和 SDK 调用本身没有另设 Promise 总时限。
+3. **Auth session 失败处理（网络层已完成）。** pull 前网络失败按 transient 报告；push 前 transient refresh 错误会持久化当前 outbox 操作的重试时间并停止本轮发送；HTTP 401 和可识别的 invalid/reused refresh-token HTTP 400 会提示重新登录且不改动队列。Auth SDK 网络请求具有与 PostgREST 相同的 30 秒总时限，覆盖响应体读取并传播 SDK 提供的 AbortSignal。`getSession()` 外层本地存储/SDK 执行没有额外 Promise 期限。
 4. **补齐冲突解决闭环。** 冲突列表要能查看冲突原因、基准/远端版本和本地/远端数据。Bike Profile 可在用户明确选择后保留本地、采用远端或逐字段合并；合并结果必须经过完整 schema/domain validation 和 revision-CAS。AnalysisRun 是不可变快照，不提供字段合并，只允许保留指定副本或导出两份。解决动作本身也必须可恢复、幂等并写入 outbox。
 5. **覆盖恢复与重复执行。** 增加测试：重复 pull 不产生重复冲突、重复 Sync now 不重复创建快照、超时重试后只确认服务端已接受的操作、删除 tombstone 不越过依赖操作、账号切换/退出不会串发请求。
 
 ### P3-R 验收门槛
 
 - 干净 GitHub Actions runner 已用固定 Node/npm 与同一 `package-lock.json` 成功执行 `npm ci`；本地机器复现仍待在有网络的开发环境单独验收。
-- 所有远端 HTTP 请求都有明确上限；超时在 UI 中可见、分类可恢复，队列与本地数据完整保留。
+- PostgREST 和 Supabase Auth SDK 的远端 HTTP 请求均有明确上限；超时分类为可恢复错误，队列与本地数据完整保留。`getSession()` 外层非网络工作另作验证。
 - Profile 冲突解决后本地/远端 revision 状态一致；AnalysisRun 冲突解决不会改变任何已保存快照内容。
 - 双账号隔离、RLS、迁移、pgTAP、Auth/PostgREST 集成测试和全部应用测试持续全绿。
 - 所有冲突操作能在断网、刷新、重试和重新登录后恢复；无静默覆盖或静默丢弃。
