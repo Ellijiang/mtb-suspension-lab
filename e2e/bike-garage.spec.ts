@@ -176,3 +176,41 @@ test('edits existing frame geometry and clears a measurement without disturbing 
   await expect(page.locator('.garage-size-card').nth(1)).toContainText('490 mm')
   await expect(page.locator('.garage-size-card').first()).toContainText('64.0 °')
 })
+
+
+test('edits an existing suspension model in place instead of creating a duplicate', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Bike Garage' }).click()
+  await page.getByRole('button', { name: /Add a bike/ }).click()
+  await page.getByLabel('Profile name *').fill('Suspension edit test bike')
+  await page.getByLabel('First frame size *').fill('M')
+  await page.getByRole('button', { name: 'Create bike profile' }).click()
+
+  await page.getByLabel('Rear shock stroke · mm').fill('65')
+  await page.getByLabel('Main pivot X · mm').fill('0')
+  await page.getByLabel('Main pivot Y · mm').fill('0')
+  await page.getByLabel('Rear axle X · mm').fill('420')
+  await page.getByLabel('Rear axle Y · mm').fill('20')
+  await page.getByLabel('Moving shock eye X · mm').fill('220')
+  await page.getByLabel('Moving shock eye Y · mm').fill('70')
+  await page.getByLabel('Fixed shock eye X · mm').fill('100')
+  await page.getByLabel('Fixed shock eye Y · mm').fill('260')
+  await page.getByRole('button', { name: 'Save suspension model' }).click()
+
+  const configurationRows = page.locator('.suspension-configuration-row')
+  await expect(configurationRows).toHaveCount(1)
+  await expect(configurationRows.first()).toContainText('65 mm stroke')
+
+  await configurationRows.first().getByRole('button', { name: 'Edit setup' }).click()
+  await expect(page.getByLabel('Rear shock stroke · mm')).toHaveValue('65')
+  await expect(page.getByLabel('Main pivot X · mm')).toHaveValue('0')
+  await page.getByLabel('Suspension model name').fill('Revised rear suspension')
+  await page.getByLabel('Rear shock stroke · mm').fill('70')
+  await page.getByLabel('Main pivot X · mm').fill('5')
+  await page.getByRole('button', { name: 'Update suspension setup' }).click()
+
+  await expect(configurationRows).toHaveCount(1)
+  await expect(configurationRows.first()).toContainText('Revised rear suspension')
+  await expect(configurationRows.first()).toContainText('70 mm stroke')
+  await expect(page.getByText(/Previous AnalysisRun snapshots remain unchanged/)).toBeVisible()
+})

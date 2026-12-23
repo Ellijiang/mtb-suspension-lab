@@ -89,6 +89,31 @@ const makePointObservations = (
   verification: 'unverified',
 }))
 
+const topologyPointMap = (topology: SuspensionModel['topology']): Map<string, Point2> => {
+  if (topology.type === 'single-pivot') {
+    return new Map([
+      ['main-pivot', topology.pivot],
+      ['rear-axle-top-out', topology.axleAtTopOut],
+      ['moving-shock-eye-top-out', topology.movingShockEyeAtTopOut],
+      ['fixed-shock-eye', topology.fixedShockEye],
+    ])
+  }
+  if (topology.type === 'four-bar') {
+    return new Map([
+      ['crank-pivot', topology.crankPivot],
+      ['rocker-pivot', topology.rockerPivot],
+      ['rear-axle-coupler-local', topology.axleOnCoupler],
+      ['moving-shock-eye-link-local', topology.shockMount.local],
+      ['fixed-shock-eye', topology.fixedShockEye],
+    ])
+  }
+  return new Map()
+}
+
+const samePoint = (left: Point2 | undefined, right: Point2 | undefined): boolean =>
+  left !== undefined && right !== undefined &&
+  left.x === right.x && left.y === right.y
+
 const buildTopology = (mechanism: Mechanism, fields: SetupFields): {
   topology: SinglePivotTopology | FourBarTopology | null
   observationPointIds: string[]
@@ -192,6 +217,7 @@ function SuspensionSetupEditor({ record, analysisRepository, onSaveProfile }: Su
   const [mechanism, setMechanism] = useState<Mechanism>('single-pivot')
   const [frameSizeId, setFrameSizeId] = useState(record.profile.frameSizes[0]?.id ?? '')
   const [modelName, setModelName] = useState('Rear suspension')
+  const [editingConfigurationId, setEditingConfigurationId] = useState<string | null>(null)
   const [fields, setFields] = useState<SetupFields>(initialFields)
   const [sweepDegrees, setSweepDegrees] = useState('10')
   const [busy, setBusy] = useState(false)
@@ -203,7 +229,75 @@ function SuspensionSetupEditor({ record, analysisRepository, onSaveProfile }: Su
     setFields((current) => ({ ...current, [key]: value }))
   }
 
-  const addSuspensionModel = async (event: FormEvent<HTMLFormElement>) => {
+  const resetSuspensionEditor = () => {
+    setEditingConfigurationId(null)
+    setFrameSizeId(record.profile.frameSizes[0]?.id ?? '')
+    setModelName('Rear suspension')
+    setFields(initialFields)
+  }
+
+  const openSuspensionEditor = (configurationId: string) => {
+    const configuration = record.profile.configurations.find((item) => item.id === configurationId)
+    const suspension = configuration
+      ? record.profile.suspensionModels.find((item) => item.id === configuration.suspensionModelId)
+      : undefined
+    if (!configuration || !suspension || suspension.topology.type === 'unsupported') {
+      setError('This saved suspension model is unsupported and cannot be edited with the current solver.')
+      return
+    }
+
+    const shockComponent = configuration.components.find((item) => item.role === 'rear-shock')
+    const strokeValue = shockComponent?.specifications.strokeMm
+    const stroke = typeof strokeValue === 'number' || typeof strokeValue === 'string'
+      ? String(strokeValue)
+      : ''
+
+    const nextFields: SetupFields = { ...initialFields, shockStrokeMm: stroke }
+    if (suspension.topology.type === 'single-pivot') {
+      const topology = suspension.topology
+      Object.assign(nextFields, {
+        pivotX: String(topology.pivot.x),
+        pivotY: String(topology.pivot.y),
+        axleX: String(topology.axleAtTopOut.x),
+        axleY: String(topology.axleAtTopOut.y),
+        movingShockX: String(topology.movingShockEyeAtTopOut.x),
+        movingShockY: String(topology.movingShockEyeAtTopOut.y),
+        fixedShockX: String(topology.fixedShockEye.x),
+        fixedShockY: String(topology.fixedShockEye.y),
+      })
+      setMechanism('single-pivot')
+    } else {
+      const topology = suspension.topology
+      Object.assign(nextFields, {
+        crankPivotX: String(topology.crankPivot.x),
+        crankPivotY: String(topology.crankPivot.y),
+        rockerPivotX: String(topology.rockerPivot.x),
+        rockerPivotY: String(topology.rockerPivot.y),
+        crankLengthMm: String(topology.crankLengthMm),
+        couplerLengthMm: String(topology.couplerLengthMm),
+        rockerLengthMm: String(topology.rockerLengthMm),
+        inputAngleDeg: String(topology.inputAngleAtTopOutRad * 180 / Math.PI),
+        assemblyBranch: String(topology.assemblyBranch),
+        axleLocalX: String(topology.axleOnCoupler.x),
+        axleLocalY: String(topology.axleOnCoupler.y),
+        shockLink: topology.shockMount.link,
+        shockLocalX: String(topology.shockMount.local.x),
+        shockLocalY: String(topology.shockMount.local.y),
+        fixedShockX: String(topology.fixedShockEye.x),
+        fixedShockY: String(topology.fixedShockEye.y),
+      })
+      setMechanism('four-bar')
+    }
+
+    setEditingConfigurationId(configurationId)
+    setFrameSizeId(configuration.frameSizeId)
+    setModelName(suspension.name)
+    setFields(nextFields)
+    setError('')
+    setMessage('Editing saved suspension setup. Existing analysis snapshots will remain unchanged.')
+  }
+
+  const saveSuspensionModel = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setError('')
     setMessage('')
@@ -227,13 +321,40 @@ function SuspensionSetupEditor({ record, analysisRepository, onSaveProfile }: Su
       return
     }
 
+    const existingConfiguration = editingConfigurationId
+      ? record.profile.configurations.find((item) => item.id === editingConfigurationId)
+      : undefined
+    const existingSuspension = existingConfiguration
+      ? record.profile.suspensionModels.find((item) => item.id === existingConfiguration.suspensionModelId)
+      : undefined
+    if (editingConfigurationId && (!existingConfiguration || !existingSuspension)) {
+      setError('The saved suspension setup no longer exists. Reload the bike profile and try again.')
+      return
+    }
+
+    const existingShock = existingConfiguration?.components.find((item) => item.role === 'rear-shock')
+    const suspensionModelId = existingSuspension?.id ?? makeId('suspension')
+    const configurationId = existingConfiguration?.id ?? makeId('configuration')
+    const shockComponentId = existingShock?.id ?? makeId('rear-shock')
+    const existingStrokeValue = existingShock?.specifications.strokeMm
+    const strokeChanged = existingShock === undefined || existingStrokeValue !== stroke
+    const oldPointMap = existingSuspension
+      ? topologyPointMap(existingSuspension.topology)
+      : new Map<string, Point2>()
+    const newPointMap = topologyPointMap(built.topology)
+    const allPointIds = new Set([...oldPointMap.keys(), ...newPointMap.keys()])
+    const frameCoordinateSystemChanged = existingSuspension !== undefined &&
+      existingSuspension.frameSizeId !== frameSizeId
+    const changedPointIds = [...allPointIds].filter((pointId) => {
+      if (frameCoordinateSystemChanged) return true
+      return !samePoint(oldPointMap.get(pointId), newPointMap.get(pointId))
+    })
+
     setBusy(true)
     try {
       const now = new Date().toISOString()
-      const suspensionModelId = makeId('suspension')
-      const configurationId = makeId('configuration')
-      const shockComponentId = makeId('rear-shock')
       const suspensionModel: SuspensionModel = {
+        ...(existingSuspension ?? {}),
         id: suspensionModelId,
         name: modelName.trim(),
         frameSizeId,
@@ -242,48 +363,91 @@ function SuspensionSetupEditor({ record, analysisRepository, onSaveProfile }: Su
         topology: built.topology,
         notes: 'User-entered kinematics geometry. Point coordinates are not OEM verified.',
       }
+      const nextShockComponent = {
+        ...(existingShock ?? {}),
+        id: shockComponentId,
+        role: 'rear-shock' as const,
+        specifications: {
+          ...(existingShock?.specifications ?? {}),
+          strokeMm: stroke,
+        },
+        notes: existingShock?.notes ??
+          'Shock stroke entered by user; eye-to-eye length is not required by the current kinematics adapter.',
+      }
+      const nextConfiguration = {
+        ...(existingConfiguration ?? {}),
+        id: configurationId,
+        name: selectedFrame.label + ' · ' + modelName.trim(),
+        frameSizeId,
+        suspensionModelId,
+        stateSelections: existingConfiguration?.stateSelections ?? [],
+        components: existingConfiguration
+          ? existingConfiguration.components.some((item) => item.role === 'rear-shock')
+            ? existingConfiguration.components.map((item) =>
+                item.role === 'rear-shock' ? nextShockComponent : item,
+              )
+            : [...existingConfiguration.components, nextShockComponent]
+          : [nextShockComponent],
+      }
+
+      const observationsWithoutStaleValues = record.profile.geometryObservations.filter((observation) => {
+        const target = observation.target
+        if (
+          changedPointIds.length > 0 &&
+          target.kind === 'suspension-point' &&
+          target.suspensionModelId === suspensionModelId &&
+          changedPointIds.includes(target.pointId)
+        ) return false
+        if (
+          strokeChanged &&
+          target.kind === 'component-specification' &&
+          target.configurationId === configurationId &&
+          target.componentId === shockComponentId &&
+          target.specificationKey === 'strokeMm'
+        ) return false
+        return true
+      })
+      const newObservations = [
+        ...makePointObservations(suspensionModelId, changedPointIds, now),
+        ...(strokeChanged ? [{
+          id: makeId('observation'),
+          target: {
+            kind: 'component-specification' as const,
+            configurationId,
+            componentId: shockComponentId,
+            specificationKey: 'strokeMm',
+          },
+          source: {
+            kind: 'user-input' as const,
+            label: 'Rear shock stroke entered in Bike Garage',
+            observedAt: now,
+          },
+          method: 'manual-entry' as const,
+          verification: 'unverified' as const,
+        }] : []),
+      ]
       const updated: BikeProfileDocument = {
         ...record.profile,
         updatedAt: now,
-        suspensionModels: [...record.profile.suspensionModels, suspensionModel],
-        configurations: [...record.profile.configurations, {
-          id: configurationId,
-          name: selectedFrame.label + ' · ' + modelName.trim(),
-          frameSizeId,
-          suspensionModelId,
-          stateSelections: [],
-          components: [{
-            id: shockComponentId,
-            role: 'rear-shock',
-            specifications: { strokeMm: stroke },
-            notes: 'Shock stroke entered by user; eye-to-eye length is not required by the current kinematics adapter.',
-          }],
-        }],
-        geometryObservations: [
-          ...record.profile.geometryObservations,
-          ...makePointObservations(suspensionModelId, built.observationPointIds, now),
-          {
-            id: makeId('observation'),
-            target: {
-              kind: 'component-specification',
-              configurationId,
-              componentId: shockComponentId,
-              specificationKey: 'strokeMm',
-            },
-            source: {
-              kind: 'user-input',
-              label: 'Rear shock stroke entered in Bike Garage',
-              observedAt: now,
-            },
-            method: 'manual-entry',
-            verification: 'unverified',
-          },
-        ],
+        suspensionModels: existingSuspension
+          ? record.profile.suspensionModels.map((item) =>
+              item.id === suspensionModelId ? suspensionModel : item,
+            )
+          : [...record.profile.suspensionModels, suspensionModel],
+        configurations: existingConfiguration
+          ? record.profile.configurations.map((item) =>
+              item.id === configurationId ? nextConfiguration : item,
+            )
+          : [...record.profile.configurations, nextConfiguration],
+        geometryObservations: [...observationsWithoutStaleValues, ...newObservations],
       }
       await onSaveProfile(updated, record.revision)
-      setMessage('Suspension model saved. All entered geometry is marked unverified until you add a source or measurement.')
-      setModelName('Rear suspension')
-      setFields((current) => ({ ...initialFields, assemblyBranch: current.assemblyBranch }))
+      setMessage(
+        editingConfigurationId
+          ? 'Suspension setup updated. Previous AnalysisRun snapshots remain unchanged.'
+          : 'Suspension model saved. All entered geometry is marked unverified until you add a source or measurement.',
+      )
+      resetSuspensionEditor()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to save suspension model.')
     } finally {
@@ -363,7 +527,7 @@ function SuspensionSetupEditor({ record, analysisRepository, onSaveProfile }: Su
         Enter measured or sourced coordinates to add a supported suspension mechanism. Coordinates and shock stroke are stored with unverified provenance until you attach evidence.
       </p>
 
-      <form className="suspension-setup-form" onSubmit={addSuspensionModel}>
+      <form className="suspension-setup-form" onSubmit={saveSuspensionModel}>
         <div className="garage-form-grid">
           <label>Frame size<select aria-label="Suspension frame size" value={frameSizeId} onChange={(event) => setFrameSizeId(event.target.value)}>
             {selectedFrames.map((size) => <option key={size.id} value={size.id}>{size.label}</option>)}
@@ -422,8 +586,15 @@ function SuspensionSetupEditor({ record, analysisRepository, onSaveProfile }: Su
         )}
 
         <div className="garage-form-footer">
-          <span>No geometry values are pre-filled. Use measured data or a documented source.</span>
-          <button className="garage-primary-button" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save suspension model'}</button>
+          <span>{editingConfigurationId ? 'Corrected values replace the setup; saved analysis snapshots remain immutable.' : 'No geometry values are pre-filled. Use measured data or a documented source.'}</span>
+          <div>
+            {editingConfigurationId && (
+              <button type="button" className="garage-secondary-button" disabled={busy} onClick={resetSuspensionEditor}>Cancel edit</button>
+            )}
+            <button className="garage-primary-button" type="submit" disabled={busy}>
+              {busy ? 'Saving…' : editingConfigurationId ? 'Update suspension setup' : 'Save suspension model'}
+            </button>
+          </div>
         </div>
       </form>
 
@@ -437,9 +608,20 @@ function SuspensionSetupEditor({ record, analysisRepository, onSaveProfile }: Su
           {currentAnalyses.map(({ configuration, suspension }) => (
             <div className="suspension-configuration-row" key={configuration.id}>
               <div><strong>{configuration.name}</strong><span>{suspension?.topology.type ?? 'Unsupported'} · {configuration.components.find((item) => item.role === 'rear-shock')?.specifications.strokeMm ?? '—'} mm stroke</span></div>
-              <button className="garage-secondary-button" disabled={busy || !suspension || suspension.topology.type === 'unsupported'} onClick={() => void createAnalysis(configuration.id)}>
-                {busy ? 'Saving…' : 'Run & save analysis'}
-              </button>
+              <div className="suspension-configuration-actions">
+                <button
+                  type="button"
+                  className="garage-secondary-button"
+                  disabled={busy || !suspension || suspension.topology.type === 'unsupported'}
+                  onClick={() => openSuspensionEditor(configuration.id)}
+                >Edit setup</button>
+                <button
+                  type="button"
+                  className="garage-secondary-button"
+                  disabled={busy || !suspension || suspension.topology.type === 'unsupported'}
+                  onClick={() => void createAnalysis(configuration.id)}
+                >{busy ? 'Saving…' : 'Run & save analysis'}</button>
+              </div>
             </div>
           ))}
 
