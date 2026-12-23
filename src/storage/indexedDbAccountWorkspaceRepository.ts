@@ -1999,14 +1999,25 @@ export class IndexedDbAccountWorkspaceRepository {
   async resolveConflict(
     accountId: string,
     conflictId: string,
-    choice: 'keep-local' | 'keep-remote',
+    choice: 'keep-local' | 'keep-remote' | 'merge',
+    mergedProfile?: BikeProfileDocument,
   ): Promise<{
     readonly action: SyncConflictResolutionAction
     readonly resultingEntityId: string
   }> {
     requireAccountId(accountId)
-    if (choice !== 'keep-local' && choice !== 'keep-remote') {
+    if (choice !== 'keep-local' && choice !== 'keep-remote' && choice !== 'merge') {
       throw new TypeError('Unsupported sync conflict resolution choice.')
+    }
+    if (choice === 'merge') {
+      if (!mergedProfile) throw new TypeError('A merged Bike Profile document is required.')
+      const validation = validateBikeProfile(mergedProfile)
+      if (!validation.valid) {
+        throw new TypeError('Merged Bike Profile failed validation: ' +
+          validation.issues.map((item) => item.path + ' ' + item.message).join('; '))
+      }
+    } else if (mergedProfile !== undefined) {
+      throw new TypeError('Merged Bike Profile payload is only valid for a merge resolution.')
     }
 
     const database = await this.openDatabase()
@@ -2137,6 +2148,14 @@ export class IndexedDbAccountWorkspaceRepository {
                 const stored = decodeAccountBikeProfile(entityValue, metadata, accountId)
                 const nextRevision = stored.revision + 1
 
+                if (choice === 'merge' && (
+                  conflict.remotePayload === null ||
+                  !mergedProfile ||
+                  mergedProfile.id !== conflict.entityId
+                )) {
+                  throw new Error('A Bike Profile merge requires a valid merged document with the original entity ID and a captured remote copy.')
+                }
+
                 if (choice === 'keep-remote') {
                   if (conflict.remotePayload === null || conflict.observedRemoteRevision === null) {
                     throw new Error('There is no verified remote Bike Profile copy to keep.')
@@ -2163,11 +2182,16 @@ export class IndexedDbAccountWorkspaceRepository {
                   metadataStore.put({ id: metaId, metadata: updatedMetadata } satisfies StoredSyncMetadata)
                   action = 'keep-remote'
                 } else {
+                  const retainedProfile = choice === 'merge' ? mergedProfile! : stored.profile
+                  const profileValidation = validateBikeProfile(retainedProfile)
+                  if (!profileValidation.valid || retainedProfile.id !== conflict.entityId) {
+                    throw new TypeError('The retained Bike Profile is invalid or its ID changed.')
+                  }
                   const updatedRecord: AccountBikeProfileRecord = {
                     id: profileCacheKey(accountId, conflict.entityId),
                     accountId,
                     entityId: conflict.entityId,
-                    profile: cloneJson(stored.profile),
+                    profile: cloneJson(retainedProfile),
                     revision: nextRevision,
                     savedAt: now,
                   }
@@ -2185,7 +2209,7 @@ export class IndexedDbAccountWorkspaceRepository {
                     entityId: conflict.entityId,
                     localRevision: nextRevision,
                     baseRemoteRevision: conflict.observedRemoteRevision,
-                    payload: cloneJson(stored.profile),
+                    payload: cloneJson(retainedProfile),
                   })
                   const updatedMetadata = makeSyncMetadata({
                     ...metadata,
@@ -2201,9 +2225,12 @@ export class IndexedDbAccountWorkspaceRepository {
                   profileStore.put(updatedRecord)
                   metadataStore.put({ id: metaId, metadata: updatedMetadata } satisfies StoredSyncMetadata)
                   outbox.add({ id: operation.operationId, operation } satisfies StoredSyncOperation)
-                  action = 'keep-local'
+                  action = choice === 'merge' ? 'merge' : 'keep-local'
                 }
               } else {
+                if (choice === 'merge') {
+                  throw new TypeError('Immutable AnalysisRun snapshots cannot be field-merged.')
+                }
                 if (entityValue === undefined) {
                   throw new Error('The local immutable AnalysisRun copy is missing; refusing to resolve without it.')
                 }
