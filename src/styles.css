@@ -354,3 +354,20 @@ h1 em{font-style:normal;color:#84958a}
 .account-conflict-actions button{padding:4px 7px;border:1px solid #dcd2c3;border-radius:3px;background:#fff;color:#716048;font:600 8px Manrope,sans-serif;cursor:pointer}
 .account-conflict-actions button:hover{border-color:#bda98b;background:#faf7f1}
 .account-conflict-actions small{color:#948772;font-size:8px;line-height:1.5}
+
+.account-conflict-merge{display:grid;gap:7px;margin-top:8px;padding:9px;border:1px solid #e3e9e4;border-radius:4px;background:#f8faf8}
+.account-conflict-merge>p{margin:0 0 3px;color:#748278;font-size:8px;line-height:1.6}
+.account-merge-field{display:grid;gap:5px;min-width:0;margin:0;padding:7px;border:1px solid #e7ece8;border-radius:3px;background:#fff}
+.account-merge-field legend{max-width:100%;padding:0 3px;color:#5e7064;font:600 8px 'DM Mono',monospace;overflow-wrap:anywhere}
+.account-merge-field label{display:grid;grid-template-columns:14px 42px minmax(0,1fr);align-items:start;gap:5px;padding:5px;border:1px solid transparent;border-radius:3px;cursor:pointer}
+.account-merge-field label.selected{border-color:#cbd9ce;background:#f2f7f3}
+.account-merge-field input{width:12px;height:12px;margin:1px 0 0;accent-color:#617c68}
+.account-merge-field label>span{color:#718075;font-size:8px;font-weight:600}
+.account-merge-field code{min-width:0;color:#68766d;font:8px/1.5 'DM Mono',monospace;overflow-wrap:anywhere;white-space:pre-wrap}
+.account-conflict-merge>button{justify-self:end;padding:7px 10px;border:1px solid #617968;border-radius:3px;background:#617968;color:#fff;font:600 8px Manrope,sans-serif;cursor:pointer}
+.account-conflict-merge>button:disabled{opacity:.45;cursor:not-allowed}
+.account-conflict-history{margin-top:10px;padding-top:8px;border-top:1px solid #e5eae6}
+.account-conflict-history>summary{color:#68796e;font-size:9px;font-weight:600;cursor:pointer}
+.account-conflict-history-item{display:grid;gap:4px;padding:8px 0;border-top:1px solid #edf0ed}
+.account-conflict-history-item>strong{color:#637268;font-size:8px}
+.account-conflict-history-item>small{color:#8b978e;font-size:8px;line-height:1.5}
