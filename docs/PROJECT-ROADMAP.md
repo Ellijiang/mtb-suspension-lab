@@ -213,7 +213,7 @@ Revisit broader suspension setup and community capabilities only after the perso
 - Anti-squat, anti-rise, chain growth and pedal kickback.
 - Six-bar, sliding and 3D linkage solvers.
 - Public forum/community publishing.
-- Production cloud accounts and synchronization until the backend proof-of-concept, two-account authorization tests, backup/export checks and target-network latency gates pass.
+- Hosted production cloud accounts and cross-device synchronization until hosted Auth/Data API security, backup/recovery, account export/delete and target-network latency gates pass. The development branch already contains an account-partitioned local workspace and user-triggered sync; the public preview remains device-only without a hosted Supabase project.
 
 **Important distinctions:**
 
@@ -225,9 +225,9 @@ Revisit broader suspension setup and community capabilities only after the perso
 ## Execution plan
 
 - Detailed next-milestone plan: [EXECUTION-PLAN-NEXT-MILESTONES.md](EXECUTION-PLAN-NEXT-MILESTONES.md). It defines P0–P8, 0.7.x hardening, 0.8.0 private account garage, 0.9.0 kinematic playback and dynamic-model validation, cross-cutting UI/localization/QA, risks and acceptance gates.
-- Local-first account sync proposal: [ADR-0002](ADR-0002-LOCAL-FIRST-SYNC.md). It defines account-partitioned local cache, outbox/tombstones, revision-CAS conflicts, immutable AnalysisRun ordering, session refresh and a no-Realtime MVP.
+- Local-first account sync ADR and implementation status: [ADR-0002](ADR-0002-LOCAL-FIRST-SYNC.md). Account-partitioned local persistence, durable outbox/tombstones, revision-CAS conflict preservation and explicit pull/push sync are implemented on the development branch; hosted production enablement and user-facing conflict resolution remain open.
 - Backend region comparison: [ADR-0003](ADR-0003-BACKEND-REGION-EVALUATION.md). It compares current Supabase/Appwrite/Firebase region footprints, auth/data geography, offline semantics and a Hangzhou China Mobile/fixed-broadband benchmark gate.
-- P0 data-contract work is in source: Bike Profile v1, AnalysisRun v1, JSON Schemas, fixtures, legacy migration and runtime validators. A local Supabase database + Auth/PostgREST security POC has passed; provider adapters are implemented but not wired into the UI. Remaining gates include full external JSON Schema validation, hosted Auth/Data API/security verification, sync design, solver branch-continuity and physical touch QA.
+- P0 data contracts and the initial P3 account-sync slice are in source: Bike Profile v1, AnalysisRun v1, JSON Schemas, fixtures, legacy migration, runtime validators, Supabase Auth UI, account-partitioned IndexedDB, durable outbox and explicit Sync now. The provider adapters are wired into the development UI. CI validates the local Supabase CLI stack, not a hosted deployment. Remaining gates include hosted Auth/Data API/security verification, user-facing conflict resolution, account export/delete/restore and production backup/recovery, target-network latency, physical touch QA and the full desktop browser matrix.
 
 ## Research records
 
