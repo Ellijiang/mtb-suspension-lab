@@ -304,6 +304,18 @@ export function syncEntityKey(metadata: SyncMetadata): string {
 }
 
 
+export type SyncConflictResolutionAction =
+  | 'keep-local'
+  | 'keep-remote'
+  | 'keep-local-as-copy'
+
+export interface SyncConflictResolution {
+  readonly action: SyncConflictResolutionAction
+  readonly resolvedAt: string
+  /** The original entity ID, or the new AnalysisRun ID created to preserve both copies. */
+  readonly resultingEntityId: string
+}
+
 export interface SyncConflictRecord {
   readonly documentType: 'mtb-suspension-lab/sync-conflict'
   readonly schemaVersion: 1
@@ -318,7 +330,9 @@ export interface SyncConflictRecord {
   readonly localPayload: BikeProfileDocument | KinematicAnalysisRunDocument
   readonly remotePayload: BikeProfileDocument | KinematicAnalysisRunDocument | null
   readonly reason: string
-  readonly resolutionState: 'unresolved'
+  readonly resolutionState: 'unresolved' | 'resolved'
+  /** Optional so unresolved records created by earlier schema-version-1 builds remain readable. */
+  readonly resolution?: SyncConflictResolution | null
 }
 
 export function validateSyncConflictRecord(
@@ -359,8 +373,33 @@ export function validateSyncConflictRecord(
   if (!isNonEmptyString(value.reason)) {
     issues.push(issue('reason', 'Conflict reason is required.'))
   }
-  if (value.resolutionState !== 'unresolved') {
-    issues.push(issue('resolutionState', 'New sync conflicts must begin unresolved.'))
+  if (value.resolutionState !== 'unresolved' && value.resolutionState !== 'resolved') {
+    issues.push(issue('resolutionState', 'Unsupported sync conflict resolution state.'))
+  }
+  const resolution = value.resolution
+  if (value.resolutionState === 'unresolved' && resolution != null) {
+    issues.push(issue('resolution', 'An unresolved conflict cannot contain a resolution record.'))
+  }
+  if (value.resolutionState === 'resolved') {
+    if (
+      !isRecord(resolution) ||
+      (resolution.action !== 'keep-local' &&
+        resolution.action !== 'keep-remote' &&
+        resolution.action !== 'keep-local-as-copy') ||
+      typeof resolution.resolvedAt !== 'string' ||
+      !Number.isFinite(Date.parse(resolution.resolvedAt)) ||
+      !isNonEmptyString(resolution.resultingEntityId)
+    ) {
+      issues.push(issue('resolution', 'A resolved conflict requires a valid resolution action, timestamp and resulting entity ID.'))
+    }
+    if (isRecord(resolution) && value.entityType === 'bike-profile' &&
+      resolution.action === 'keep-local-as-copy') {
+      issues.push(issue('resolution.action', 'Bike Profile conflicts cannot be resolved as an immutable copy.'))
+    }
+    if (isRecord(resolution) && value.entityType === 'analysis-run' &&
+      resolution.action === 'keep-local') {
+      issues.push(issue('resolution.action', 'An AnalysisRun local copy must use a new immutable ID when a remote copy exists.'))
+    }
   }
   if (!Object.prototype.hasOwnProperty.call(value, 'remotePayload')) {
     issues.push(issue('remotePayload', 'Remote payload must be present or explicitly null.'))
