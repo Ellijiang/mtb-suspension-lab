@@ -242,16 +242,17 @@
 - IndexedDbAccountWorkspaceRepository 按 account ID 分区保存 Bike Profile、AnalysisRun、SyncMetadata、outbox 和 conflict records。
 - 账户模式下本地修改、同步 metadata 和 immutable outbox payload 在同一 IndexedDB transaction 中提交；设备本机档案不会自动归属账号。
 - AccountSyncCoordinator 通过用户主动点击 Sync now 触发：先拉取远端账户快照并 reconcile，再推送 ready outbox 操作；包括源车档案依赖排序、删除 tombstone、幂等恢复、session/account identity guard、有限指数退避和冲突持久化。
-- 冲突 UI 会显示 unresolved 数量、实体 ID 和原因；自动覆盖被阻止。本地与远端 payload 都会保留。
+- 冲突 UI 会显示 unresolved 数量、实体 ID 和原因；自动覆盖被阻止。本地与远端 payload 都会保留。相同 revision 下内容不一致、不可变 AnalysisRun 同 ID 内容不一致，以及分页 pull 中远端记录缺失，都转成可审查的持久 conflict。
 
 **当前未完成的同步体验：**
 
 - 没有后台 worker、应用启动自动同步、foreground timer 或 Supabase Realtime。
 - 尚无 keep-local / keep-remote / field-by-field merge 等用户冲突解决操作。
+- 尚无 `package-lock.json`；CI 目前使用 `npm install`。Supabase REST 请求尚未设置应用层总时限，响应体读取异常也尚未统一归类为可重试传输错误。
 - 没有托管 Supabase project 配置给公共 Pages 预览；公开站点当前仍显示 not configured，运行 device-only 模式。
 - 尚无托管 Auth/Data API 两用户验收、生产备份/恢复、账户删除/完整导出闭环或目标网络延迟测量。
 
-**最新验证：** [GitHub Actions Run #51263099800](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51263099800) 在 commit 0f32452ac0b8706c41473d91221522177c4030ee 全绿：167 unit tests / 23 files、15 Chromium E2E、typecheck、生产 build、2 pgTAP files / 36 assertions，以及 1 个本地 Auth + PostgREST 双账号集成测试。
+**最新验证：** [GitHub Actions Run #51265292160](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51265292160) 在代码 commit `516782db8a980c632a0a2ec03d7c9c37e70ca120` 全绿：168 unit tests / 23 files、17 Chromium E2E、typecheck、生产 build、2 pgTAP files / 36 assertions，以及 1 个本地 Auth + PostgREST 双账号集成测试。
 
 ### P3.2 安全验收
 
@@ -287,7 +288,7 @@
 - IndexedDB 用作离线缓存、草稿和待同步操作。
 - 已支持 device-local / private account partition 的数据隔离，账户模式显示 pending/synced/conflict 等状态。
 - Sync now 是明确的人工操作；显示 pulling、push acknowledged、pending、conflict、blocked 和 transient failure 摘要。
-- 冲突会被保留并显示原因，人工解决动作仍需实现。
+- 冲突会被保留并显示原因，人工解决动作仍需实现；远端同版本 payload 不一致与远端缺失也会被记录为 conflict。
 - 网络不可用时允许继续编辑本地草稿，但不能假报云端已保存。
 - JSON 导出无论在线/离线都应有明确可用路径。
 
