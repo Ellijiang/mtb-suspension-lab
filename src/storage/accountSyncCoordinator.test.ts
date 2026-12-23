@@ -571,6 +571,7 @@ describe('AccountSyncCoordinator', () => {
 
     const merge = mergeBikeProfileConflict(local, remote, {
       '/identity/manufacturer': 'local',
+      '/name': 'local',
     }, fixedNow.toISOString())
     if (!merge.ok) throw new Error(merge.issues.map((issue) => issue.message).join('; '))
     await repository.resolveConflict(accountA, originalConflict.conflictId, 'merge', merge.profile)
