@@ -11,23 +11,23 @@ A local-first mountain-bike geometry and suspension engineering workspace.
 
 ## 0.8.0 domain foundation
 
-The active development branch contains a working local-first Bike Garage and reusable bicycle domain layer:
+The active development branch contains a local-first Bike Garage, measured geometry records and reusable bicycle/analysis domain layer:
 
 - Versioned Bike Profile documents with multiple frame sizes, per-size coordinate systems, suspension topology, configurations, components and geometry provenance.
-- Portable JSON Schemas for Bike Profile v1 and AnalysisRun v1, plus domain-specific runtime validation.
-- A responsive Bike Garage UI to create/edit bikes, add frame sizes, import/export profiles and manage local records.
-- A Suspension Setup editor for supported Single Pivot and initial four-bar coupler-axle models.
+- Portable JSON Schemas for Bike Profile v1 and AnalysisRun v1, plus path-specific runtime validation.
+- Bike Garage workflows to create, rename and edit bikes, add frame sizes, edit the 11 modeled frame geometry dimensions, import/export JSON and delete only after explicit confirmation.
+- Suspension Setup workflows for supported Single Pivot and four-bar coupler-axle models, including editing an existing saved setup in place without changing its record identifiers.
 - A tested bridge from selected profiles/configurations to the existing kinematics solvers.
-- Immutable AnalysisRun snapshots with exact Git commit SHA, solver adapter, metric-definition version, inputs, results and diagnostics.
-- Revision-aware IndexedDB persistence for bike profiles and create-only AnalysisRun history.
-- Loss-preserving migration of legacy ProjectDocument v1 into standalone studies.
-- A local Supabase PostgreSQL 17 / RLS / Auth / PostgREST proof of concept, plus least-privilege provider repositories that are not yet wired into the UI.
+- Immutable AnalysisRun snapshots with exact Git commit SHA, solver adapter, metric-definition version, inputs, results and diagnostics. Editing a suspension setup does not mutate previously saved analysis snapshots.
+- Device-local IndexedDB repositories and account-scoped repositories for Bike Profiles and AnalysisRuns. Account-mode writes, sync metadata and immutable outbox payloads are committed atomically.
+- An explicit account sync coordinator that pulls/reconciles remote snapshots and pushes ready operations when the user selects **Sync now**. Sync is user-triggered, not background/automatic.
+- Local Supabase PostgreSQL 17 / RLS / Auth / PostgREST proof-of-concept migrations and two-account API integration tests.
 
-**Latest fully verified baseline:** GitHub Actions Run #284 (ID `51118428911`) passed typecheck, 109 unit tests across 16 files, production build, 10 Chromium E2E tests, 2 pgTAP files / 36 assertions and a local two-account Auth + PostgREST HTTP integration test. It also validates the full Bike Profile and AnalysisRun JSON Schemas with Ajv 2020-12 and exercises the new account-scoped sync metadata/outbox domain contracts.
+**Verification:** the development CI runs TypeScript checks, unit tests, production build with the exact Git SHA, Chromium Playwright browser tests, local Supabase migrations, pgTAP authorization tests and a two-account Auth + PostgREST integration test. [View CI workflow history](https://github.com/Ellijiang/mtb-suspension-lab/actions/workflows/ci.yml).
 
-The local Supabase proof of concept lives in `supabase/`. Two temporary Auth accounts exercise local Auth + PostgREST. The application contains a least-privilege PostgREST client, a structural Auth session-provider adapter, a revision-aware Bike Profile repository and a create-only AnalysisRun repository, each covered by tests. These cloud repositories are **not yet connected to Bike Garage**; the UI still uses IndexedDB, and no hosted project is linked.
+The Supabase proof of concept lives in `supabase/`. When configured with a Supabase project, the account panel supports authentication and account-partitioned local workspaces with an explicit sync action. The public GitHub Pages preview has no hosted Supabase project configured and therefore operates in device-only mode. The two-account Auth + PostgREST test runs against the local CLI stack; it does not prove a hosted production deployment.
 
-**Important limits:** this is a development branch, not a published 0.8.0 release. There is no production account/cloud sync yet. Synthetic fixtures and user-entered geometry are not OEM-verified bicycle models. Real iPhone/iPad Safari, hosted cloud authorization and dynamic whole-bike simulation remain future work.
+**Important limits:** this is a development branch, not a published 0.8.0 release. Sync is user-triggered; there is no background sync. Conflict records are preserved and displayed, but the user-facing conflict-resolution workflow is not complete. The public preview has not completed hosted database, production backup/recovery or real-device iPhone/iPad Safari acceptance. Synthetic fixtures and user-entered geometry are not OEM-verified bicycle models. Dynamic whole-bike simulation is not implemented.
 
 See:
 - [Bike Profile data model v1](docs/DATA-MODEL-V1.md)
