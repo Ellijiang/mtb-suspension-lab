@@ -238,6 +238,7 @@ test('broadcasts account switches across tabs without exposing the previous priv
   await expect(page.getByRole('button', { name: new RegExp(bikeName) })).toHaveCount(0)
   await expect(secondTab.getByRole('button', { name: new RegExp(bikeName) })).toHaveCount(0)
 
+  await openAccountPanel(secondTab)
   await secondTab.getByRole('button', { name: 'Sign out on this device', exact: true }).click()
   await signIn(secondTab, accountA)
   await openAccountPanel(page)
