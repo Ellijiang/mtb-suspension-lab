@@ -474,7 +474,7 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
       .toBe('pending-upload')
   })
 
-  it('rejects an unchanged remote revision with changed geometry without partial cache writes', async () => {
+  it('stores a same-revision Bike Profile payload mismatch as a durable conflict without aborting pull', async () => {
     const original = profile('pull-integrity-bike', 'Original')
     await repository.reconcileRemoteSnapshot(
       accountA,
@@ -484,16 +484,83 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
     )
     const inconsistent = { ...original, name: 'Changed without revision' }
 
-    await expect(repository.reconcileRemoteSnapshot(
+    const first = await repository.reconcileRemoteSnapshot(
       accountA,
       [{ profile: inconsistent, revision: 3, savedAt: '2026-12-24T01:00:00.000Z' }],
       [],
       '2026-12-24T01:01:00.000Z',
-    )).rejects.toThrow('changed without a revision change')
+    )
 
+    expect(first).toMatchObject({ detectedConflicts: 1, preservedLocalChanges: 1 })
     expect((await repository.getBikeProfile(accountA, original.id))?.profile.name).toBe('Original')
-    expect((await repository.getSyncMetadata(accountA, 'bike-profile', original.id))?.remoteRevision)
-      .toBe(3)
+    expect(await repository.getSyncMetadata(accountA, 'bike-profile', original.id)).toMatchObject({
+      state: 'conflict',
+      remoteRevision: 3,
+      lastError: { code: 'remote-revision-integrity-mismatch' },
+    })
+    expect(await repository.listConflicts(accountA)).toMatchObject([{
+      entityType: 'bike-profile',
+      entityId: original.id,
+      localPayload: original,
+      remotePayload: inconsistent,
+      observedRemoteRevision: 3,
+    }])
+
+    const repeated = await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: inconsistent, revision: 3, savedAt: '2026-12-24T01:00:00.000Z' }],
+      [],
+      '2026-12-24T02:00:00.000Z',
+    )
+    expect(repeated.detectedConflicts).toBe(0)
+    expect(await repository.listConflicts(accountA)).toHaveLength(1)
+  })
+
+  it('stores an immutable AnalysisRun payload mismatch as a durable conflict and keeps the local snapshot', async () => {
+    const bike = profile('pull-analysis-integrity-bike', 'Analysis source bike')
+    const localRun = makeRun('pull-analysis-integrity-run', bike)
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: bike, revision: 2, savedAt: '2026-12-23T02:00:00.000Z' }],
+      [],
+      '2026-12-23T02:01:00.000Z',
+    )
+    const profileOperation = (await repository.listOutbox(accountA))[0]
+    await repository.acknowledgeProfileUpsert(accountA, profileOperation.operationId, 2)
+    await repository.createAnalysisRun(localRun, accountA)
+    const runOperation = (await repository.listOutbox(accountA))[0]
+    await repository.acknowledgeAnalysisRunCreate(accountA, runOperation.operationId)
+
+    const remoteRun = { ...localRun, name: 'Remote payload with the same immutable ID' }
+    const first = await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: bike, revision: 2, savedAt: '2026-12-23T02:00:00.000Z' }],
+      [{ run: remoteRun, savedAt: '2026-12-24T02:00:00.000Z' }],
+      '2026-12-24T02:01:00.000Z',
+    )
+
+    expect(first).toMatchObject({ detectedConflicts: 1, preservedLocalChanges: 1 })
+    expect((await repository.getAnalysisRun(accountA, localRun.id))?.run).toEqual(localRun)
+    expect(await repository.getSyncMetadata(accountA, 'analysis-run', localRun.id)).toMatchObject({
+      state: 'conflict',
+      lastError: { code: 'immutable-analysis-run-mismatch' },
+    })
+    expect(await repository.listConflicts(accountA)).toMatchObject([{
+      entityType: 'analysis-run',
+      entityId: localRun.id,
+      localPayload: localRun,
+      remotePayload: remoteRun,
+      resolutionState: 'unresolved',
+    }])
+
+    const repeated = await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: bike, revision: 2, savedAt: '2026-12-23T02:00:00.000Z' }],
+      [{ run: remoteRun, savedAt: '2026-12-24T02:00:00.000Z' }],
+      '2026-12-24T03:00:00.000Z',
+    )
+    expect(repeated.detectedConflicts).toBe(0)
+    expect(await repository.listConflicts(accountA)).toHaveLength(1)
   })
 
   it('keeps another account workspace untouched by a remote snapshot pull', async () => {

@@ -1571,9 +1571,43 @@ export class IndexedDbAccountWorkspaceRepository {
                 remote.revision === metadata.remoteRevision &&
                 !equalJsonSnapshots(remote.profile, local.profile)
               ) {
-                throw new Error(
-                  'Remote Bike Profile payload changed without a revision change: ' + entityId,
-                )
+                const queued = operationsByEntity.get(metaId) ?? []
+                const reason =
+                  'Remote Bike Profile payload differs from the local copy despite reporting the same revision. Both snapshots were preserved for review.'
+                const conflict: SyncConflictRecord = {
+                  documentType: 'mtb-suspension-lab/sync-conflict',
+                  schemaVersion: 1,
+                  conflictId: this.idFactory('conflict'),
+                  accountId,
+                  entityType: 'bike-profile',
+                  entityId,
+                  operationId: queued[0]?.operation.operationId ??
+                    this.idFactory('remote-revision-mismatch'),
+                  detectedAt: pulledAt,
+                  baseRemoteRevision: metadata.remoteRevision,
+                  observedRemoteRevision: remote.revision,
+                  localPayload: local.profile,
+                  remotePayload: remote.profile,
+                  reason,
+                  resolutionState: 'unresolved',
+                }
+                const checked = validateSyncConflictRecord(conflict)
+                if (!checked.valid || !checked.value) {
+                  throw new Error('Remote revision mismatch conflict failed validation: ' +
+                    checked.issues.map((item) => item.path + ' ' + item.message).join('; '))
+                }
+                conflicts.put({ id: conflict.conflictId, conflict } satisfies StoredSyncConflict)
+                metadataStore.put({
+                  id: metaId,
+                  metadata: makeSyncMetadata({
+                    ...metadata,
+                    state: 'conflict',
+                    updatedAt: pulledAt,
+                    lastError: { code: 'remote-revision-integrity-mismatch', message: reason },
+                  }),
+                } satisfies StoredSyncMetadata)
+                counts.preservedLocalChanges += 1
+                counts.detectedConflicts += 1
               }
             } else if (
               metadata.state === 'pending-upload' ||
@@ -1681,9 +1715,44 @@ export class IndexedDbAccountWorkspaceRepository {
             }
 
             if (metadata.state === 'synced' && !equalJsonSnapshots(remote.run, local.run)) {
-              throw new Error(
-                'Immutable AnalysisRun payload differs for an already-synchronized ID: ' + entityId,
-              )
+              const queued = operationsByEntity.get(metaId) ?? []
+              const reason =
+                'Immutable AnalysisRun payload differs for an already-synchronized ID. Both snapshots were preserved for review.'
+              const conflict: SyncConflictRecord = {
+                documentType: 'mtb-suspension-lab/sync-conflict',
+                schemaVersion: 1,
+                conflictId: this.idFactory('conflict'),
+                accountId,
+                entityType: 'analysis-run',
+                entityId,
+                operationId: queued[0]?.operation.operationId ??
+                  this.idFactory('remote-analysis-mismatch'),
+                detectedAt: pulledAt,
+                baseRemoteRevision: null,
+                observedRemoteRevision: null,
+                localPayload: local.run,
+                remotePayload: remote.run,
+                reason,
+                resolutionState: 'unresolved',
+              }
+              const checked = validateSyncConflictRecord(conflict)
+              if (!checked.valid || !checked.value) {
+                throw new Error('Immutable AnalysisRun mismatch conflict failed validation: ' +
+                  checked.issues.map((item) => item.path + ' ' + item.message).join('; '))
+              }
+              conflicts.put({ id: conflict.conflictId, conflict } satisfies StoredSyncConflict)
+              metadataStore.put({
+                id: metaId,
+                metadata: makeSyncMetadata({
+                  ...metadata,
+                  state: 'conflict',
+                  updatedAt: pulledAt,
+                  lastError: { code: 'immutable-analysis-run-mismatch', message: reason },
+                }),
+              } satisfies StoredSyncMetadata)
+              counts.preservedLocalChanges += 1
+              counts.detectedConflicts += 1
+              continue
             }
             if (
               metadata.state === 'pending-upload' ||
