@@ -730,7 +730,13 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
       '2026-12-23T03:33:00.000Z',
     )
     const [conflict] = await repository.listConflicts(accountA)
-    const invalid = { ...local, id: 'wrong-bike-id' }
+    const invalid = {
+      ...local,
+      identity: {
+        ...local.identity,
+        modelYear: 2300,
+      },
+    }
 
     await expect(repository.resolveConflict(
       accountA,
