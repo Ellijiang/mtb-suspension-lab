@@ -324,3 +324,29 @@ h1 em{font-style:normal;color:#84958a}
 .garage-delete-confirmation p{margin:5px 0 0;color:#8f716b;font-size:10px;line-height:1.6}
 .garage-delete-actions{display:flex;flex-wrap:wrap;gap:7px}
 @media(max-width:560px){.garage-delete-confirmation{align-items:stretch;flex-direction:column}.garage-delete-actions{justify-content:flex-end}}
+
+.saved-analysis-entry{border-top:1px solid #edf0ee}
+.saved-analysis-entry .saved-analysis-row{border-top:0}
+.saved-analysis-details{padding:0 0 11px}
+.saved-analysis-details>summary{width:max-content;max-width:100%;padding:5px 0;color:#5e7967;font-size:10px;font-weight:600;cursor:pointer}
+.analysis-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px;margin-top:7px;border-top:1px solid #edf0ee}
+.analysis-detail-grid>div{display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid #f0f2f0}
+.analysis-detail-grid span{color:#849087;font-size:10px}
+.analysis-detail-grid strong{color:#48594e;font:500 10px 'DM Mono',monospace;text-align:right}
+.analysis-detail-section{margin-top:12px;padding-top:10px;border-top:1px solid #edf0ee}
+.analysis-detail-section>strong{display:block;color:#59685f;font-size:10px}
+.analysis-detail-section ul{margin:7px 0 0;padding-left:18px;color:#7d8980;font-size:10px;line-height:1.6}
+.analysis-no-diagnostics{margin:6px 0 0;color:#6f8a75;font-size:10px}
+.analysis-diagnostics{list-style:none;padding:0!important}
+.analysis-diagnostics li{padding:8px 0;border-top:1px dashed #e9eeea}
+.analysis-diagnostics li>span{display:inline-block;margin-right:7px;font:8px 'DM Mono',monospace;letter-spacing:.06em}
+.analysis-diagnostics li>span.diagnostic-error{color:#b45f56}
+.analysis-diagnostics li>span.diagnostic-warning{color:#a77a4a}
+.analysis-diagnostics li>strong{color:#59685f;font:500 9px 'DM Mono',monospace}
+.analysis-diagnostics li>p{margin:4px 0 0;color:#89948d;font-size:10px;line-height:1.55}
+.analysis-snapshot-note{margin:10px 0 0;color:#9aa39e;font:8px 'DM Mono',monospace;overflow-wrap:anywhere}
+@media(max-width:460px){
+  .analysis-detail-grid{grid-template-columns:1fr}
+  .analysis-detail-grid>div{padding:8px 0}
+  .saved-analysis-actions{align-items:flex-end}
+}
