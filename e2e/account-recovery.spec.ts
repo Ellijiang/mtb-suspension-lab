@@ -458,6 +458,27 @@ test('recovers a committed remote write after Chromium is force-killed and relau
     expect(committedStatus).toBe(201)
     await expect(page.locator('.account-sync-message')).toContainText('temporary failures')
 
+    const authStorageBeforeCrash = await page.evaluate(() => Object.keys(localStorage)
+      .filter((key) => key.endsWith('-auth-token'))
+      .map((key) => {
+        const parsed = JSON.parse(localStorage.getItem(key) ?? 'null') as {
+          readonly user?: { readonly id?: string }
+          readonly access_token?: string
+          readonly refresh_token?: string
+          readonly expires_at?: number
+        } | null
+        return {
+          key,
+          userId: parsed?.user?.id ?? null,
+          hasAccessToken: typeof parsed?.access_token === 'string',
+          hasRefreshToken: typeof parsed?.refresh_token === 'string',
+          expiresAt: parsed?.expires_at ?? null,
+        }
+      }))
+    console.log('[forced-crash] auth storage before SIGKILL:', JSON.stringify(authStorageBeforeCrash))
+    expect(authStorageBeforeCrash).toHaveLength(1)
+    expect(authStorageBeforeCrash[0]?.userId).not.toBeNull()
+
     // The failed Sync now result is emitted only after the durable local
     // failure/outbox transaction has completed. Kill every Chromium process
     // using this unique profile without allowing a graceful browser shutdown.
@@ -472,7 +493,31 @@ test('recovers a committed remote write after Chromium is force-killed and relau
     context = await launchProfile()
     page = context.pages()[0] ?? await context.newPage()
     await openBikeGarage(page)
+    const authStorageAfterCrash = await page.evaluate(() => Object.keys(localStorage)
+      .filter((key) => key.endsWith('-auth-token'))
+      .map((key) => {
+        const parsed = JSON.parse(localStorage.getItem(key) ?? 'null') as {
+          readonly user?: { readonly id?: string }
+          readonly access_token?: string
+          readonly refresh_token?: string
+          readonly expires_at?: number
+        } | null
+        return {
+          key,
+          userId: parsed?.user?.id ?? null,
+          hasAccessToken: typeof parsed?.access_token === 'string',
+          hasRefreshToken: typeof parsed?.refresh_token === 'string',
+          expiresAt: parsed?.expires_at ?? null,
+        }
+      }))
+    console.log('[forced-crash] auth storage after SIGKILL/relaunch:', JSON.stringify(authStorageAfterCrash))
     await openAccountPanel(page)
+    const restoredAccountText = await page.locator('.account-connected').textContent().catch(() => null)
+    const authErrorText = await page.locator('.account-error').textContent().catch(() => null)
+    console.log('[forced-crash] restored account UI:', JSON.stringify({
+      accountConnected: restoredAccountText,
+      authError: authErrorText,
+    }))
     await expect(page.locator('.account-connected')).toContainText(account.email)
     await choosePrivateAccountStorage(page)
     await expect(page.getByRole('button', { name: new RegExp(bikeName) })).toBeVisible()
