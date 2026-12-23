@@ -306,7 +306,6 @@ export class AccountSyncCoordinator {
       throw new RangeError('maxOperations must be an integer between 1 and 1000.')
     }
 
-    this.running = true
     let attempted = 0
     let acknowledged = 0
     let recoveredIdempotentWrites = 0
