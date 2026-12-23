@@ -345,13 +345,17 @@ function SuspensionSetupEditor({ record, analysisRepository, onSaveProfile }: Su
       ? topologyPointMap(existingSuspension.topology)
       : new Map<string, Point2>()
     const newPointMap = topologyPointMap(built.topology)
-    const allPointIds = new Set([...oldPointMap.keys(), ...newPointMap.keys()])
     const frameCoordinateSystemChanged = existingSuspension !== undefined &&
       existingSuspension.frameSizeId !== frameSizeId
-    const changedPointIds = [...allPointIds].filter((pointId) => {
-      if (frameCoordinateSystemChanged) return true
-      return !samePoint(oldPointMap.get(pointId), newPointMap.get(pointId))
-    })
+    const changedPointIds = [...newPointMap.entries()]
+      .filter(([pointId, point]) =>
+        frameCoordinateSystemChanged || !samePoint(oldPointMap.get(pointId), point),
+      )
+      .map(([pointId]) => pointId)
+    const obsoletePointIds = new Set([
+      ...changedPointIds,
+      ...[...oldPointMap.keys()].filter((pointId) => !newPointMap.has(pointId)),
+    ])
 
     setBusy(true)
     try {
@@ -399,7 +403,7 @@ function SuspensionSetupEditor({ record, analysisRepository, onSaveProfile }: Su
           changedPointIds.length > 0 &&
           target.kind === 'suspension-point' &&
           target.suspensionModelId === suspensionModelId &&
-          changedPointIds.includes(target.pointId)
+          obsoletePointIds.has(target.pointId)
         ) return false
         if (
           strokeChanged &&

@@ -202,6 +202,10 @@ test('edits an existing suspension model in place instead of creating a duplicat
   await expect(configurationRows).toHaveCount(1)
   await expect(configurationRows.first()).toContainText('65 mm stroke')
 
+  await configurationRows.first().getByRole('button', { name: 'Run & save analysis' }).click()
+  await expect(page.locator('.garage-inline-success')).toContainText('Analysis snapshot saved')
+  await expect(page.locator('.analysis-count strong')).toHaveText('1')
+
   await configurationRows.first().getByRole('button', { name: 'Edit setup' }).click()
   await expect(page.getByLabel('Rear shock stroke · mm')).toHaveValue('65')
   await expect(page.getByLabel('Main pivot X · mm')).toHaveValue('0')
@@ -214,6 +218,32 @@ test('edits an existing suspension model in place instead of creating a duplicat
   await expect(configurationRows.first()).toContainText('Revised rear suspension')
   await expect(configurationRows.first()).toContainText('70 mm stroke')
   await expect(page.getByText(/Previous AnalysisRun snapshots remain unchanged/)).toBeVisible()
+  await expect(page.locator('.analysis-count strong')).toHaveText('1')
+
+  await configurationRows.first().getByRole('button', { name: 'Edit setup' }).click()
+  await page.getByLabel('Suspension mechanism').selectOption('four-bar')
+  await page.getByLabel('Crank pivot X · mm').fill('0')
+  await page.getByLabel('Crank pivot Y · mm').fill('0')
+  await page.getByLabel('Rocker pivot X · mm').fill('120')
+  await page.getByLabel('Rocker pivot Y · mm').fill('0')
+  await page.getByLabel('Crank length · mm').fill('45')
+  await page.getByLabel('Coupler length · mm').fill('150')
+  await page.getByLabel('Rocker length · mm').fill('100')
+  await page.getByLabel('Top-out crank angle · °').fill('60')
+  await page.getByLabel('Axle local X · mm').fill('80')
+  await page.getByLabel('Axle local Y · mm').fill('20')
+  await page.getByLabel('Shock attachment link').selectOption('coupler')
+  await page.getByLabel('Assembly branch').selectOption('-1')
+  await page.getByLabel('Moving shock eye local X · mm').fill('70')
+  await page.getByLabel('Moving shock eye local Y · mm').fill('45')
+  await page.getByLabel('Fixed shock eye X · mm').fill('80')
+  await page.getByLabel('Fixed shock eye Y · mm').fill('110')
+  await page.getByRole('button', { name: 'Update suspension setup' }).click()
+
+  await expect(configurationRows).toHaveCount(1)
+  await expect(configurationRows.first()).toContainText('four-bar')
+  await expect(page.locator('.analysis-count strong')).toHaveText('1')
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
 

@@ -28,6 +28,31 @@ describe('Bike Profile document contract', () => {
     expect(isBikeProfileDocument(syntheticFourBarProfile)).toBe(true)
   })
 
+  it('rejects geometry provenance that points to a non-existent point in the selected topology', () => {
+    const invalid = clone(syntheticSinglePivotProfile)
+    const geometryObservations = [
+      ...invalid.geometryObservations,
+      {
+        id: 'observation-stale-four-bar-point',
+        target: {
+          kind: 'suspension-point' as const,
+          suspensionModelId: 'suspension-m',
+          pointId: 'crank-pivot',
+        },
+        source: { kind: 'user-input' as const, label: 'Stale four-bar point from a replaced topology' },
+        method: 'manual-entry' as const,
+        verification: 'unverified' as const,
+      },
+    ]
+
+    const result = validateBikeProfile({ ...invalid, geometryObservations })
+    expect(result.valid).toBe(false)
+    expect(result.issues.some((issue) =>
+      issue.path === 'geometryObservations[1].target.pointId' &&
+      issue.message.includes('does not exist in this suspension topology'),
+    )).toBe(true)
+  })
+
   it('rejects unsupported document versions instead of silently migrating them', () => {
     const invalid = clone(syntheticSinglePivotProfile) as unknown as {
       schemaVersion: number

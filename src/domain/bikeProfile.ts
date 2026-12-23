@@ -334,6 +334,23 @@ function validateTopology(value: unknown, path: string, issues: ValidationIssue[
   return false
 }
 
+const suspensionTopologyPointIds = (topology: unknown): readonly string[] => {
+  if (!isRecord(topology)) return []
+  if (topology.type === 'single-pivot') {
+    return ['main-pivot', 'rear-axle-top-out', 'moving-shock-eye-top-out', 'fixed-shock-eye']
+  }
+  if (topology.type === 'four-bar') {
+    return [
+      'crank-pivot',
+      'rocker-pivot',
+      'rear-axle-coupler-local',
+      'moving-shock-eye-link-local',
+      'fixed-shock-eye',
+    ]
+  }
+  return []
+}
+
 function validateComponent(value: unknown, path: string, issues: ValidationIssue[]): value is ComponentInstance {
   if (!isRecord(value) || !isNonEmptyString(value.id)) {
     issues.push({ path, message: 'Component needs a non-empty id.' })
@@ -542,10 +559,21 @@ export function validateBikeProfile(value: unknown): BikeProfileValidationResult
         issue(path + '.target.field', 'Observation references an unknown frame dimension.')
       }
     } else if (target.kind === 'suspension-point') {
-      if (!suspensionById.has(String(target.suspensionModelId))) {
+      const suspension = suspensionById.get(String(target.suspensionModelId))
+      if (!suspension) {
         issue(path + '.target.suspensionModelId', 'Observation references a missing suspension model.')
       }
-      if (!isNonEmptyString(target.pointId)) issue(path + '.target.pointId', 'Suspension point id is required.')
+      if (!isNonEmptyString(target.pointId)) {
+        issue(path + '.target.pointId', 'Suspension point id is required.')
+      } else if (suspension && isRecord(suspension.topology)) {
+        const knownPointIds = suspensionTopologyPointIds(suspension.topology)
+        if (knownPointIds.length > 0 && !knownPointIds.includes(target.pointId)) {
+          issue(
+            path + '.target.pointId',
+            'Observation references a point that does not exist in this suspension topology.',
+          )
+        }
+      }
     } else if (target.kind === 'component-specification') {
       const configuration = configurationById.get(String(target.configurationId))
       if (!configuration) {
