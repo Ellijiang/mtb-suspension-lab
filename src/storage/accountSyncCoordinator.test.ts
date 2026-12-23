@@ -305,6 +305,89 @@ describe('AccountSyncCoordinator', () => {
     }])
   })
 
+  it('does not duplicate a remote-absence conflict when the same account is pulled again', async () => {
+    const bike = makeProfile('coordinator-remote-missing-repeat-bike')
+    await repository.reconcileRemoteSnapshot(accountA, [{
+      profile: bike,
+      revision: 3,
+      savedAt: fixedNow.toISOString(),
+    }], [])
+
+    const first = await makeCoordinator().run()
+    const firstConflicts = await repository.listConflicts(accountA)
+    const repeated = await makeCoordinator().run()
+
+    expect(first.conflicts).toBe(1)
+    expect(firstConflicts).toHaveLength(1)
+    expect(repeated).toMatchObject({
+      pullSucceeded: true,
+      attempted: 0,
+      conflicts: 0,
+      pullSummary: { detectedConflicts: 0 },
+    })
+    expect(await repository.listConflicts(accountA)).toEqual(firstConflicts)
+    expect((await repository.getBikeProfile(accountA, bike.id))?.profile).toEqual(bike)
+  })
+
+  it('does not duplicate a same-revision Bike Profile integrity conflict on repeated pulls', async () => {
+    const bike = makeProfile('coordinator-same-revision-repeat-bike')
+    await repository.reconcileRemoteSnapshot(accountA, [{
+      profile: bike,
+      revision: 3,
+      savedAt: fixedNow.toISOString(),
+    }], [])
+    profiles.records.set(bike.id, {
+      profile: { ...bike, name: 'Different remote payload' },
+      revision: 3,
+      savedAt: fixedNow.toISOString(),
+    })
+
+    const first = await makeCoordinator().run()
+    const firstConflicts = await repository.listConflicts(accountA)
+    const repeated = await makeCoordinator().run()
+
+    expect(first.conflicts).toBe(1)
+    expect(firstConflicts).toMatchObject([{
+      entityType: 'bike-profile',
+      entityId: bike.id,
+      baseRemoteRevision: 3,
+      observedRemoteRevision: 3,
+    }])
+    expect(repeated.pullSucceeded).toBe(true)
+    expect(repeated.pullSummary?.detectedConflicts).toBe(0)
+    expect(await repository.listConflicts(accountA)).toEqual(firstConflicts)
+    expect((await repository.getBikeProfile(accountA, bike.id))?.profile).toEqual(bike)
+  })
+
+  it('does not duplicate an immutable AnalysisRun mismatch conflict on repeated pulls', async () => {
+    const bike = makeProfile('coordinator-analysis-conflict-source')
+    const run = makeRun('coordinator-analysis-conflict-repeat-run', bike)
+    await repository.reconcileRemoteSnapshot(accountA, [], [{
+      run,
+      savedAt: fixedNow.toISOString(),
+    }])
+    runs.records.set(run.id, {
+      run: { ...run, name: 'Different remote immutable snapshot' },
+      savedAt: fixedNow.toISOString(),
+    })
+
+    const first = await makeCoordinator().run()
+    const firstConflicts = await repository.listConflicts(accountA)
+    const repeated = await makeCoordinator().run()
+
+    expect(first.conflicts).toBe(1)
+    expect(firstConflicts).toMatchObject([{
+      entityType: 'analysis-run',
+      entityId: run.id,
+      localPayload: run,
+      remotePayload: { name: 'Different remote immutable snapshot' },
+    }])
+    expect(repeated.pullSucceeded).toBe(true)
+    expect(repeated.pullSummary?.detectedConflicts).toBe(0)
+    expect(await repository.listConflicts(accountA)).toEqual(firstConflicts)
+    expect((await repository.getAnalysisRun(accountA, run.id))?.run).toEqual(run)
+  })
+
   it('pulls remote profile revisions into synced local cache before push work', async () => {
     const first = makeProfile('pulled-update-bike', 'Remote Revision 1')
     await repository.reconcileRemoteSnapshot(accountA, [{
