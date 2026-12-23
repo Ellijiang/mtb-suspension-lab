@@ -226,6 +226,7 @@ test('edits an existing suspension model in place instead of creating a duplicat
   await expect(page.locator('.analysis-count strong')).toHaveText('1')
 
   await configurationRows.first().getByRole('button', { name: 'Edit setup' }).click()
+  await expect(page.getByLabel('Suspension frame size')).toBeDisabled()
   await expect(page.getByLabel('Rear shock stroke · mm')).toHaveValue('65')
   await expect(page.getByLabel('Main pivot X · mm')).toHaveValue('0')
   await page.getByLabel('Suspension model name').fill('Revised rear suspension')
@@ -316,4 +317,28 @@ test('shows a plain device-only status when account sync is not configured', asy
   await page.getByRole('button', { name: 'Bike Garage' }).click()
   await expect(page.getByText('Device-only storage')).toBeVisible()
   await expect(page.getByText(/Nothing is uploaded automatically/)).toBeVisible()
+})
+
+
+test('clears suspension coordinates when a new draft changes frame-size coordinate systems', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Bike Garage' }).click()
+  await page.getByRole('button', { name: /Add a bike/ }).click()
+  await page.getByLabel('Profile name *').fill('Frame-size coordinate test bike')
+  await page.getByLabel('First frame size *').fill('M')
+  await page.getByRole('button', { name: 'Create bike profile' }).click()
+
+  await page.getByLabel('Size label *').fill('L')
+  await page.getByRole('button', { name: 'Add frame size' }).click()
+  await expect(page.getByText('Size L', { exact: true })).toBeVisible()
+
+  await page.getByLabel('Rear shock stroke · mm').fill('65')
+  await page.getByLabel('Main pivot X · mm').fill('123')
+  await page.getByLabel('Main pivot Y · mm').fill('45')
+  await page.getByLabel('Suspension frame size').selectOption({ label: 'L' })
+
+  await expect(page.getByLabel('Main pivot X · mm')).toHaveValue('')
+  await expect(page.getByLabel('Main pivot Y · mm')).toHaveValue('')
+  await expect(page.getByLabel('Rear shock stroke · mm')).toHaveValue('65')
+  await expect(page.getByText(/Re-enter geometry measured in this frame size coordinate system/)).toBeVisible()
 })
