@@ -32,16 +32,16 @@
 - Supabase Auth UI：在配置 Supabase URL + publishable key 的环境中支持邮箱注册、登录、会话恢复和本机登出。
 - 账户分区 IndexedDB：Bike Profile 与 AnalysisRun 分区保存；本地记录、账户缓存互相隔离；登录不会自动认领设备本机数据。
 - 持久 SyncMetadata / outbox：账户编辑与本地数据、同步状态和待发送 payload 在 IndexedDB 事务中原子写入。
-- AccountSyncCoordinator：用户点击 Sync now 后先拉取/合并远端快照，再按依赖顺序推送可执行操作；包含 session/account guard、幂等恢复、有限重试和 durable conflict 记录。
+- AccountSyncCoordinator：用户点击 Sync now 后先拉取/合并远端快照，再按依赖顺序推送可执行操作；包含 session/account guard、幂等恢复、有限重试和 durable conflict 记录。相同 revision 内容不一致、AnalysisRun 同 ID 内容不一致及分页拉取中的远端缺失，都会保留两份数据并进入 conflict，而非静默覆盖/删除。
 - 本地 Supabase CLI / PostgreSQL 17 migration、两份 pgTAP / 36 项断言，以及双 Auth 用户 + JWT 的 PostgREST HTTP 安全集成测试。
 
-**最新完全通过的代码 CI：** Run #51263099800，commit 0f32452ac0b8706c41473d91221522177c4030ee：167 unit tests / 23 files、15 Chromium E2E、typecheck、生产构建、2 pgTAP files / 36 assertions 和 1 个本地双账号 Auth/PostgREST 集成测试全部通过。查看 [GitHub Actions](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51263099800)。
+**最新完全通过的代码 CI：** [Run #51265292160](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51265292160)，代码 commit `516782db8a980c632a0a2ec03d7c9c37e70ca120`：168 unit tests / 23 files、17 Chromium E2E、typecheck、生产构建、2 pgTAP files / 36 assertions 和 1 个本地双账号 Auth/PostgREST 集成测试全部通过。
 
 ### 当前边界与未完成项
 
 - 公共 Pages 预览没有配置托管 Supabase URL / publishable key，因此公开站点目前仍为 device-only；当前代码中的登录与 Sync now 仅在配置项目的环境可用。
 - 同步是用户主动点击，不是应用启动自动同步、后台任务或 realtime。
-- 冲突数据会保留本地/远端快照并在 UI 显示，但 keep local / keep remote / 字段合并等人工解决操作尚未实现。
+- 冲突数据会保留本地/远端快照并在 UI 显示；Profile keep local / keep remote / 字段合并与 AnalysisRun 双副本选择/导出等人工解决操作尚未实现。
 - 没有托管 Supabase 双账号验收、生产备份/恢复、账号删除/导出闭环或杭州目标网络 DNS/TLS/p95 测量；Supabase 仍是候选，不把本地 POC 说成生产服务。
 - 四连杆当前只支持 coupler-axle planar adapter；没有任意拓扑求解、完整前叉、整车 ground-frame、轮胎接触或时域动态骑行模拟。
 - 没有已验证的 Commencal/OEM suspension pivot coordinate dataset；真实 iPhone/iPad Safari、触屏和完整桌面浏览器矩阵仍待验收。
