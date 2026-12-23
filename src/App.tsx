@@ -438,7 +438,6 @@ function App() {
   if (activeModule === 'garage') {
     return (
       <BikeGarage
-        key={accountId ?? 'signed-out'}
         onOpenKinematics={() => setActiveModule('kinematics')}
         accountId={accountId}
         accountRepository={accountRepository}

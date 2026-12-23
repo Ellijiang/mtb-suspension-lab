@@ -7,6 +7,7 @@ A local-first mountain-bike geometry and suspension engineering workspace.
 - **0.6.0** — [standalone engineering preview](releases/0.6.0/MTB-Suspension-Lab-Preview-0.6.0.html), retained as a historical prototype and audit fixture.
 - **0.7.0 Engineering Foundation** — stable development base on `0.7.0-engineering-foundation`.
 - **0.8.0 Domain Foundation** — active development on [`0.8.0-domain-foundation`](https://github.com/Ellijiang/mtb-suspension-lab/tree/0.8.0-domain-foundation). This is a development branch, not a published release.
+- **Public browser preview** — [open MTB Suspension Lab](https://ellijiang.github.io/mtb-suspension-lab/), deployed from the separate playable-preview-0.8.0 branch. It is a preview snapshot, not an auto-deploy of the active development branch; hosted Supabase is not configured there, so account sync is unavailable on the public site.
 
 
 ## 0.8.0 domain foundation
@@ -32,7 +33,7 @@ The Supabase proof of concept lives in `supabase/`. When configured with a Supab
 See:
 - [Bike Profile data model v1](docs/DATA-MODEL-V1.md)
 - [Backend selection ADR and security gates](docs/ADR-0001-BACKEND-SELECTION.md)
-- [Local-first sync and conflict-resolution proposal](docs/ADR-0002-LOCAL-FIRST-SYNC.md)
+- [Local-first sync architecture and current implementation status](docs/ADR-0002-LOCAL-FIRST-SYNC.md)
 - [Backend and region evaluation for mainland-China connectivity](docs/ADR-0003-BACKEND-REGION-EVALUATION.md)
 - [Implementation status and CI evidence](docs/IMPLEMENTATION-STATUS.md)
 - [Execution plan](docs/EXECUTION-PLAN-NEXT-MILESTONES.md)

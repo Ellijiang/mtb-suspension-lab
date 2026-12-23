@@ -1,7 +1,7 @@
 # MTB Suspension Lab — 下一阶段执行计划
 
 **制定日期：** 2026-12-23  
-**计划状态：** P2 本地车库/分析工作流已通过 CI；P3 本地 Supabase DB、Auth/API 双账号 POC 已通过；云端仓储适配器已实现并单测，UI 登录/同步尚未接入  
+**计划状态：** P2 本地 Bike Garage/AnalysisRun 已通过 CI；P3 账户登录、账户分区缓存、持久 outbox 与手动 pull/push 已接入 UI 并通过本地双账号 CI；托管 Supabase、冲突人工解决和真实设备 QA 仍未完成  
 **当前执行分支：** 0.8.0-domain-foundation  
 **上游稳定基线：** 0.7.0-engineering-foundation  
 **产品方向与验收：** Elliot  
@@ -21,51 +21,38 @@
 
 ## 1. 当前基线
 
-### 已经实现并通过 CI 的内容
+### 已实现并通过 CI
 
-- React + TypeScript + Vite 工程基础。
-- 独立 Single Pivot 和初始 Planar Four-bar 求解器。
-- 后轴轨迹、避震器长度/压缩量、垂直杠杆比、路径运动比和瞬时中心。
-- 交互式机构图、参数输入和 SVG 节点拖动。
-- Bike Profile v1 领域模型、运行时校验、JSON Schema、JSON 导入/导出。
-- Bike Garage 本地 UI：多车建档、尺码、身份/几何资料编辑、导入/导出和删除。
-- Suspension Setup：Single Pivot 与当前 Four-bar coupler-axle 几何录入，支持配置到现有求解器。
-- AnalysisRun v1 不可变快照、独立 JSON Schema、IndexedDB 历史和 JSON 导出。
-- Supabase 本地数据库 migration、36 项 pgTAP 权限断言、双 Auth 用户 + PostgREST HTTP 验证。
-- Supabase PostgREST client、结构化 Auth session provider、Bike Profile revision-CAS repository、AnalysisRun create-only repository；尚未连接 UI。
-- 最新完全通过的 CI Run #284（ID `51118428911`），commit `9fbef04b62b8034a5b9bf16d1dd6828cd6e30d41`：TypeScript、109 项单元测试（16 files）、生产构建、10 项 Chromium E2E、本地 Supabase migration、36 项 pgTAP 断言和双账号 Auth/PostgREST API 测试均通过；Ajv draft 2020-12 完整 Schema 验证与 sync domain contract tests 均已纳入该次测试。
+- React + TypeScript + Vite 工程；独立 Single Pivot 与 planar Four-bar coupler-axle 求解器。
+- 后轴轨迹、避震器长度/压缩、垂直杠杆比、路径运动比、瞬时中心和结构化诊断。
+- Bike Profile v1 领域模型、JSON Schema、运行时验证、导入/导出和迁移适配器。
+- Bike Garage：多车档案、11 项车架几何尺寸的新增/编辑、每尺码独立数据、Unicode 文件名导出、删除二次确认。
+- Suspension Setup：创建/原位编辑 Single Pivot 与当前 Four-bar coupler-axle 模型；拓扑切换会清理不再适用的点位来源。
+- AnalysisRun v1 不可变快照、本机/账户分区历史、验证导入/导出；编辑源模型不会改变已存快照。
+- Supabase Auth UI：在配置 Supabase URL + publishable key 的环境中支持邮箱注册、登录、会话恢复和本机登出。
+- 账户分区 IndexedDB：Bike Profile 与 AnalysisRun 分区保存；本地记录、账户缓存互相隔离；登录不会自动认领设备本机数据。
+- 持久 SyncMetadata / outbox：账户编辑与本地数据、同步状态和待发送 payload 在 IndexedDB 事务中原子写入。
+- AccountSyncCoordinator：用户点击 Sync now 后先拉取/合并远端快照，再按依赖顺序推送可执行操作；包含 session/account guard、幂等恢复、有限重试和 durable conflict 记录。
+- 本地 Supabase CLI / PostgreSQL 17 migration、两份 pgTAP / 36 项断言，以及双 Auth 用户 + JWT 的 PostgREST HTTP 安全集成测试。
 
-### 当前明确缺口
+**最新完全通过的代码 CI：** Run #51263099800，commit 0f32452ac0b8706c41473d91221522177c4030ee：167 unit tests / 23 files、15 Chromium E2E、typecheck、生产构建、2 pgTAP files / 36 assertions 和 1 个本地双账号 Auth/PostgREST 集成测试全部通过。查看 [GitHub Actions](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51263099800)。
 
-- 没有托管 Supabase 项目、生产登录 UI 或账号会话生命周期接入。
-- Supabase 云端仓储虽然已实现并单测，但尚未接入 Bike Garage；当前实际运行仍只使用 IndexedDB。
-- 没有离线 outbox、冲突解决、跨设备增量同步、账号导出/删除和生产备份恢复流程。
-- 没有在托管 Data API 上进行双账号安全验收，也未完成杭州目标网络 DNS/TLS/登录/CRUD p95 测量或地区决策。
-- 当前四连杆后轴点仍固定建模在 coupler；不能宣称为任意四连杆/六连杆通用求解器。
-- 没有完整前叉/前悬架模型、地面坐标整车姿态或地形接触求解。
-- 没有经过验证的车手/整车时域动态模拟。
-- 没有已验证的 COMMENCAL OEM linkage pivot 坐标模型。
-- 真实 iPhone Safari、iPadOS Safari 触控和完整桌面浏览器矩阵尚未验收。
+### 当前边界与未完成项
 
-**当前 CI 基线：** 最新完全通过的 Run #284（ID `51118428911`），commit `9fbef04b62b8034a5b9bf16d1dd6828cd6e30d41`：typecheck、109 unit tests（16 files）、production build、10 Chromium E2E、2 pgTAP files / 36 assertions、1 个本地 Auth/PostgREST 双账号集成测试全部通过。Ajv draft 2020-12 schema tests 覆盖 Single Pivot/Four-bar Bike Profile 与 AnalysisRun 分支；sync tests 覆盖账号隔离 metadata 与 outbox payload contract。浏览器测试的 390px 检查不等于真实 iPhone/iPad Safari 验收。
+- 公共 Pages 预览没有配置托管 Supabase URL / publishable key，因此公开站点目前仍为 device-only；当前代码中的登录与 Sync now 仅在配置项目的环境可用。
+- 同步是用户主动点击，不是应用启动自动同步、后台任务或 realtime。
+- 冲突数据会保留本地/远端快照并在 UI 显示，但 keep local / keep remote / 字段合并等人工解决操作尚未实现。
+- 没有托管 Supabase 双账号验收、生产备份/恢复、账号删除/导出闭环或杭州目标网络 DNS/TLS/p95 测量；Supabase 仍是候选，不把本地 POC 说成生产服务。
+- 四连杆当前只支持 coupler-axle planar adapter；没有任意拓扑求解、完整前叉、整车 ground-frame、轮胎接触或时域动态骑行模拟。
+- 没有已验证的 Commencal/OEM suspension pivot coordinate dataset；真实 iPhone/iPad Safari、触屏和完整桌面浏览器矩阵仍待验收。
 
-### 0.8.0 domain foundation — implemented local workflow
+### 0.8.0 domain foundation — implementation notes
 
-The following source is committed on `0.8.0-domain-foundation`:
-
-- BikeProfileDocument v1 domain contract, runtime validator and portable JSON Schema.
-- Multiple frame sizes, per-size coordinate systems, configurations, components, suspension topology and per-field geometry provenance.
-- A working local Bike Garage UI: create/edit multiple bikes, add frame sizes, inspect geometry, import/export JSON and revision-protected deletion.
-- Suspension Setup editor for the implemented Single Pivot and current Four-bar coupler-axle adapter. Coordinates and shock stroke entered by the user are explicitly marked unverified.
-- A profile-to-solver adapter that refuses unsupported topologies, unknown shock stroke and non-top-out references.
-- Immutable AnalysisRun v1 snapshots with complete input, source profile revision, metric definitions, exact 40-character Git SHA, outputs and diagnostics.
-- AnalysisRun JSON Schema, validated import/export, local create-only IndexedDB repository, history view and `.analysis.json` download.
-- ProjectDocument v1 migration to an independent StandaloneStudy with retained source snapshot.
-- Backend ADR recommending Supabase as the first proof-of-concept candidate; no production cloud backend is provisioned.
-
-**Verified:** GitHub Actions Run #203 (ID `51101997425`) passed on commit `a948c35e436619bd582c644e58a512a460fa91fc`: TypeScript typecheck, 81 unit tests, production build with exact source revision and 10 Chromium E2E tests. E2E includes bike creation/edit/import/export, suspension model creation, actual solver execution, AnalysisRun save/export and a 390px responsive viewport check.
-
-**Still open:** account authentication/cloud storage, two-account RLS and anonymous-denial tests, conflict-aware cross-device sync, backup/restore and account export/delete, target-network latency POC, validated OEM suspension coordinates, physical iOS Safari QA, full fork/ground-frame/tyre contact modelling and dynamic whole-bike simulation. A Chromium viewport check is not a substitute for physical iPhone/iPad testing.
+- BikeProfileDocument v1 preserves frame sizes, coordinate systems, configuration state selections, components, suspension models and per-field geometry provenance.
+- AnalysisRun snapshots record source profile revision, complete inputs, metric-definition version, exact Git SHA, result samples and diagnostics.
+- Account data is namespaced by authenticated user ID. Local-only records are not silently assigned to the next logged-in account.
+- The local sync outbox is dependency-aware: source profile upload precedes AnalysisRun creation; an AnalysisRun is uploaded before its source profile's pending remote delete.
+- Public preview and development branch are separate artifacts. The active dev branch is not automatically deployed to Pages.
 
 ## 2. 总体路线与阶段门槛
 
@@ -235,39 +222,36 @@ The following source is committed on `0.8.0-domain-foundation`:
 
 ### P3.1 后端验证顺序
 
-**当前研究结论：** Supabase 仍是首个生产候选，但没有完成生产选型。Appwrite 与 Firebase 保留为对照；本地 POC 通过并不自动代表应购买或部署 Supabase 托管服务。
+**当前研究结论：** Supabase 是当前已完成本地 POC 并已接入客户端代码的首个候选；还没有完成托管服务/生产选型。Appwrite 与 Firebase 保留为对照。不能把本地 CLI 栈的绿灯直接等同于托管服务的可用性、地区网络表现或生产准备就绪。
 
-**已完成的本地 POC：**
+**已完成的本地数据库/API POC：**
 
-- Supabase CLI v3 + PostgreSQL 17 本地栈，配置与数据库迁移已提交到 `supabase/`。
-- Bike Profile 存为单个版本化 JSONB 聚合，owner/revision/search fields 由关系列管理。
-- AnalysisRun 独立存储，不设置 source profile 外键，以便车辆删除后分析快照仍存在。
-- Bike Profile 更新使用服务端 revision trigger；客户端按预期 revision 做 compare-and-swap。
-- AnalysisRun 为 create-only：拥有者可 SELECT/DELETE，但没有 UPDATE grant 或 UPDATE policy。
-- AnalysisRun 写入时由 RLS policy 检查 source_profile_id 是否属于当前用户。
-- pgTAP 覆盖匿名用户、两个独立 JWT subject、owner_id/source parent 篡改、stale revision 和历史记录保留。
-- 双账号本地 Auth + PostgREST 测试会创建两个临时 Auth 用户，分别登录获取 JWT，直接通过 REST API 测试真实用户权限。
+- Supabase CLI v3 + PostgreSQL 17 本地栈，迁移文件在 supabase/。
+- Bike Profile 以版本化 JSONB 聚合保存，关系表记录 owner、revision 和查询字段。
+- AnalysisRun 独立存储且为 create-only；不设置 source profile 外键，因此删除车辆不会级联删除历史快照。
+- Bike Profile 更新使用数据库 revision trigger 和 compare-and-swap。
+- RLS / grants 阻止匿名访问、跨用户访问、owner/source tampering 和 stale revision。
+- 两个临时 Auth 用户通过独立 JWT 调用实际 PostgREST API；CI 覆盖 profile CRUD、CAS、匿名拒绝、跨账号 source profile 和 AnalysisRun 不可变性。
 
-**应用适配器已实现（但尚未接入 UI）：**
+**已经接入 UI 的应用层：**
 
-- `SupabaseRestClient`：只使用 publishable key + 当前用户 access token；不包含 service-role 或 admin 能力。
-- `SupabaseBikeProfileRepository`：实现现有 `BikeProfileRepository`，包含创建、读取、列表、revision compare-and-swap 更新和 revision 保护删除。
-- `SupabaseAnalysisRunRepository`：实现现有 `AnalysisRunRepository`，只创建、读取、按 profile 筛选列表和删除，不提供更新。
-- session 由 `SupabaseSessionProvider` 注入。真实 Auth SDK/session refresh、登录 UI、云端/本地切换和离线 outbox 仍未实现。
-- 两个仓储适配器有独立单元测试；这些测试模拟 PostgREST 响应。实际 Auth/PostgREST HTTP 安全则由单独的 CI 集成脚本验证。
+- SupabaseRestClient 只接受 publishable key + 当前用户 access token，不含 service-role/admin 能力。
+- SupabaseBikeProfileRepository 支持创建、读取、列表、revision-CAS 更新和删除。
+- SupabaseAnalysisRunRepository 支持 create/read/list/delete，不提供更新；使用稳定 keyset pagination，单测覆盖超过 500 条历史。
+- Supabase JS Auth client 已用于邮箱注册/登录、会话恢复、Auth state change 和本机登出。
+- IndexedDbAccountWorkspaceRepository 按 account ID 分区保存 Bike Profile、AnalysisRun、SyncMetadata、outbox 和 conflict records。
+- 账户模式下本地修改、同步 metadata 和 immutable outbox payload 在同一 IndexedDB transaction 中提交；设备本机档案不会自动归属账号。
+- AccountSyncCoordinator 通过用户主动点击 Sync now 触发：先拉取远端账户快照并 reconcile，再推送 ready outbox 操作；包括源车档案依赖排序、删除 tombstone、幂等恢复、session/account identity guard、有限指数退避和冲突持久化。
+- 冲突 UI 会显示 unresolved 数量、实体 ID 和原因；自动覆盖被阻止。本地与远端 payload 都会保留。
 
-**Sync domain contract 已实现并通过 CI（不代表 sync 已落地）：**
+**当前未完成的同步体验：**
 
-- `src/domain/sync.ts` 定义按 account/entity namespace 区分的 SyncMetadata 和 SyncOutboxOperation。
-- Profile outbox 保存 payload snapshot、local revision 和 base remote revision；创建与更新沿用 null/positive remote revision 语义；删除必须携带最后已知 remote revision。
-- AnalysisRun outbox 只允许 create/delete，快照不可变且无本地/远端 revision。
-- 未认领本地档案的 accountId 必须为 null、状态只能 local-only，不能登录时悄悄归到当前账号。
-- Runtime validator 拒绝错误的文档版本、非法 payload、ID 不匹配和不可能的 revision/state 组合。
-- 当前只是领域契约与纯函数校验；没有 sync metadata/outbox IndexedDB store、原子 enqueue、重试调度、分页拉取、同步 planner 或冲突 UI。
+- 没有后台 worker、应用启动自动同步、foreground timer 或 Supabase Realtime。
+- 尚无 keep-local / keep-remote / field-by-field merge 等用户冲突解决操作。
+- 没有托管 Supabase project 配置给公共 Pages 预览；公开站点当前仍显示 not configured，运行 device-only 模式。
+- 尚无托管 Auth/Data API 两用户验收、生产备份/恢复、账户删除/完整导出闭环或目标网络延迟测量。
 
-**最新验证：** GitHub Actions Run #284（ID `51118428911`）全绿：109 unit tests / 16 files、10 Chromium E2E、production build、migration、2 pgTAP files / 36 assertions、1 个本地 Auth + PostgREST 双账号集成测试。Ajv draft 2020-12 完整 schema validation 和 sync domain tests 均包含在本次 run。
-
-**未完成：** 这仍然是本地 Supabase CLI 环境，不是托管项目或用户账号功能。仍需实现持久 sync metadata/outbox、原子写入、断网恢复、分页、冲突保留/人工解决，以及在托管候选项目中复测 Auth/Data API 权限、备份恢复和杭州目标网络表现。是否把 Supabase 作为生产服务仍需根据 Supabase/Appwrite/Firebase 的 region/latency 比较再决定。
+**最新验证：** [GitHub Actions Run #51263099800](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51263099800) 在 commit 0f32452ac0b8706c41473d91221522177c4030ee 全绿：167 unit tests / 23 files、15 Chromium E2E、typecheck、生产 build、2 pgTAP files / 36 assertions，以及 1 个本地 Auth + PostgREST 双账号集成测试。
 
 ### P3.2 安全验收
 
@@ -286,31 +270,32 @@ The following source is committed on `0.8.0-domain-foundation`:
 3. Bike Profile create/read/list/CAS update/delete 的行数据映射和 revision 行为经过 mock REST 单测。
 4. AnalysisRun create/read/list/delete、重复 ID 拒绝和 create-only（不发 PATCH）经过 mock REST 单测。
 
-**托管服务仍需验证：**
-1. 在托管候选项目中用两个正式测试账号、独立浏览器会话和 public/publishable key 复测 Data API。
-2. 直接 HTTP 篡改 ID/owner/source profile，确认接口拒绝或返回空结果。
-3. 将云端仓储接入 UI 后，验证登录、刷新 token、登出和会话过期。
-4. 实现并测试 IndexedDB 离线 outbox、上传/下载增量同步、revision 冲突解决和断网恢复。
-5. 导出仅包含当前用户拥有的数据；验证账号删除、备份、恢复。
-6. 并发编辑在真实 API 层返回明确 revision conflict。
-7. 如果启用标定照片，验证 Storage private bucket 的独立对象授权。
-8. service-role/server secret 永不进入浏览器 bundle。
-9. 在杭州目标网络上测试 DNS、TLS、登录、CRUD、导出和 p95 延迟，覆盖中国移动 5G 与固定宽带。
+**托管与用户体验仍需验证：**
+1. 在托管候选项目中用两个正式测试账号、独立浏览器会话和 publishable key 复测 Auth/Data API 与 RLS。
+2. 在托管环境验收 token refresh、登录确认邮件、密码重置、登出、会话过期和错误恢复。
+3. 实现 keep-local / keep-remote / field-by-field merge 的冲突处理界面；在此之前冲突只保存并显示，不允许自动覆盖。
+4. 完成账号完整导出、账号删除、备份、恢复和跨设备数据迁移验收。
+5. 对网络断开、重复点击、浏览器崩溃、标签页并发等场景做端到端恢复测试；目前已有重试与幂等逻辑，但还不是完整生产灾备验收。
+6. 如果启用标定照片，验证 Supabase Storage private bucket 的独立对象授权。
+7. service-role/server secret 永不进入浏览器 bundle。
+8. 在杭州目标网络上测试 DNS、TLS、登录、CRUD、导出和 p95 延迟，覆盖中国移动 5G 与固定宽带。
+9. 仅在上述托管门槛通过后，才把 Pages 预览配置为可用的云端账户环境。
 
 ### P3.3 本地与云端行为
 
 - 云端账号记录是用户跨设备访问的持久来源。
 - IndexedDB 用作离线缓存、草稿和待同步操作。
-- 显示 Local only / Syncing / Synced / Conflict / Error 等真实状态。
-- 明确离线创建、离线编辑、断线恢复和冲突解决流程。
+- 已支持 device-local / private account partition 的数据隔离，账户模式显示 pending/synced/conflict 等状态。
+- Sync now 是明确的人工操作；显示 pulling、push acknowledged、pending、conflict、blocked 和 transient failure 摘要。
+- 冲突会被保留并显示原因，人工解决动作仍需实现。
 - 网络不可用时允许继续编辑本地草稿，但不能假报云端已保存。
 - JSON 导出无论在线/离线都应有明确可用路径。
 
 ### P3 完成标准
 
 - 两个独立测试账号完成互相隔离测试。
-- 账号登录后可跨浏览器/设备恢复自己的自行车档案。
-- 离线创建/编辑后恢复网络可同步或给出明确冲突解决选择。
+- 托管 Supabase 配置并通过 hosted two-account tests 后，账号登录才可跨浏览器/设备恢复自行车档案；本地 CLI POC 不算此项完成。
+- 离线创建/编辑已可持久入队；恢复网络后由用户点击 Sync now 推送，冲突目前只能被保留并显示，人工解决选择仍待完成。
 - 用户可以完整导出并重新导入自己的车型。
 - 未通过安全测试前，不开放真实用户数据或公共分享。
 

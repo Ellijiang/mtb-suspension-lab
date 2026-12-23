@@ -1,13 +1,13 @@
 # ADR-0002 — Local-first synchronization for private Bike Garage
 
-**Status:** Proposed sync architecture; the Auth/PostgREST session and repository adapter foundation is implemented, but sync itself is not.  
+**Status:** Adopted; account-scoped local persistence and explicit manual push/pull sync are implemented on the development branch. Hosted production enablement and user-facing conflict resolution remain open.  
 **Date:** 2026-12-23  
 **Scope:** 0.8.0 account-backed Bike Garage and AnalysisRun history.  
 **Depends on:** ADR-0001 and the local Supabase database/Auth/PostgREST proof of concept.
 
 ## Context
 
-Bike Garage already stores private profiles locally in IndexedDB. Supabase PostgREST repositories have been implemented and unit-tested, and a local two-account Auth/API test verifies the database permission boundary. However, the UI still uses IndexedDB only. A direct switch from local repositories to remote repositories would remove offline continuity and would not solve concurrent edits or account switching.
+Bike Garage uses device-local IndexedDB for unclaimed device records and a separate account-partitioned IndexedDB workspace for authenticated accounts. When a Supabase project is configured, the UI provides email sign-up/sign-in, restores the Auth session, and offers an explicit Sync now action. Account-mode profile and AnalysisRun changes are committed atomically with sync metadata and durable outbox snapshots. A local two-account Auth/PostgREST test verifies the database permission boundary. The public Pages preview has no hosted Supabase project configured, so it remains device-only. A successful local CLI test is not evidence of a hosted production deployment.
 
 The domain model contains two different persistence types:
 
@@ -16,11 +16,11 @@ The domain model contains two different persistence types:
 
 A sync layer must preserve those semantics and must not mutate exported domain JSON with local-only metadata.
 
-## Decision proposal
+## Decision
 
 Keep IndexedDB as the local working store. Treat the cloud repository as a per-account remote replica. Introduce a separate local sync metadata/outbox layer instead of embedding sync state into Bike Profile or AnalysisRun JSON documents.
 
-The first sync mode should be explicit push/pull synchronization when the app starts, returns to the foreground, or the user requests sync. Do not make realtime subscriptions a prerequisite for the first account-backed release.
+The implemented first sync mode is explicit and user-triggered: the user chooses Sync now, which pulls/reconciles the remote account snapshot first and then pushes ready outbox operations in dependency order. It does not start automatically at app launch or foreground, and does not use realtime subscriptions. This keeps the first version inspectable and avoids silently moving user data.
 
 ## Local persistence model
 
@@ -94,29 +94,44 @@ AnalysisRun is create-only. Queue the complete validated snapshot and insert it 
 
 No automatic last-write-wins merge for geometry or suspension coordinates.
 
-For a profile conflict, show:
+**Implemented behavior:** a revision mismatch or immutable AnalysisRun ID collision is stored as a durable conflict containing the local payload, the observed remote payload (when available), base/observed revisions and a reason. The account panel displays unresolved conflict counts, entity IDs and reasons. The coordinator blocks automatic overwrites and preserves both copies.
+
+**Still missing:** the user-facing resolution actions. The current UI does not yet offer keep local, keep remote, field-by-field reconciliation or an export-both workflow. Until those actions exist, unresolved conflicts remain preserved and blocked; they are not silently rebased or discarded.
+
+For the eventual resolution UI, show:
 
 - Local version and local edit timestamp.
 - Remote version and server revision.
 - Changed fields, including geometry points, component specs and configuration states.
-- Actions: keep local (rebase only after explicit confirmation), keep remote, or export both copies for manual reconciliation.
+- Explicit actions: keep local with a deliberate rebase, keep remote, or export both copies for manual reconciliation.
 
-A conflict must preserve both versions until the user decides. Unknown fields and provenance metadata must survive reconciliation. AnalysisRuns are immutable and are never merged.
+AnalysisRuns remain immutable and are never merged. If two different snapshots collide on the same ID, preserve both payloads in the conflict record and require an explicit user decision.
 
 ## Session and request lifecycle
 
-The current PostgREST client accepts a SupabaseSessionProvider. A structural SupabaseAuthSessionProvider adapter is now implemented: it maps the official Auth client's getSession result to the repository session contract and propagates refresh/session errors. Production integration must supply a real Supabase Auth client and handle sign-out events. The official SDK's getSession path refreshes sessions when necessary; the custom HTTP client receives a current access token for every operation. It must never store, import or accept a service-role/secret key. The Auth provider adapter is unit-tested, but no login UI or Supabase Auth SDK instance is currently wired into the application.
+The account panel is wired to the official Supabase JavaScript client when the browser has a project URL and publishable key configured:
 
-The Supabase JavaScript client currently documents automatic refresh through autoRefreshToken and session refresh through getSession / refreshSession. A hand-written adapter must not assume access tokens remain valid indefinitely.
+- Email/password sign-up and sign-in use the Supabase Auth client.
+- Initial session restoration uses getSession(); onAuthStateChange updates the in-memory account identity.
+- “Sign out on this device” uses local sign-out scope so other device sessions are not implicitly revoked.
+- The structural SupabaseAuthSessionProvider adapts the current SDK session to the repository contract.
+- The PostgREST client sends the publishable key plus the current user's access token. Account-scoped repositories pin operations to the expected user ID and refuse to send queued data if the session changes to another account.
 
-## Realtime decision
+The official SDK handles token refresh. The coordinator obtains a current session for the pull and refreshes/checks account identity between pushed operations. No service-role or admin credential is accepted in browser variables.
 
-Do not add Realtime to the first sync release.
+**Deployment boundary:** no hosted Supabase project is configured in the public Pages preview. The real Auth UI and sync path are available in a configured local/development environment, and CI tests the local Supabase CLI stack. Hosted signup, hosted RLS/Data API permissions, account recovery and target-network behavior remain unverified.
 
-- Initial/pull-on-focus synchronization is enough for a personal garage with a small number of records.
-- Postgres Changes re-checks read authorization for each subscriber and has different scaling characteristics from broadcast.
-- A later realtime feature can notify another device that a remote revision changed; the actual record must still be fetched and validated through the user's normal repository.
-- Realtime notifications are hints, not the source of truth and not a substitute for revision compare-and-swap.
+## Automatic sync and Realtime decision
+
+The current release deliberately uses only the user-triggered Sync now action.
+
+- No automatic sync at page load or foreground.
+- No timer/background worker.
+- No Supabase Realtime subscription.
+- Pull is authoritative for the current remote account snapshot; local edits and queued operations are reconciled before eligible pushes proceed.
+- A future realtime feature may notify another device that a remote revision changed; the record must still be fetched and validated through the user's normal repository.
+
+Realtime notifications are hints, not the source of truth and not a substitute for revision compare-and-swap.
 
 ## Failure handling
 
@@ -127,18 +142,25 @@ Do not add Realtime to the first sync release.
 - JSON/schema validation failure: quarantine the payload and show a diagnostic; do not drop fields or silently downgrade.
 - Duplicate AnalysisRun ID: treat as create-only conflict; verify the existing snapshot before deciding it is the same operation.
 
-## Acceptance gates before UI integration
+## Acceptance gates before hosted production enablement
 
-1. Account-partitioned local cache tests prevent profile/AnalysisRun leakage after account switch.
-2. Outbox crash recovery: terminate between local commit, remote request and acknowledgement; replay must be idempotent.
-3. Create/update/delete profile round trips pass online and offline.
-4. Stale revision produces a durable conflict containing both local and remote versions.
-5. AnalysisRun is uploaded before a pending deletion of its source profile.
-6. Pagination covers more than the configured PostgREST page size without duplicates or gaps.
-7. Sign-out and account switch clear authenticated in-memory state and never relabel unclaimed local records.
-8. Exports include all local records and clearly identify pending/conflicted synchronization state.
-9. No service-role/secret key appears in the client bundle or browser storage.
-10. Hosted two-account tests and target-network DNS/TLS/latency checks pass before enabling the production cloud option.
+| Gate | Current state |
+|---|---|
+| Account-partitioned local cache prevents Bike Profile / AnalysisRun leakage | Implemented and unit-tested |
+| Atomic local save + sync metadata + outbox enqueue | Implemented and unit-tested |
+| Outbox ordering, source-profile dependency and delete tombstones | Implemented and unit-tested |
+| Idempotent recovery after repeated profile/AnalysisRun writes | Implemented and unit-tested |
+| Local snapshot pull, reconciliation and paginated remote AnalysisRun reads | Implemented; pagination tests exceed 500 records |
+| Durable conflict record preserves local and remote payloads | Implemented and unit-tested |
+| User-facing keep-local / keep-remote / merge conflict resolution | Not implemented |
+| Sign-out/account-switch guard and unclaimed-local separation | Implemented and unit-tested |
+| Local Supabase RLS + Auth + PostgREST two-account HTTP test | Passed in local CLI CI |
+| Hosted two-account Data API and Auth test | Not run; no hosted project is linked |
+| User export/delete/restore and production backup recovery | Not implemented / not verified |
+| Target-network DNS/TLS/login/CRUD latency | Not measured |
+| No service-role/secret key in client bundle | Browser adapters only accept publishable key + user JWT; verify again at release |
+
+The current user-facing sync feature is a user-triggered action, not background sync. Do not advertise hosted cross-device sync as live until the hosted gates above pass.
 
 ## Research references checked 2026-12-23
 
