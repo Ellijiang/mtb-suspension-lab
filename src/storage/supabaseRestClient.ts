@@ -148,7 +148,9 @@ export class SupabaseRestClient {
     if (!options.publishableKey.trim()) throw new TypeError('Supabase publishable key is required.')
 
     this.baseUrl = new URL(options.url.endsWith('/') ? options.url : options.url + '/')
-    this.fetcher = options.fetcher ?? fetch
+    // Native browser fetch requires its global receiver; calling it as a class property
+    // would bind `this` to the SupabaseRestClient instance and throw Illegal invocation.
+    this.fetcher = (options.fetcher ?? globalThis.fetch).bind(globalThis)
     this.requestTimeoutMs = options.requestTimeoutMs ?? 30_000
     if (!Number.isSafeInteger(this.requestTimeoutMs) || this.requestTimeoutMs <= 0) {
       throw new TypeError('Supabase request timeout must be a positive integer number of milliseconds.')
