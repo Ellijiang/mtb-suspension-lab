@@ -834,6 +834,7 @@ function BikeGarage({
                           ? 'The local account copy will be removed and its deletion will be queued for account sync.'
                           : 'This bike profile will be removed from this browser. Export a JSON backup first if you need one.'}
                       </p>
+                      <p>Saved AnalysisRun snapshots are retained separately and are not deleted with this bike profile.</p>
                     </div>
                     <div className="garage-delete-actions">
                       <button

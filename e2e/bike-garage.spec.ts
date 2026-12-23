@@ -260,6 +260,7 @@ test('requires confirmation before deleting a bike profile', async ({ page }) =>
   await page.getByRole('button', { name: 'Delete profile' }).click()
   const confirmation = page.getByRole('alertdialog')
   await expect(confirmation.getByText('Delete Delete confirmation test bike?')).toBeVisible()
+  await expect(confirmation.getByText(/AnalysisRun snapshots are retained separately/)).toBeVisible()
   await confirmation.getByRole('button', { name: 'Cancel' }).click()
   await expect(bikeCard).toBeVisible()
 
