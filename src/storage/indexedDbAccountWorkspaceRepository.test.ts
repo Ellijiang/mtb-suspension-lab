@@ -525,8 +525,7 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
       [],
       '2026-12-23T02:01:00.000Z',
     )
-    const profileOperation = (await repository.listOutbox(accountA))[0]
-    await repository.acknowledgeProfileUpsert(accountA, profileOperation.operationId, 2)
+    // The source Bike Profile was imported from the remote snapshot and is already synced.
     await repository.createAnalysisRun(localRun, accountA)
     const runOperation = (await repository.listOutbox(accountA))[0]
     await repository.acknowledgeAnalysisRunCreate(accountA, runOperation.operationId)
