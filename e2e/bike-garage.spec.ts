@@ -42,8 +42,18 @@ test('adds a second frame size, updates profile identity and exports JSON', asyn
   await expect(page.getByText('490 mm')).toBeVisible()
 
   await page.getByLabel('Bike name').fill('Garage test bike v2')
+  await page.getByLabel('Record type').selectOption('real-bike')
+  await page.getByLabel('Category').selectOption('downhill')
   await page.getByRole('button', { name: 'Save details' }).click()
   await expect(page.getByRole('button', { name: /Garage test bike v2/ })).toBeVisible()
+  await expect(page.getByLabel('Record type')).toHaveValue('real-bike')
+  await expect(page.getByLabel('Category')).toHaveValue('downhill')
+
+  await page.getByLabel('Record type').selectOption('custom-build')
+  await page.getByLabel('Category').selectOption('')
+  await page.getByRole('button', { name: 'Save details' }).click()
+  await expect(page.getByLabel('Record type')).toHaveValue('custom-build')
+  await expect(page.getByLabel('Category')).toHaveValue('')
 
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export JSON' }).click()
