@@ -120,6 +120,88 @@ describe('account-scoped sync contracts', () => {
     expect(result.issues.some((item) => item.path === '$')).toBe(true)
   })
 
+  it('validates archived Bike Profile resolutions and requires a real remote copy for keep-remote', () => {
+    const unresolved = {
+      documentType: 'mtb-suspension-lab/sync-conflict',
+      schemaVersion: 1,
+      conflictId: 'profile-resolution-contract',
+      accountId: accountA,
+      entityType: 'bike-profile',
+      entityId: syntheticSinglePivotProfile.id,
+      operationId: 'profile-resolution-operation',
+      detectedAt: timestamp,
+      baseRemoteRevision: 2,
+      observedRemoteRevision: 3,
+      localPayload: syntheticSinglePivotProfile,
+      remotePayload: { ...syntheticSinglePivotProfile, name: 'Remote' },
+      reason: 'Two versions differ.',
+      resolutionState: 'unresolved',
+    }
+    const resolved = {
+      ...unresolved,
+      resolutionState: 'resolved',
+      resolution: {
+        action: 'keep-remote',
+        resolvedAt: timestamp,
+        resultingEntityId: syntheticSinglePivotProfile.id,
+      },
+    }
+    expect(validateSyncConflictRecord(resolved).valid).toBe(true)
+    expect(validateSyncConflictRecord({
+      ...resolved,
+      remotePayload: null,
+    }).valid).toBe(false)
+    expect(validateSyncConflictRecord({
+      ...resolved,
+      resolution: { ...resolved.resolution, resultingEntityId: 'another-bike' },
+    }).valid).toBe(false)
+  })
+
+  it('requires a new ID when preserving a local AnalysisRun alongside an immutable remote copy', () => {
+    const run = makeRun('analysis-resolution-contract')
+    const base = {
+      documentType: 'mtb-suspension-lab/sync-conflict',
+      schemaVersion: 1,
+      conflictId: 'analysis-resolution-contract-conflict',
+      accountId: accountA,
+      entityType: 'analysis-run',
+      entityId: run.id,
+      operationId: 'analysis-resolution-operation',
+      detectedAt: timestamp,
+      baseRemoteRevision: null,
+      observedRemoteRevision: null,
+      localPayload: run,
+      remotePayload: { ...run, name: 'Remote immutable copy' },
+      reason: 'Two immutable copies differ.',
+      resolutionState: 'resolved',
+    }
+    expect(validateSyncConflictRecord({
+      ...base,
+      resolution: {
+        action: 'keep-local-as-copy',
+        resolvedAt: timestamp,
+        resultingEntityId: 'analysis-run-copy',
+      },
+    }).valid).toBe(true)
+    expect(validateSyncConflictRecord({
+      ...base,
+      resolution: {
+        action: 'keep-local',
+        resolvedAt: timestamp,
+        resultingEntityId: run.id,
+      },
+    }).valid).toBe(false)
+    expect(validateSyncConflictRecord({
+      ...base,
+      remotePayload: null,
+      resolution: {
+        action: 'keep-local',
+        resolvedAt: timestamp,
+        resultingEntityId: run.id,
+      },
+    }).valid).toBe(true)
+  })
+
   it('accepts an unclaimed local profile without assigning it to an account', () => {
     expect(validateSyncMetadata(localProfileMetadata)).toMatchObject({
       valid: true,
