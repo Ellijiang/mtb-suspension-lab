@@ -371,3 +371,10 @@ h1 em{font-style:normal;color:#84958a}
 .account-conflict-history-item{display:grid;gap:4px;padding:8px 0;border-top:1px solid #edf0ed}
 .account-conflict-history-item>strong{color:#637268;font-size:8px}
 .account-conflict-history-item>small{color:#8b978e;font-size:8px;line-height:1.5}
+
+.workspace-database-notice{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:10px 18px;padding:12px 14px;border:1px solid #e5d9c7;border-radius:4px;background:#fbf8f2;color:#756348}
+.workspace-database-notice strong{display:block;font-size:10px;font-weight:650}
+.workspace-database-notice p{margin:5px 0 0;color:#887b67;font-size:9px;line-height:1.55}
+.workspace-database-notice button{flex:0 0 auto;padding:7px 11px;border:1px solid #cfc1a8;border-radius:3px;background:#fff;color:#6f5f46;font:600 9px 'DM Sans',sans-serif;cursor:pointer}
+.workspace-database-notice button:hover{background:#f7f2e9}
+@media(max-width:560px){.workspace-database-notice{align-items:stretch;flex-direction:column;margin:8px 10px}.workspace-database-notice button{align-self:flex-end}}
