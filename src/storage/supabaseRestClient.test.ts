@@ -156,6 +156,37 @@ describe('SupabaseRestClient', () => {
     expect(requestWasAborted).toBe(true)
   })
 
+  it('aborts a response body that stalls after headers until the request deadline', async () => {
+    let requestWasAborted = false
+    const client = new SupabaseRestClient({
+      url: 'https://garage-poc.supabase.co',
+      publishableKey: 'sb_publishable_public-key',
+      requestTimeoutMs: 10,
+      sessionProvider: {
+        getSession: async () => ({ accessToken: 'user-jwt', userId: 'user-a' }),
+      },
+      fetcher: async (_input, init) => ({
+        ok: true,
+        text: () => new Promise<string>((_resolve, reject) => {
+          const signal = init?.signal as AbortSignal
+          const abort = () => {
+            requestWasAborted = true
+            reject(new DOMException('The response body was aborted.', 'AbortError'))
+          }
+          if (signal.aborted) abort()
+          else signal.addEventListener('abort', abort, { once: true })
+        }),
+      } as Response),
+    })
+
+    await expect(client.request('bike_profiles', new URLSearchParams()))
+      .rejects.toMatchObject({
+        name: 'SupabaseTransportError',
+        message: 'Supabase request timed out after 10 ms.',
+      })
+    expect(requestWasAborted).toBe(true)
+  })
+
   it('wraps response-body stream failures as transient transport errors', async () => {
     const response = new Response()
     Object.defineProperty(response, 'text', {
