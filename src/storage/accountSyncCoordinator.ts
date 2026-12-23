@@ -61,6 +61,11 @@ export interface SyncAnalysisRunGateway {
   list(profileId: undefined, session: SupabaseSessionSnapshot): Promise<readonly StoredAnalysisRun[]>
 }
 
+export type AccountSyncLockRunner = (
+  accountId: string,
+  run: () => Promise<AccountSyncRunResult>,
+) => Promise<AccountSyncRunResult>
+
 export interface AccountSyncCoordinatorOptions {
   readonly accountId: string
   readonly sessionProvider: SupabaseSessionProvider
@@ -70,6 +75,8 @@ export interface AccountSyncCoordinatorOptions {
   readonly now?: () => Date
   readonly retryBaseMs?: number
   readonly retryMaxMs?: number
+  /** Cross-tab single-flight lock. Production defaults to the browser Web Locks API. */
+  readonly runWithLock?: AccountSyncLockRunner
 }
 
 export interface AccountSyncRunOptions {
@@ -233,9 +240,35 @@ function retryAt(
 
 export class AccountSyncAlreadyRunningError extends Error {
   constructor(readonly accountId: string) {
-    super('An account sync is already running for ' + accountId + '.')
+    super('This account is already syncing in another tab or task. Try again after it finishes.')
     this.name = 'AccountSyncAlreadyRunningError'
   }
+}
+
+export class AccountSyncLockUnavailableError extends Error {
+  constructor() {
+    super('This browser cannot safely coordinate account sync across tabs. Update the browser and use a secure connection.')
+    this.name = 'AccountSyncLockUnavailableError'
+  }
+}
+
+const runWithBrowserAccountSyncLock: AccountSyncLockRunner = async (accountId, run) => {
+  const lockManager = typeof navigator === 'undefined' ? undefined : navigator.locks
+  if (!lockManager) {
+    // Non-browser unit-test environments have no cross-tab context. In a real
+    // browser, fail closed rather than silently permit concurrent account sync.
+    if (typeof window !== 'undefined') throw new AccountSyncLockUnavailableError()
+    return run()
+  }
+
+  return lockManager.request(
+    'mtb-suspension-lab:account-sync:' + accountId,
+    { mode: 'exclusive', ifAvailable: true },
+    async (lock) => {
+      if (!lock) throw new AccountSyncAlreadyRunningError(accountId)
+      return run()
+    },
+  )
 }
 
 /**
@@ -251,10 +284,12 @@ export class AccountSyncCoordinator {
   private readonly now: () => Date
   private readonly retryBaseMs: number
   private readonly retryMaxMs: number
+  private readonly runWithLock: AccountSyncLockRunner
 
   constructor(private readonly options: AccountSyncCoordinatorOptions) {
     if (!options.accountId.trim()) throw new TypeError('Account ID is required.')
     this.now = options.now ?? (() => new Date())
+    this.runWithLock = options.runWithLock ?? runWithBrowserAccountSyncLock
     this.retryBaseMs = options.retryBaseMs ?? 2_000
     this.retryMaxMs = options.retryMaxMs ?? 5 * 60_000
     if (!Number.isFinite(this.retryBaseMs) || this.retryBaseMs < 1) {
@@ -272,6 +307,14 @@ export class AccountSyncCoordinator {
       throw new RangeError('maxOperations must be an integer between 1 and 1000.')
     }
 
+    return this.runWithLock(
+      this.options.accountId,
+      () => this.runWithLockHeld(maxOperations),
+    )
+  }
+
+  private async runWithLockHeld(maxOperations: number): Promise<AccountSyncRunResult> {
+    if (this.running) throw new AccountSyncAlreadyRunningError(this.options.accountId)
     this.running = true
     let attempted = 0
     let acknowledged = 0

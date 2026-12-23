@@ -117,7 +117,104 @@ test('retains pending account data through a PostgREST outage and restores the s
   await expect(page.locator('.account-sync-message')).toContainText('Pull complete')
 })
 
-test('recovers a synced bike in a fresh browser and keeps it isolated from another account', async ({ page, browser }) => {
+test('serializes Sync now across two tabs for the same private account', async ({ page }) => {
+  test.setTimeout(90_000)
+  const account = createTestAccount()
+  const bikeName = 'Cross-tab sync bike ' + randomUUID()
+  await openBikeGarage(page)
+  await signUp(page, account)
+  await choosePrivateAccountStorage(page)
+  await createBikeProfile(page, bikeName)
+
+  const secondPage = await page.context().newPage()
+  let releaseWrite: () => void = () => {}
+  let signalWriteStarted: () => void = () => {}
+  let writeCount = 0
+  const writeStarted = new Promise<void>((resolve) => {
+    signalWriteStarted = resolve
+  })
+  const writeGate = new Promise<void>((resolve) => {
+    releaseWrite = resolve
+  })
+
+  try {
+    await openBikeGarage(secondPage)
+    await openAccountPanel(secondPage)
+    await expect(secondPage.locator('.account-connected')).toContainText(account.email)
+    await choosePrivateAccountStorage(secondPage)
+
+    await page.route('**/rest/v1/**', async (route) => {
+      if (route.request().method() === 'POST') {
+        writeCount += 1
+        signalWriteStarted()
+        await writeGate
+      }
+      await route.continue()
+    })
+
+    await openAccountPanel(page)
+    await page.getByRole('button', { name: 'Sync now', exact: true }).click()
+    await writeStarted
+
+    await openAccountPanel(secondPage)
+    await secondPage.getByRole('button', { name: 'Sync now', exact: true }).click()
+    await expect(secondPage.locator('.account-error')).toContainText(
+      'already syncing in another tab or task',
+    )
+
+    releaseWrite()
+    await expect(page.locator('.account-sync-message')).toContainText(
+      '1 of 1 queued changes acknowledged',
+    )
+    expect(writeCount).toBe(1)
+
+    await syncNow(secondPage)
+    await expect(secondPage.locator('.account-sync-message')).toContainText('Pull complete')
+  } finally {
+    releaseWrite()
+    await page.unroute('**/rest/v1/**')
+    await secondPage.close()
+  }
+})
+
+test('propagates an account switch between tabs without exposing the previous private garage', async ({ page }) => {
+  test.setTimeout(90_000)
+  const firstAccount = createTestAccount()
+  const secondAccount = createTestAccount()
+  const privateBikeName = 'Account A private bike ' + randomUUID()
+
+  await openBikeGarage(page)
+  await signUp(page, firstAccount)
+  await choosePrivateAccountStorage(page)
+  await createBikeProfile(page, privateBikeName)
+  await syncNow(page)
+  await expect(page.locator('.account-sync-message')).toContainText(
+    '1 of 1 queued changes acknowledged',
+  )
+
+  const secondPage = await page.context().newPage()
+  try {
+    await openBikeGarage(secondPage)
+    await openAccountPanel(secondPage)
+    await expect(secondPage.locator('.account-connected')).toContainText(firstAccount.email)
+
+    await secondPage.getByRole('button', { name: 'Sign out on this device', exact: true }).click()
+    await expect(secondPage.locator('.account-mode-switch')).toBeVisible()
+    await openAccountPanel(page)
+    await expect(page.locator('.account-mode-switch')).toBeVisible()
+
+    await signUp(secondPage, secondAccount)
+    await openAccountPanel(page)
+    await expect(page.locator('.account-connected')).toContainText(secondAccount.email)
+    await choosePrivateAccountStorage(page)
+    await expect(page.getByRole('button', { name: new RegExp(privateBikeName) })).toHaveCount(0)
+    await expect(page.getByText('No bike profiles yet. Create one above or import a JSON profile.')).toBeVisible()
+  } finally {
+    await secondPage.close()
+  }
+})
+
+test('recovers a synced bike in a fresh browser and keeps it isolated from another account', async ({ page, browser }) =>
   test.setTimeout(90_000)
   const owner = createTestAccount()
   const other = createTestAccount()

@@ -10,6 +10,7 @@ import {
   AccountSyncCoordinator,
   type SyncAnalysisRunGateway,
   type SyncBikeProfileGateway,
+  type AccountSyncLockRunner,
 } from './accountSyncCoordinator'
 import {
   BikeProfileRevisionConflictError,
@@ -232,6 +233,7 @@ afterEach(async () => {
 function makeCoordinator(
   sessions: readonly (SupabaseSessionSnapshot | null | Error)[] = [sessionA],
   retryBaseMs = 2_000,
+  runWithLock?: AccountSyncLockRunner,
 ) {
   return new AccountSyncCoordinator({
     accountId: accountA,
@@ -242,6 +244,7 @@ function makeCoordinator(
     now: () => new Date(fixedNow),
     retryBaseMs,
     retryMaxMs: 60_000,
+    ...(runWithLock ? { runWithLock } : {}),
   })
 }
 
@@ -894,5 +897,50 @@ describe('AccountSyncCoordinator', () => {
     await expect(coordinator.run()).rejects.toBeInstanceOf(AccountSyncAlreadyRunningError)
     gate.release()
     await firstRun
+  })
+
+  it('serializes sync across separate coordinator instances using a shared account lock', async () => {
+    const bike = makeProfile('cross-tab-single-flight-bike')
+    await repository.saveBikeProfile(bike, null, accountA)
+
+    const heldAccounts = new Set<string>()
+    const sharedLock: AccountSyncLockRunner = async (accountId, run) => {
+      if (heldAccounts.has(accountId)) {
+        throw new AccountSyncAlreadyRunningError(accountId)
+      }
+      heldAccounts.add(accountId)
+      try {
+        return await run()
+      } finally {
+        heldAccounts.delete(accountId)
+      }
+    }
+
+    let signalSaveStarted: () => void = () => {}
+    const saveStarted = new Promise<void>((resolve) => {
+      signalSaveStarted = resolve
+    })
+    const gate: { release: () => void } = { release: () => {} }
+    profiles.waitBeforeSave = new Promise<void>((resolve) => {
+      gate.release = resolve
+    })
+    profiles.onSaveWait = signalSaveStarted
+
+    const firstCoordinator = makeCoordinator([sessionA], 2_000, sharedLock)
+    const secondCoordinator = makeCoordinator([sessionA], 2_000, sharedLock)
+    const firstRun = firstCoordinator.run()
+    await saveStarted
+
+    await expect(secondCoordinator.run()).rejects.toBeInstanceOf(
+      AccountSyncAlreadyRunningError,
+    )
+    expect(profiles.calls).toEqual([
+      'list:account-a',
+      'save:account-a:cross-tab-single-flight-bike',
+    ])
+
+    gate.release()
+    await firstRun
+    expect(await repository.listOutbox(accountA)).toHaveLength(0)
   })
 })
