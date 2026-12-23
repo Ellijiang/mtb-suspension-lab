@@ -214,7 +214,7 @@ test('propagates an account switch between tabs without exposing the previous pr
   }
 })
 
-test('recovers a synced bike in a fresh browser and keeps it isolated from another account', async ({ page, browser }) =>
+test('recovers a synced bike in a fresh browser and keeps it isolated from another account', async ({ page, browser }) => {
   test.setTimeout(90_000)
   const owner = createTestAccount()
   const other = createTestAccount()
