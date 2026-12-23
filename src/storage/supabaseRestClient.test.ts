@@ -131,7 +131,7 @@ describe('SupabaseRestClient', () => {
   })
 
   it('aborts a stalled fetch after the configured request timeout', async () => {
-    let observedSignal: AbortSignal | null = null
+    let requestWasAborted = false
     const client = new SupabaseRestClient({
       url: 'https://garage-poc.supabase.co',
       publishableKey: 'sb_publishable_public-key',
@@ -140,8 +140,9 @@ describe('SupabaseRestClient', () => {
         getSession: async () => ({ accessToken: 'user-jwt', userId: 'user-a' }),
       },
       fetcher: async (_input, init) => new Promise<Response>((_resolve, reject) => {
-        observedSignal = init?.signal as AbortSignal
-        observedSignal.addEventListener('abort', () => {
+        const signal = init?.signal as AbortSignal
+        signal.addEventListener('abort', () => {
+          requestWasAborted = true
           reject(new DOMException('The request was aborted.', 'AbortError'))
         }, { once: true })
       }),
@@ -152,7 +153,7 @@ describe('SupabaseRestClient', () => {
         name: 'SupabaseTransportError',
         message: 'Supabase request timed out after 10 ms.',
       })
-    expect(observedSignal?.aborted).toBe(true)
+    expect(requestWasAborted).toBe(true)
   })
 
   it('wraps response-body stream failures as transient transport errors', async () => {
