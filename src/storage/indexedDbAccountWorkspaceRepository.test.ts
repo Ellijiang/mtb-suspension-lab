@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createKinematicAnalysisRun } from '../domain/analysisRun'
 import { syntheticSinglePivotProfile } from '../domain/fixtures/syntheticBikeProfiles'
+import { mergeBikeProfileConflict } from '../domain/bikeProfileConflictMerge'
 import { BikeProfileRevisionConflictError } from './bikeProfileRepository'
 import {
   AccountWorkspaceConflictError,
@@ -644,6 +645,102 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
     }])
     await expect(repository.resolveConflict(accountA, conflict.conflictId, 'keep-local'))
       .rejects.toThrow('already been resolved')
+  })
+
+  it('resolves a Bike Profile conflict with a validated field merge and revision-checked upload', async () => {
+    const base = profile('resolve-bike-merged', 'Shared profile')
+    const local = {
+      ...base,
+      identity: { ...base.identity, manufacturer: 'Local manufacturer' },
+      frameSizes: [{
+        ...base.frameSizes[0],
+        geometry: { ...base.frameSizes[0].geometry, reachMm: 458 },
+      }, ...base.frameSizes.slice(1)],
+    }
+    const remote = {
+      ...base,
+      identity: { ...base.identity, manufacturer: 'Remote manufacturer' },
+      frameSizes: [{
+        ...base.frameSizes[0],
+        geometry: { ...base.frameSizes[0].geometry, reachMm: 462 },
+      }, ...base.frameSizes.slice(1)],
+    }
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: local, revision: 3, savedAt: '2026-12-23T03:20:00.000Z' }],
+      [],
+      '2026-12-23T03:21:00.000Z',
+    )
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: remote, revision: 3, savedAt: '2026-12-23T03:22:00.000Z' }],
+      [],
+      '2026-12-23T03:23:00.000Z',
+    )
+    const [conflict] = await repository.listConflicts(accountA)
+    const merge = mergeBikeProfileConflict(local, remote, {
+      '/identity/manufacturer': 'remote',
+      '/frameSizes': 'local',
+    }, '2026-12-23T03:24:00.000Z')
+    if (!merge.ok) throw new Error(merge.issues.map((issue) => issue.message).join('; '))
+
+    const resolved = await repository.resolveConflict(
+      accountA,
+      conflict.conflictId,
+      'merge',
+      merge.profile,
+    )
+
+    expect(resolved).toEqual({ action: 'merge', resultingEntityId: local.id })
+    expect(await repository.getBikeProfile(accountA, local.id)).toMatchObject({
+      profile: merge.profile,
+      revision: 2,
+      sync: { state: 'pending-upload', localRevision: 2, remoteRevision: 3 },
+    })
+    expect(await repository.listOutbox(accountA)).toMatchObject([{
+      entityType: 'bike-profile',
+      action: 'upsert',
+      entityId: local.id,
+      localRevision: 2,
+      baseRemoteRevision: 3,
+      payload: merge.profile,
+    }])
+    expect(await repository.listConflicts(accountA)).toEqual([])
+    expect(await repository.listConflictHistory(accountA)).toMatchObject([{
+      resolutionState: 'resolved',
+      resolution: { action: 'merge', resultingEntityId: local.id },
+      localPayload: local,
+      remotePayload: remote,
+    }])
+  })
+
+  it('refuses invalid Bike Profile merge payloads without resolving or changing a conflict', async () => {
+    const local = profile('resolve-bike-invalid-merge', 'Local profile')
+    const remote = profile(local.id, 'Remote profile')
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: local, revision: 4, savedAt: '2026-12-23T03:30:00.000Z' }],
+      [],
+      '2026-12-23T03:31:00.000Z',
+    )
+    await repository.reconcileRemoteSnapshot(
+      accountA,
+      [{ profile: remote, revision: 4, savedAt: '2026-12-23T03:32:00.000Z' }],
+      [],
+      '2026-12-23T03:33:00.000Z',
+    )
+    const [conflict] = await repository.listConflicts(accountA)
+    const invalid = { ...local, id: 'wrong-bike-id' }
+
+    await expect(repository.resolveConflict(
+      accountA,
+      conflict.conflictId,
+      'merge',
+      invalid,
+    )).rejects.toThrow('Merged Bike Profile failed validation')
+    expect(await repository.listConflicts(accountA)).toHaveLength(1)
+    expect((await repository.getBikeProfile(accountA, local.id))?.profile).toEqual(local)
+    expect(await repository.listOutbox(accountA)).toEqual([])
   })
 
   it('resolves a Bike Profile conflict by adopting the remote snapshot without leaving an upload queued', async () => {
