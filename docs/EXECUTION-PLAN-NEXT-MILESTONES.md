@@ -1,8 +1,8 @@
 # MTB Suspension Lab — 下一阶段执行计划
 
 **制定日期：** 2026-12-23  
-**计划状态：** P2 本地 Bike Garage/AnalysisRun 已通过 CI；P3 账户登录、账户分区缓存、持久 outbox、手动 pull/push 和基础冲突处理已通过本地双账号 CI；字段级合并、托管 Supabase 和真实设备 QA 仍未完成  
-**当前执行分支：** 0.8.0-domain-foundation  
+**计划状态：** P2 本地 Bike Garage/AnalysisRun 已通过 CI；P3 账户同步与冲突解决已实现；刷新/重新登录、断网恢复、跨浏览器恢复及账号隔离已通过本地 Supabase + Chromium E2E；托管 Supabase 与真实设备 QA 仍未完成  
+**当前执行分支：** `p3-browser-recovery-e2e`（基于 `0.8.0-domain-foundation`，尚未合并）  
 **上游稳定基线：** 0.7.0-engineering-foundation  
 **产品方向与验收：** Elliot  
 **技术研究、架构、实施、测试与文档：** Alex
@@ -36,7 +36,7 @@
 - 冲突处理：Bike Profile 支持 Keep local / Keep remote，以及按差异字段逐项选择本地或远端值的合并；普通对象递归比较，数组作为整体字段选择，合并结果通过完整 Bike Profile domain validation 后，以观察到的远端 revision 作为 CAS 基准排队。AnalysisRun 保持不可变：Keep local 在保留远端原 ID 后另存新 ID；不允许字段合并。解决动作原子更新实体、metadata、outbox 和历史记录；账户面板可浏览最近的已解决记录并导出原始两份 JSON。
 - 本地 Supabase CLI / PostgreSQL 17 migration、两份 pgTAP / 36 项断言，以及双 Auth 用户 + JWT 的 PostgREST HTTP 安全集成测试。
 
-**最新完全通过的代码 CI：** [Run #51288165114](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51288165114)，代码 commit `c3b30aa018a798f0564b923d352607ba926f4512`：207 unit tests / 26 files、17 Chromium E2E、typecheck、生产构建、2 pgTAP files / 36 assertions 和 1 个本地双账号 Auth/PostgREST 集成测试全部通过。回归测试还确认：用户合并后若远端在 CAS 上传前又发生更改，旧上传会被拒绝并重新形成冲突；旧本地结果和云端新版本都会保留，冲突 outbox 被阻止发送但不会丢弃。
+**最新完全通过的 CI：** [Run #564](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51297992244)，commit `f0586fc86477795bc833afc117d9b4d7b8a79ebb`：TypeScript、生产构建、208 unit tests / 26 files、17 standard Chromium E2E、2 pgTAP files / 36 assertions、1 local dual-account Auth/PostgREST HTTP integration 和 **2 authenticated browser-recovery E2E** 全部通过。两条新浏览器场景覆盖断网后刷新、持久 outbox 恢复提交、会话恢复、重新登录、同账号跨浏览器取回车辆及第二账号隔离。旧有 CAS 回归仍确认：合并后远端再次变化时，旧上传会被拒绝并重新形成冲突，旧本地合并和远端新版本均保留。
 
 ### 当前边界与未完成项
 
@@ -254,7 +254,7 @@
 - 没有托管 Supabase project 配置给公共 Pages 预览；公开站点当前仍显示 not configured，运行 device-only 模式。
 - 尚无托管 Auth/Data API 两用户验收、生产备份/恢复、账户删除/完整导出闭环或目标网络延迟测量。
 
-**最新验证：** [GitHub Actions Run #51270470857](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51270470857) 在代码 commit `d21f89ba0b7aa607d641d803f375ca5e62c230f6` 全绿：185 unit tests / 25 files、17 Chromium E2E、typecheck、生产 build、2 pgTAP files / 36 assertions，以及 1 个本地 Auth + PostgREST 双账号集成测试。
+**该阶段历史验证：** [GitHub Actions Run #51270470857](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51270470857) 在代码 commit `d21f89ba0b7aa607d641d803f375ca5e62c230f6` 全绿：185 unit tests / 25 files、17 Chromium E2E、typecheck、生产 build、2 pgTAP files / 36 assertions，以及 1 个本地 Auth + PostgREST 双账号集成测试。后续 P3-R 当前全量证据见本文件顶部的 Run #564。
 
 ### P3.2 安全验收
 
@@ -482,7 +482,7 @@ P2 Bike Garage / AnalysisRun 与 P3 账户分区缓存、Supabase Auth 接入、
 - PostgREST 和 Supabase Auth SDK 的远端 HTTP 请求均有明确上限；超时分类为可恢复错误，队列与本地数据完整保留。`getSession()` 外层非网络工作另作验证。
 - 已实现的 Profile Keep local / Keep remote 能维持 revision-CAS 语义；AnalysisRun 冲突解决不会改变远端原 ID 下的不可变快照内容。
 - 双账号隔离、RLS、迁移、pgTAP、Auth/PostgREST 集成测试和全部应用测试在 Run #51277069344 全绿。
-- 字段级合并、历史浏览以及断网、刷新、重试和重新登录后的端到端恢复仍是开放验收项；不能把本地 CI 的事务测试等同于托管环境验收.
+- 字段级合并、历史浏览及本地浏览器断网/刷新/重新登录恢复均已通过 CI。托管 Supabase 双账号、生产备份恢复和目标网络验收仍开放；本地 CI 不等同于托管生产验收.
 
 ### 后续独立验收（不属于本轮本地 CI 通过的范围）
 
@@ -490,7 +490,7 @@ P2 Bike Garage / AnalysisRun 与 P3 账户分区缓存、Supabase Auth 接入、
 - 在真实 iPhone Safari / iPadOS Safari 与桌面浏览器矩阵中验收触控、几何编辑、图表和滚动。
 - 上述托管与真实设备验收完成前，公开 Pages 预览继续保持 device-only；不宣传跨设备云同步已经可用。
 
-**本阶段边界：** 不新增机构求解器、前叉模型、动态整车模拟、Setup Advisor 或 UI 全面翻新。先将当前已实现数据与同步闭环做到可重复、可恢复、可解释，再进入下一个产品能力阶段。
+**本阶段边界：** 不新增机构求解器、前叉模型、动态整车模拟、Setup Advisor 或 UI 全面翻新。已有本地账号/同步恢复链路已获得真实浏览器证据；下一切片集中处理多标签页、浏览器崩溃/恢复及 hosted backend 选型/验收，再进入车型数据与 0.9.0 演示开发。
 
 任何阶段都不能把本地 POC、mock repository 单测或 Chromium 视口测试描述成生产云同步/真实设备验收。
 

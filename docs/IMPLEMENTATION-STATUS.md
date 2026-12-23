@@ -1,7 +1,7 @@
 # Implementation Status
 
 **As of:** 2026-12-23  
-**Active development branch:** `0.8.0-domain-foundation`  
+**Active development branch:** `p3-browser-recovery-e2e` (based on `0.8.0-domain-foundation`)  
 **Stable baseline branch:** `0.7.0-engineering-foundation`  
 **Public release:** `0.6.0` standalone HTML preview; no 0.8.0 release has been published.
 
@@ -27,8 +27,9 @@
 
 ### Verification
 
-- Latest fully green GitHub Actions run: [**Run #51288165114**](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51288165114) on code commit `c3b30aa018a798f0564b923d352607ba926f4512`. Both `verify` and `database-security` jobs completed successfully.
-- Application job: TypeScript typecheck, **207 unit tests across 26 test files**, production build with exact source revision and **17 Chromium Playwright E2E tests** all passed. Coverage includes repeated-pull conflict idempotency, local/remote Bike Profile resolution, remote-missing safety, immutable AnalysisRun copy behavior, field-merge validation and persistence, resolved-history validation, outbox replacement, account isolation, IndexedDB repository-restart recovery and a CAS race where a newer remote profile arrives after merge review but before upload.
+**Latest fully green GitHub Actions run:** [**Run #564**](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51297992244) on commit `f0586fc86477795bc833afc117d9b4d7b8a79ebb`; both `verify` and `database-security` jobs completed successfully.
+- Application job: TypeScript typecheck, **208 unit tests across 26 test files**, production build with exact source revision and **17 standard Chromium Playwright E2E tests** all passed. Unit coverage includes repeated-pull conflict idempotency, local/remote Bike Profile resolution, remote-missing safety, immutable AnalysisRun copy behavior, field-merge validation and persistence, resolved-history validation, outbox replacement, account isolation, IndexedDB repository-restart recovery, the CAS merge race and the native browser fetch receiver regression.
+- **Authenticated browser recovery:** 2 additional Chromium Playwright E2E tests ran against the disposable local Supabase stack and both passed. They cover an actual UI sign-up, local account-partitioned profile creation, PostgREST interruption, reload while offline, persistence of the pending outbox and authenticated session, restored Sync now acknowledgement, sign-out/sign-in, same-account recovery from a fresh browser context, and isolation from a second account.
 - Portable schema gate: Ajv draft 2020-12 with format validation checked complete synthetic Single Pivot and Four-bar Bike Profile documents, both AnalysisRun result branches, and invalid payload/SHA rejection.
 - Sync-contract gate: unit tests validate account partition keys, unclaimed-local restrictions, profile revision metadata, immutable AnalysisRun metadata, profile create/update/delete outbox payloads, create-only AnalysisRun payloads and payload/entity-ID consistency.
 - Database-security job: local Supabase CLI v3 stack startup, PostgreSQL 17 migration, **2 pgTAP files / 36 assertions** passed; the local Auth + PostgREST dual-account HTTP integration test also passed (1/1).
@@ -36,18 +37,19 @@
 - Cloud repository adapter unit tests cover publishable-key/current-user-JWT request boundary, signed-out denial, Bike Profile create/list/get/revision-CAS/delete, AnalysisRun create/get/list/delete, duplicate create-only rejection and Auth session-provider mapping/error handling. The PostgREST client also tests stalled-request abort, request timeout configuration and response-body read failures; a separate regression test verifies the deadline remains active after response headers arrive.
 - Auth session failure tests cover transient fetch failure before pull and before push, retry scheduling for a queued operation, HTTP 401 and recognizable invalid/reused refresh-token HTTP 400 responses. Supabase Auth fetch tests also cover stalled headers, stalled response bodies, caller abort propagation and response status/header/body preservation. A failed refresh does not send queued data with the wrong session or discard local operations.
 - Browser coverage includes profile creation/editing, entry of all 11 first-size frame geometry dimensions, per-size isolation, Bike Profile import/export, suspension setup creation and in-place editing, topology switching, stale provenance rejection, frame-size coordinate reset, draft reset on profile switch, immutable AnalysisRun save/export, four-bar editor flows and a 390px mobile viewport overflow check. The first-size creation test enters all 11 values and asserts representative rendered dimensions; it is not yet an exhaustive value-by-value persistence round-trip test.
-- The local HTTP test exercises local Auth/PostgREST only; it is not a hosted Supabase deployment. Separate hosted account sessions, production backup/recovery and target-network latency remain open.
+- The local HTTP and authenticated browser tests exercise the ephemeral local Supabase CLI stack only; they are not a hosted Supabase deployment. Hosted account sessions, production backup/recovery and target-network latency remain open.
 - The mobile test is a Chromium responsive-viewport check; it is not physical iPhone/iPad Safari or touch-hardware acceptance. Explicit desktop/mobile layout override and full Simplified Chinese localization remain outstanding UI-quality work.
 
 ### Explicitly not implemented / not yet verified
 
 - No hosted Supabase project or production credentials are configured for the public GitHub Pages preview. Account-mode auth and scoped local workspaces work only in an environment with a configured Supabase project; the public preview currently runs device-only.
-- No hosted two-account Data API permission test, hosted production signup/login and token lifecycle acceptance, account export/delete/restore flow, production backup recovery or target-network latency verification. The current two-account Auth + PostgREST test runs against the local CLI stack only. Manual Sync now is implemented; background sync is not. IndexedDB repository restart recovery is covered, and a stale-CAS upload after a newer remote edit safely reopens a conflict; a real browser reload plus hosted Auth re-login and network interruption/recovery still need end-to-end acceptance.
+- No hosted two-account Data API permission test, hosted production signup/login and token lifecycle acceptance, account export/delete/restore flow, production backup recovery or target-network latency verification. The new browser reload, offline outbox recovery, re-login, fresh-browser restore and second-account isolation flows now pass against the disposable local CLI stack; hosted-session acceptance remains open. Manual Sync now is implemented; background sync is not. IndexedDB repository restart recovery and stale-CAS conflict reopening are also covered. Multi-tab/session-race and browser-crash recovery still need dedicated acceptance.
 - No manufacturer-verified OEM pivot-coordinate model. Synthetic fixtures and user-entered suspension geometry are not manufacturer data.
 - No complete front-fork model, world/ground-frame whole-bike simulation, tyre contact solver or force-based dynamic ride simulation.
 - No real-device iOS Safari/iPadOS touch validation or full desktop browser matrix.
 - A committed npm v3 `package-lock.json` now records the resolved dependency tree (175 package records including the root). `.nvmrc` pins Node.js 22.24.0; GitHub Actions pins Node.js 22.24.0 and npm 10.9.9 and runs `npm ci`. The clean GitHub runner successfully installed and validated this lockfile; a separate local `npm ci` run has not been performed in the offline working environment.
 - The Supabase REST adapter applies a configurable request deadline (default 30,000 ms) to each PostgREST fetch and complete response-body read. The Supabase browser Auth SDK also uses a 30,000 ms bounded fetch that covers response-body consumption, aborts stalled requests and forwards an SDK-provided AbortSignal. The outer `getSession()` promise is not separately bounded for non-network work such as local session storage.
+- Native `fetch` is now bound to `globalThis` before being stored on `SupabaseRestClient`; this fixes the browser `Illegal invocation` error discovered by the authenticated E2E flow. A focused regression test failed on the old implementation and passes after the fix.
 - `main` remains unchanged; no PR, merge or 0.8.0 public release has been created.
 
 ## Verified baseline
