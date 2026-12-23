@@ -49,7 +49,11 @@ describe('IndexedDbAccountAnalysisRunRepository', () => {
     expect(await repoA.list(source.id)).toEqual([stored])
     expect(await repoB.list()).toEqual([])
 
-    const queued = await workspace.listOutbox(accountA)
+    const ready = await workspace.listOutbox(accountA)
+    expect(ready.map((operation) => operation.entityType + '/' + operation.action))
+      .toEqual(['bike-profile/upsert'])
+
+    const queued = await workspace.listAllOutbox(accountA)
     expect(queued.map((operation) => operation.entityType + '/' + operation.action))
       .toEqual(['bike-profile/upsert', 'analysis-run/create'])
   })
