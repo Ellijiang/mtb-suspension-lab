@@ -626,6 +626,38 @@ describe('AccountSyncCoordinator', () => {
     expect(profiles.records.has(bike.id)).toBe(false)
   })
 
+  it('treats an expired refresh token as a sign-in requirement, not a blocked write', async () => {
+    const bike = makeProfile('expired-refresh-token')
+    await repository.saveBikeProfile(bike, null, accountA)
+    const refreshError = Object.assign(
+      new Error('Invalid Refresh Token: Already Used'),
+      {
+        name: 'AuthApiError',
+        status: 400,
+        code: 'refresh_token_already_used',
+      },
+    )
+
+    const result = await makeCoordinator([
+      sessionA,
+      refreshError,
+    ]).run()
+
+    expect(result).toMatchObject({
+      pullSucceeded: true,
+      attempted: 0,
+      acknowledged: 0,
+      authenticationRequired: true,
+      transientFailures: 0,
+      blocked: 0,
+      pendingRemaining: 1,
+    })
+    expect(await repository.listOutbox(accountA)).toHaveLength(1)
+    expect((await repository.getSyncMetadata(accountA, 'bike-profile', bike.id))?.state)
+      .toBe('pending-upload')
+    expect(profiles.records.has(bike.id)).toBe(false)
+  })
+
   it('refuses an account switch before sending queued data under another account', async () => {
     const bike = makeProfile('account-switch-bike')
     await repository.saveBikeProfile(bike, null, accountA)
