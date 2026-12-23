@@ -88,10 +88,10 @@ describe('Bike Profile conflict field merge', () => {
   it('rejects a merged document when individually selected fields break cross-object references', () => {
     const local = {
       ...syntheticSinglePivotProfile,
-      configurations: [],
     }
     const remote = {
       ...syntheticSinglePivotProfile,
+      configurations: [],
       suspensionModels: [],
     }
     const differences = collectBikeProfileConflictDifferences(local, remote)
