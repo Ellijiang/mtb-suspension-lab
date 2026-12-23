@@ -1,6 +1,21 @@
 export const WORKSPACE_DATABASE_NAME = 'mtb-suspension-lab-workspace'
 export const WORKSPACE_DATABASE_VERSION = 5
 
+export const WORKSPACE_DATABASE_EVENT = 'mtb-suspension-lab:workspace-database'
+
+export interface WorkspaceDatabaseEventDetail {
+  readonly type: 'blocked' | 'opened' | 'versionchange' | 'open-failed'
+  readonly databaseName: string
+}
+
+function announceWorkspaceDatabaseEvent(detail: WorkspaceDatabaseEventDetail): void {
+  if (typeof window === 'undefined' || typeof CustomEvent === 'undefined') return
+  window.dispatchEvent(new CustomEvent<WorkspaceDatabaseEventDetail>(
+    WORKSPACE_DATABASE_EVENT,
+    { detail },
+  ))
+}
+
 export const WORKSPACE_STORES = {
   bikeProfiles: 'bike-profiles',
   analysisRuns: 'analysis-runs',
@@ -149,15 +164,29 @@ function openRawDatabase(
 
     request.onsuccess = () => {
       const database = request.result
-      database.onversionchange = () => database.close()
+      database.onversionchange = () => {
+        announceWorkspaceDatabaseEvent({
+          type: 'versionchange',
+          databaseName,
+        })
+        // The old page must reload before using the upgraded schema. Closing
+        // here unblocks the pending upgrade request in the newer page.
+        database.close()
+      }
+      announceWorkspaceDatabaseEvent({ type: 'opened', databaseName })
       resolve(database)
     }
-    request.onerror = () => reject(
-      request.error ?? new Error('Unable to open the shared local workspace database.'),
-    )
-    request.onblocked = () => reject(
-      new Error('The shared local workspace database upgrade is blocked by another open connection.'),
-    )
+    request.onerror = () => {
+      announceWorkspaceDatabaseEvent({ type: 'open-failed', databaseName })
+      reject(
+        request.error ?? new Error('Unable to open the shared local workspace database.'),
+      )
+    }
+    request.onblocked = () => {
+      // `blocked` is a progress notification, not a terminal error. Keep the
+      // request and promise alive: it may succeed after an older tab closes.
+      announceWorkspaceDatabaseEvent({ type: 'blocked', databaseName })
+    }
   })
 }
 
