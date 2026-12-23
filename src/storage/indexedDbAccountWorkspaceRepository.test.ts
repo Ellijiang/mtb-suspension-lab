@@ -8,7 +8,9 @@ import {
   AccountWorkspaceConflictError,
   AccountWorkspaceDependencyError,
   IndexedDbAccountWorkspaceRepository,
+  WorkspaceDatabaseVersionChangedError,
 } from './indexedDbAccountWorkspaceRepository'
+import { WORKSPACE_DATABASE_VERSION, WORKSPACE_STORES } from './workspaceDatabase'
 
 const accountA = '123e4567-e89b-12d3-a456-426614174000'
 const accountB = '987fcdeb-51a2-43d7-9012-345678901234'
@@ -47,6 +49,49 @@ beforeEach(() => {
 afterEach(async () => repository.close())
 
 describe('IndexedDbAccountWorkspaceRepository', () => {
+
+  it('stops using a cached connection after another tab upgrades the workspace schema', async () => {
+    const bike = profile('workspace-version-change-bike', 'Preserved across schema upgrade')
+    await repository.saveBikeProfile(bike, null, accountA)
+    expect(await repository.listOutbox(accountA)).toHaveLength(1)
+
+    const upgraded = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(currentDatabaseName, WORKSPACE_DATABASE_VERSION + 1)
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains('future-schema-probe')) {
+          request.result.createObjectStore('future-schema-probe', { keyPath: 'id' })
+        }
+      }
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error ?? new Error('Unable to complete simulated schema upgrade.'))
+    })
+
+    try {
+      expect(upgraded.version).toBe(WORKSPACE_DATABASE_VERSION + 1)
+      await expect(repository.listOutbox(accountA)).rejects.toBeInstanceOf(
+        WorkspaceDatabaseVersionChangedError,
+      )
+
+      const retainedProfiles = await new Promise<unknown[]>((resolve, reject) => {
+        const request = upgraded.transaction(WORKSPACE_STORES.accountBikeProfiles, 'readonly')
+          .objectStore(WORKSPACE_STORES.accountBikeProfiles).getAll()
+        request.onsuccess = () => resolve(request.result as unknown[])
+        request.onerror = () => reject(request.error ?? new Error('Unable to inspect retained profile data.'))
+      })
+      const retainedOutbox = await new Promise<unknown[]>((resolve, reject) => {
+        const request = upgraded.transaction(WORKSPACE_STORES.syncOutbox, 'readonly')
+          .objectStore(WORKSPACE_STORES.syncOutbox).getAll()
+        request.onsuccess = () => resolve(request.result as unknown[])
+        request.onerror = () => reject(request.error ?? new Error('Unable to inspect retained outbox data.'))
+      })
+
+      expect(retainedProfiles).toHaveLength(1)
+      expect(retainedOutbox).toHaveLength(1)
+    } finally {
+      upgraded.close()
+    }
+  })
+
   it('stores identical profile IDs in separate account partitions with independent outboxes', async () => {
     const id = 'same-bike-id'
     await repository.saveBikeProfile(profile(id, 'Account A Bike'), null, accountA)
