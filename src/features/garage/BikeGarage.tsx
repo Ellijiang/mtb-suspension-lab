@@ -861,11 +861,23 @@ function BikeGarage({
       )}
 
       <section className="garage-storage-note">
-        <div><span className="assumption-icon">i</span><div><strong>Local-first storage</strong><p>Profiles and analysis data are currently stored in this browser only. They are not yet synced to an account or another device.</p></div></div>
+        <div>
+          <span className="assumption-icon">i</span>
+          <div>
+            <strong>{storageMode === 'account' ? 'Private account workspace' : 'Device-only storage'}</strong>
+            <p>{storageMode === 'account'
+              ? 'Bike profiles and analysis snapshots are stored in this account partition on this browser. Changes enter a durable queue and are transferred only when you explicitly choose Sync now in a configured account environment.'
+              : 'Bike profiles and analysis snapshots stay in this browser. Nothing is uploaded automatically; use JSON export to move records to another device.'}</p>
+          </div>
+        </div>
         <span className="valid-state">{status}</span>
       </section>
 
-      <footer className="footer"><span>MTB SUSPENSION LAB</span><span>BIKE GARAGE · 0.8.0 DEV</span><span>PRIVATE LOCAL DATA · JSON EXPORT</span></footer>
+      <footer className="footer">
+        <span>MTB SUSPENSION LAB</span>
+        <span>BIKE GARAGE · 0.8.0 DEV</span>
+        <span>{storageMode === 'account' ? 'ACCOUNT PARTITION · MANUAL SYNC' : 'DEVICE-ONLY DATA · JSON EXPORT'}</span>
+      </footer>
     </main>
   )
 }
