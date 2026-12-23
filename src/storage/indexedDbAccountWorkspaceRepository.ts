@@ -2052,7 +2052,8 @@ export class IndexedDbAccountWorkspaceRepository {
             checkedConflict.value.accountId !== accountId ||
             checkedConflict.value.conflictId !== conflictId
           ) {
-            fail(new Error('Stored sync conflict failed account or schema validation.'))
+            // Do not reveal whether a conflict ID belongs to another account.
+            fail(new Error('Sync conflict not found: ' + conflictId))
             return
           }
           const conflict = checkedConflict.value
