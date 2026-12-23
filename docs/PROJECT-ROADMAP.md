@@ -88,7 +88,7 @@ Complete this focused hardening slice before expanding into the next product are
 - Conflicts are preserved and displayed (entity/reason); user-facing keep-local/keep-remote/merge actions remain unfinished. There is no background sync, foreground timer or realtime sync.
 - The public Pages preview is deployed from the separate playable-preview-0.8.0 branch and does not have a hosted Supabase project configured; it currently runs device-only. The local two-account CI test is not a hosted production test.
 
-**Latest fully verified code CI:** [Run #51264959390](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51264959390), commit `11a2357e3f5acdcb606bb302779752b1e86943d1`: TypeScript, production build, 168 unit tests / 23 files, 17 Chromium E2E, 2 pgTAP files / 36 assertions and 1 local two-account Auth/PostgREST integration test all passed.
+**Latest fully verified code CI:** [Run #51265292160](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51265292160), code commit `516782db8a980c632a0a2ec03d7c9c37e70ca120`: TypeScript, production build, 168 unit tests / 23 files, 17 Chromium E2E, 2 pgTAP files / 36 assertions and 1 local two-account Auth/PostgREST integration test all passed.
 
 **Remaining 0.8.0 gates:** hosted Supabase Auth/Data API verification, user-facing conflict resolution, account export/delete and production backup/restore, target-network latency measurement, physical iPhone/iPad Safari/touch QA and full desktop browser matrix. OEM pivot-coordinate verification remains separate from manufacturer-published frame geometry; front-fork/ground-frame/tire contact and dynamic whole-bike simulation remain future work.
 
