@@ -559,8 +559,9 @@ function BikeGarage({
       const link = document.createElement('a')
       const safeName = selectedRecord.profile.name
         .normalize('NFC')
-        .replace(/[<>:"/\\|?*\\u0000-\\u001F]/g, '-')
-        .replace(/\\s+/g, ' ')
+        .replaceAll('/', '-')
+        .replace(/[<>:"\\|?*\u0000-\u001F]/g, '-')
+        .replace(/\s+/g, ' ')
         .trim()
         .replace(/[. ]+$/g, '') || 'bike-profile'
       link.href = url
