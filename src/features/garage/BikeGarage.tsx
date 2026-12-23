@@ -294,7 +294,8 @@ function BikeGarage({
       return
     }
     if ([form.headAngleDeg, form.seatTubeAngleDeg, form.reachMm, form.stackMm,
-      form.wheelbaseMm, form.chainstayLengthMm, form.bbDropMm].some((value) =>
+      form.wheelbaseMm, form.chainstayLengthMm, form.bbDropMm, form.bbHeightMm,
+      form.seatTubeLengthMm, form.effectiveTopTubeLengthMm, form.frontCentreMm].some((value) =>
       value.trim() !== '' && numberOrUndefined(value) === undefined)) {
       setError('Geometry values must be finite numbers or left blank.')
       return
