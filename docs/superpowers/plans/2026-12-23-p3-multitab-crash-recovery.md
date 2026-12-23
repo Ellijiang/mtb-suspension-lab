@@ -21,7 +21,7 @@
 ## Task 1 — Cross-tab lock primitive and coordinator coverage
 
 **Files likely to change:**
-- Create `src/storage/browserSyncLock.ts` and tests.
+- Create `src/storage/browserCrossTabSyncLock.ts` and `src/storage/browserCrossTabSyncLock.test.ts`.
 - Modify `src/storage/accountSyncCoordinator.ts` and tests.
 - Modify `src/storage/createSupabaseAccountSyncRuntime.ts` and tests if composition needs an injected lock.
 
@@ -76,13 +76,20 @@ Steps:
 4. Record physical iOS Safari, other engines, hosted Supabase, production backups and target-network latency as still open unless separately verified.
 5. Stop before merge/release/deploy.
 
-## Review checklist
+## Review checklist — current implementation acceptance passed in Run #586
 
-- [ ] No unprotected duplicate sync path remains in the browser runtime.
-- [ ] A busy tab never clears or mutates another tab's outbox state.
-- [ ] Session/account identity is checked after acquiring the lock and during every operation.
-- [ ] A lost response after successful remote commit is recoverable without duplicate records.
-- [ ] No data is removed to “fix” a failed test.
-- [ ] IndexedDB connection closure and schema version transitions result in a clear reload-required state.
-- [ ] CI green on the exact final commit.
-- [ ] Documentation evidence is current and environment-specific.
+- [x] No unprotected duplicate sync path remains in the browser runtime; the full coordinator run is guarded by the Web Locks provider.
+- [x] A busy tab never clears or mutates another tab's outbox state; two-tab browser E2E asserts only one profile writer.
+- [x] Session/account identity remains checked after lock acquisition and during each operation; same-context A/B account switching and partition isolation pass.
+- [x] A lost response after successful remote commit is recoverable without duplicate records; both page-reopen and full persistent-profile relaunch E2E pass after an accepted HTTP 201.
+- [x] No data is removed to “fix” a failed test; retry backoff and durable outbox semantics are preserved.
+- [x] IndexedDB blocked/versionchange lifecycle tests prove delayed upgrade completion, old repository invalidation, data preservation and reload-required UI notice.
+- [x] CI green for implementation commit `c02d3043d28dd878c0471f9a9491b5b4cddb2b12`: 215 unit tests, 17 standard Chromium E2E, 7 authenticated browser E2E, 36 pgTAP assertions and 1 dual-account Auth/PostgREST integration.
+- [x] Documentation evidence records the exact run and keeps hosted, physical-device and forced-crash limitations explicit.
+
+## Follow-up outside this slice
+
+- [ ] Force-kill browser process / simulate OS crash or power loss; verify browser-profile recovery under ungraceful termination.
+- [ ] Real iOS Safari/iPadOS Safari, Firefox and WebKit acceptance.
+- [ ] Hosted Supabase two-account Auth/Data API security and account export/delete/backup/restore.
+- [ ] Measure DNS, TLS, sign-in and profile/AnalysisRun CRUD p95 on the target China/Hangzhou networks.
