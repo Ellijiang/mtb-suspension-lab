@@ -153,4 +153,144 @@ test('recovers a synced bike in a fresh browser and keeps it isolated from anoth
     await otherBrowser.context.close()
   }
 })
+
+test('serializes Sync now across two tabs sharing the same account', async ({ page }) => {
+  test.setTimeout(90_000)
+  const account = createTestAccount()
+  const bikeName = 'Multi-tab bike ' + randomUUID()
+
+  await openBikeGarage(page)
+  await signUp(page, account)
+  await choosePrivateAccountStorage(page)
+  await createBikeProfile(page, bikeName)
+
+  const secondTab = await page.context().newPage()
+  await openBikeGarage(secondTab)
+  await openAccountPanel(secondTab)
+  await expect(secondTab.locator('.account-connected')).toContainText(account.email)
+  await choosePrivateAccountStorage(secondTab)
+  await expect(secondTab.getByRole('button', { name: new RegExp(bikeName) })).toBeVisible()
+
+  let postCount = 0
+  let releaseFirstPost!: () => void
+  const firstPostGate = new Promise<void>((resolve) => { releaseFirstPost = resolve })
+  let notifyPostStarted!: () => void
+  const postStarted = new Promise<void>((resolve) => { notifyPostStarted = resolve })
+  const stallFirstProfilePost = async (route: import('@playwright/test').Route) => {
+    if (route.request().method() === 'POST') {
+      postCount += 1
+      if (postCount === 1) {
+        notifyPostStarted()
+        await firstPostGate
+      }
+    }
+    await route.continue()
+  }
+  await page.route('**/rest/v1/bike_profiles*', stallFirstProfilePost)
+  await secondTab.route('**/rest/v1/bike_profiles*', stallFirstProfilePost)
+
+  await openAccountPanel(page)
+  const firstClick = page.getByRole('button', { name: 'Sync now', exact: true }).click()
+  await postStarted
+
+  await openAccountPanel(secondTab)
+  await secondTab.getByRole('button', { name: 'Sync now', exact: true }).click()
+  await expect(secondTab.locator('.account-error')).toContainText('already running')
+
+  releaseFirstPost()
+  await firstClick
+  await expect(page.locator('.account-sync-message'))
+    .toContainText('1 of 1 queued changes acknowledged')
+  expect(postCount).toBe(1)
+
+  await expect(page.locator('.account-connected')).toContainText(account.email)
+  await expect(secondTab.locator('.account-connected')).toContainText(account.email)
+  await secondTab.close()
+})
+
+test('broadcasts account switches across tabs without exposing the previous private workspace', async ({ page }) => {
+  test.setTimeout(90_000)
+  const accountA = createTestAccount()
+  const accountB = createTestAccount()
+  const bikeName = 'Private partition bike ' + randomUUID()
+
+  await openBikeGarage(page)
+  await signUp(page, accountA)
+  await choosePrivateAccountStorage(page)
+  await createBikeProfile(page, bikeName)
+
+  const secondTab = await page.context().newPage()
+  await openBikeGarage(secondTab)
+  await openAccountPanel(secondTab)
+  await expect(secondTab.locator('.account-connected')).toContainText(accountA.email)
+  await choosePrivateAccountStorage(secondTab)
+  await expect(secondTab.getByRole('button', { name: new RegExp(bikeName) })).toBeVisible()
+
+  await secondTab.getByRole('button', { name: 'Sign out on this device', exact: true }).click()
+  await expect(page.locator('.account-mode-switch')).toBeVisible()
+
+  await signUp(secondTab, accountB)
+  await expect(page.locator('.account-connected')).toContainText(accountB.email)
+  await choosePrivateAccountStorage(page)
+  await choosePrivateAccountStorage(secondTab)
+  await expect(page.getByRole('button', { name: new RegExp(bikeName) })).toHaveCount(0)
+  await expect(secondTab.getByRole('button', { name: new RegExp(bikeName) })).toHaveCount(0)
+
+  await secondTab.getByRole('button', { name: 'Sign out on this device', exact: true }).click()
+  await signIn(secondTab, accountA)
+  await expect(page.locator('.account-connected')).toContainText(accountA.email)
+  await choosePrivateAccountStorage(page)
+  await choosePrivateAccountStorage(secondTab)
+  await expect(page.getByRole('button', { name: new RegExp(bikeName) })).toBeVisible()
+  await secondTab.close()
+})
+
+test('recovers a committed profile create when its response is lost and the tab is reopened', async ({ page }) => {
+  test.setTimeout(90_000)
+  const account = createTestAccount()
+  const bikeName = 'Ambiguous commit bike ' + randomUUID()
+
+  await openBikeGarage(page)
+  await signUp(page, account)
+  await choosePrivateAccountStorage(page)
+  await createBikeProfile(page, bikeName)
+
+  let committedStatus = 0
+  await page.route('**/rest/v1/bike_profiles*', async (route) => {
+    if (route.request().method() === 'POST') {
+      const response = await route.fetch()
+      committedStatus = response.status()
+      await route.abort('connectionfailed')
+      return
+    }
+    await route.continue()
+  })
+
+  await syncNow(page)
+  expect(committedStatus).toBe(201)
+  await expect(page.locator('.account-sync-message')).toContainText('temporary failures')
+
+  const context = page.context()
+  await page.close()
+  const resumedPage = await context.newPage()
+  await openBikeGarage(resumedPage)
+  await openAccountPanel(resumedPage)
+  await expect(resumedPage.locator('.account-connected')).toContainText(account.email)
+  await choosePrivateAccountStorage(resumedPage)
+  await expect(resumedPage.getByRole('button', { name: new RegExp(bikeName) })).toBeVisible()
+
+  const remoteListResponse = resumedPage.waitForResponse((response) =>
+    response.url().includes('/rest/v1/bike_profiles') &&
+    response.request().method() === 'GET' &&
+    response.status() === 200,
+  )
+  await syncNow(resumedPage)
+  const remoteRows = await (await remoteListResponse).json() as unknown[]
+  expect(remoteRows).toHaveLength(1)
+  await expect(resumedPage.locator('.account-sync-message'))
+    .toContainText('1 of 1 queued changes acknowledged')
+  await expect(resumedPage.locator('.account-conflicts')).toHaveCount(0)
+  await resumedPage.close()
+})
+
 })
