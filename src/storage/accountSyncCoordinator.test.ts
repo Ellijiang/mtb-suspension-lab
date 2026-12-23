@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createKinematicAnalysisRun } from '../domain/analysisRun'
 import { syntheticSinglePivotProfile } from '../domain/fixtures/syntheticBikeProfiles'
+import { mergeBikeProfileConflict } from '../domain/bikeProfileConflictMerge'
 import type { BikeProfileDocument } from '../domain/bikeProfile'
 import type { KinematicAnalysisRunDocument } from '../domain/analysisRun'
 import {
@@ -73,6 +74,7 @@ class FakeBikeProfileGateway implements SyncBikeProfileGateway {
   readonly records = new Map<string, StoredBikeProfile>()
   failNextWith: Error | null = null
   waitBeforeSave: Promise<void> | null = null
+  onSaveWait: (() => void) | null = null
   failNextListWith: Error | null = null
   readonly calls: string[] = []
 
@@ -82,7 +84,10 @@ class FakeBikeProfileGateway implements SyncBikeProfileGateway {
     session: SupabaseSessionSnapshot,
   ): Promise<StoredBikeProfile> {
     this.calls.push('save:' + session.userId + ':' + profile.id)
-    if (this.waitBeforeSave) await this.waitBeforeSave
+    if (this.waitBeforeSave) {
+      this.onSaveWait?.()
+      await this.waitBeforeSave
+    }
     if (session.userId !== accountA) throw new Error('Unexpected account token.')
     if (this.failNextWith) {
       const error = this.failNextWith
@@ -536,6 +541,93 @@ describe('AccountSyncCoordinator', () => {
       remotePayload: { name: 'Different remote copy' },
       resolutionState: 'unresolved',
     }])
+  })
+
+  it('records a new conflict if the remote Bike Profile changes after merge but before the CAS upload', async () => {
+    const bikeId = 'merge-cas-race-bike'
+    const local = {
+      ...makeProfile(bikeId, 'Local geometry'),
+      identity: { ...syntheticSinglePivotProfile.identity, manufacturer: 'Local manufacturer' },
+    }
+    const remote = {
+      ...makeProfile(bikeId, 'Remote geometry'),
+      identity: { ...syntheticSinglePivotProfile.identity, manufacturer: 'Remote manufacturer' },
+    }
+    profiles.records.set(remote.id, {
+      profile: remote,
+      revision: 4,
+      savedAt: fixedNow.toISOString(),
+    })
+    await repository.saveBikeProfile(local, null, accountA)
+
+    const firstSync = await makeCoordinator().run()
+    expect(firstSync.conflicts).toBe(1)
+    const [originalConflict] = await repository.listConflicts(accountA)
+    expect(originalConflict).toMatchObject({
+      localPayload: local,
+      remotePayload: remote,
+      observedRemoteRevision: 4,
+    })
+
+    const merge = mergeBikeProfileConflict(local, remote, {
+      '/identity/manufacturer': 'local',
+    }, fixedNow.toISOString())
+    if (!merge.ok) throw new Error(merge.issues.map((issue) => issue.message).join('; '))
+    await repository.resolveConflict(accountA, originalConflict.conflictId, 'merge', merge.profile)
+    expect((await repository.listOutbox(accountA))[0]).toMatchObject({
+      entityId: bikeId,
+      baseRemoteRevision: 4,
+      payload: merge.profile,
+    })
+
+    let releaseSave!: () => void
+    const saveGate = new Promise<void>((resolve) => { releaseSave = resolve })
+    let notifySaveEntered!: () => void
+    const saveEntered = new Promise<void>((resolve) => { notifySaveEntered = resolve })
+    profiles.waitBeforeSave = saveGate
+    profiles.onSaveWait = notifySaveEntered
+
+    const secondSyncPromise = makeCoordinator().run()
+    await saveEntered
+
+    const newerRemote = {
+      ...remote,
+      name: 'Remote geometry changed after the merge review',
+      updatedAt: '2026-12-23T12:01:00.000Z',
+    }
+    profiles.records.set(remote.id, {
+      profile: newerRemote,
+      revision: 5,
+      savedAt: newerRemote.updatedAt,
+    })
+    profiles.onSaveWait = null
+    releaseSave()
+
+    const secondSync = await secondSyncPromise
+    expect(secondSync.conflicts).toBe(1)
+    expect(secondSync.acknowledged).toBe(0)
+    expect(secondSync.pendingRemaining).toBe(1)
+    expect(profiles.records.get(remote.id)).toMatchObject({
+      profile: newerRemote,
+      revision: 5,
+    })
+    expect((await repository.getBikeProfile(accountA, bikeId))?.profile).toEqual(merge.profile)
+    expect((await repository.getSyncMetadata(accountA, 'bike-profile', bikeId))?.state)
+      .toBe('conflict')
+    expect(await repository.listConflicts(accountA)).toMatchObject([{
+      conflictId: originalConflict.conflictId,
+      resolutionState: 'resolved',
+      resolution: { action: 'merge', resultingEntityId: bikeId },
+    }, {
+      entityType: 'bike-profile',
+      entityId: bikeId,
+      baseRemoteRevision: 4,
+      observedRemoteRevision: 5,
+      localPayload: merge.profile,
+      remotePayload: newerRemote,
+      resolutionState: 'unresolved',
+    }])
+    expect(await repository.listOutbox(accountA)).toHaveLength(1)
   })
 
   it('preserves conflicting immutable AnalysisRun snapshots for explicit reconciliation', async () => {
