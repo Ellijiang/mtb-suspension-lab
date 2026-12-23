@@ -146,3 +146,33 @@ test('resets unsaved suspension geometry when switching to another bike profile'
   await expect(page.getByLabel('Rear shock stroke · mm')).toHaveValue('')
   await expect(page.getByLabel('Main pivot X · mm')).toHaveValue('')
 })
+
+
+test('edits existing frame geometry and clears a measurement without disturbing other sizes', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Bike Garage' }).click()
+  await page.getByRole('button', { name: /Add a bike/ }).click()
+  await page.getByLabel('Profile name *').fill('Geometry edit test bike')
+  await page.getByLabel('First frame size *').fill('M')
+  await page.getByLabel('Head angle · °').fill('63.5')
+  await page.getByLabel('Reach · mm').fill('475')
+  await page.getByRole('button', { name: 'Create bike profile' }).click()
+
+  const sizeCard = page.locator('.garage-size-card')
+  await sizeCard.getByRole('button', { name: 'Edit geometry' }).click()
+  await page.getByLabel('Head angle · ° (Size M)').fill('64')
+  await page.getByLabel('Reach · mm (Size M)').fill('')
+  await page.getByLabel('BB height · mm (Size M)').fill('350')
+  await sizeCard.getByRole('button', { name: 'Save geometry' }).click()
+
+  await expect(sizeCard.getByText('64.0 °')).toBeVisible()
+  await expect(sizeCard.locator('.garage-dimensions')).toContainText('350 mm')
+  await expect(sizeCard.locator('.garage-dimensions')).toContainText('Not recorded')
+
+  await page.getByLabel('Size label *').fill('L')
+  await page.getByLabel('Reach · mm').last().fill('490')
+  await page.getByRole('button', { name: 'Add frame size' }).click()
+  await expect(page.locator('.garage-size-card')).toHaveCount(2)
+  await expect(page.locator('.garage-size-card').nth(1)).toContainText('490 mm')
+  await expect(page.locator('.garage-size-card').first()).toContainText('64.0 °')
+})

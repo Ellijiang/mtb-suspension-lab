@@ -118,6 +118,43 @@ const observationsForGeometry = (
 const formatDimension = (value: number | undefined, unit: string, digits = 0) =>
   value === undefined ? 'Not recorded' : value.toFixed(digits) + ' ' + unit
 
+type FrameGeometryField = keyof FrameGeometry
+type FrameGeometryEditForm = Record<FrameGeometryField, string>
+
+const FRAME_GEOMETRY_FIELDS: readonly {
+  readonly key: FrameGeometryField
+  readonly label: string
+  readonly unit: string
+  readonly step: string
+  readonly digits: number
+}[] = [
+  { key: 'headAngleDeg', label: 'Head angle', unit: '°', step: '0.1', digits: 1 },
+  { key: 'seatTubeAngleDeg', label: 'Seat tube angle', unit: '°', step: '0.1', digits: 1 },
+  { key: 'reachMm', label: 'Reach', unit: 'mm', step: '1', digits: 0 },
+  { key: 'stackMm', label: 'Stack', unit: 'mm', step: '1', digits: 0 },
+  { key: 'wheelbaseMm', label: 'Wheelbase', unit: 'mm', step: '1', digits: 0 },
+  { key: 'chainstayLengthMm', label: 'Chainstay', unit: 'mm', step: '1', digits: 0 },
+  { key: 'bbDropMm', label: 'BB drop', unit: 'mm', step: '1', digits: 0 },
+  { key: 'bbHeightMm', label: 'BB height', unit: 'mm', step: '1', digits: 0 },
+  { key: 'seatTubeLengthMm', label: 'Seat tube length', unit: 'mm', step: '1', digits: 0 },
+  { key: 'effectiveTopTubeLengthMm', label: 'Effective top tube', unit: 'mm', step: '1', digits: 0 },
+  { key: 'frontCentreMm', label: 'Front centre', unit: 'mm', step: '1', digits: 0 },
+]
+
+const geometryEditFormFromSize = (geometry: FrameGeometry): FrameGeometryEditForm =>
+  Object.fromEntries(
+    FRAME_GEOMETRY_FIELDS.map(({ key }) => [key, geometry[key]?.toString() ?? '']),
+  ) as FrameGeometryEditForm
+
+const geometryFromEditForm = (form: FrameGeometryEditForm): FrameGeometry => {
+  const geometry: Partial<Record<FrameGeometryField, number>> = {}
+  FRAME_GEOMETRY_FIELDS.forEach(({ key }) => {
+    const value = numberOrUndefined(form[key])
+    if (value !== undefined) geometry[key] = value
+  })
+  return geometry
+}
+
 function BikeGarage({
   onOpenKinematics,
   accountId,
@@ -156,6 +193,10 @@ function BikeGarage({
   const [editManufacturer, setEditManufacturer] = useState('')
   const [editModel, setEditModel] = useState('')
   const [editYear, setEditYear] = useState('')
+  const [editingFrameSizeId, setEditingFrameSizeId] = useState<string | null>(null)
+  const [geometryEditForm, setGeometryEditForm] = useState<FrameGeometryEditForm>(
+    () => geometryEditFormFromSize({}),
+  )
 
   const selectedRecord = records.find((record) => record.profile.id === selectedId) ?? null
 
@@ -205,6 +246,7 @@ function BikeGarage({
   }, [repository, refreshKey, storageMode])
 
   useEffect(() => {
+    setEditingFrameSizeId(null)
     if (!selectedRecord) {
       setEditName('')
       setEditManufacturer('')
@@ -400,6 +442,80 @@ function BikeGarage({
       setStatus('FRAME SIZE ADDED')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to add this frame size.')
+      setStatus('SAVE FAILED')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const openGeometryEditor = (size: FrameSize) => {
+    setEditingFrameSizeId(size.id)
+    setGeometryEditForm(geometryEditFormFromSize(size.geometry))
+    setError('')
+  }
+
+  const saveFrameGeometry = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!selectedRecord || !editingFrameSizeId) return
+    if (FRAME_GEOMETRY_FIELDS.some(({ key }) =>
+      geometryEditForm[key].trim() !== '' &&
+      numberOrUndefined(geometryEditForm[key]) === undefined)) {
+      setError('Geometry values must be finite numbers or left blank.')
+      return
+    }
+
+    const currentSize = selectedRecord.profile.frameSizes.find((size) => size.id === editingFrameSizeId)
+    if (!currentSize) {
+      setError('The selected frame size no longer exists. Reload the bike profile and try again.')
+      return
+    }
+
+    const nextGeometry = geometryFromEditForm(geometryEditForm)
+    const changedFields = FRAME_GEOMETRY_FIELDS
+      .filter(({ key }) => currentSize.geometry[key] !== nextGeometry[key])
+      .map(({ key }) => key)
+
+    if (changedFields.length === 0) {
+      setEditingFrameSizeId(null)
+      setStatus('NO GEOMETRY CHANGES')
+      return
+    }
+
+    setBusy(true)
+    setError('')
+    try {
+      const now = new Date().toISOString()
+      const changedFieldSet = new Set<FrameGeometryField>(changedFields)
+      const observationsWithoutStaleValues = selectedRecord.profile.geometryObservations.filter((observation) => {
+        const target = observation.target
+        return !(
+          target.kind === 'frame-dimension' &&
+          target.frameSizeId === editingFrameSizeId &&
+          changedFieldSet.has(target.field)
+        )
+      })
+      const changedGeometry: Partial<Record<FrameGeometryField, number>> = {}
+      changedFields.forEach((key) => {
+        const value = nextGeometry[key]
+        if (value !== undefined) changedGeometry[key] = value
+      })
+      const updated: BikeProfileDocument = {
+        ...selectedRecord.profile,
+        updatedAt: now,
+        frameSizes: selectedRecord.profile.frameSizes.map((size) =>
+          size.id === editingFrameSizeId ? { ...size, geometry: nextGeometry } : size,
+        ),
+        geometryObservations: [
+          ...observationsWithoutStaleValues,
+          ...observationsForGeometry(editingFrameSizeId, changedGeometry, now),
+        ],
+      }
+      await repository.save(updated, selectedRecord.revision)
+      await refreshProfiles(updated.id)
+      setEditingFrameSizeId(null)
+      setStatus('GEOMETRY UPDATED')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to update frame geometry.')
       setStatus('SAVE FAILED')
     } finally {
       setBusy(false)
@@ -604,15 +720,60 @@ function BikeGarage({
                   {selectedRecord.profile.frameSizes.map((size) => (
                     <section className="garage-size-card" key={size.id}>
                       <div className="garage-size-title"><strong>Size {size.label}</strong><span>{size.geometry ? Object.keys(size.geometry).length : 0} dimensions recorded</span></div>
-                      <div className="garage-dimensions">
-                        <div><span>Head angle</span><strong>{formatDimension(size.geometry.headAngleDeg, '°', 1)}</strong></div>
-                        <div><span>Seat angle</span><strong>{formatDimension(size.geometry.seatTubeAngleDeg, '°', 1)}</strong></div>
-                        <div><span>Reach</span><strong>{formatDimension(size.geometry.reachMm, 'mm')}</strong></div>
-                        <div><span>Stack</span><strong>{formatDimension(size.geometry.stackMm, 'mm')}</strong></div>
-                        <div><span>Wheelbase</span><strong>{formatDimension(size.geometry.wheelbaseMm, 'mm')}</strong></div>
-                        <div><span>Chainstay</span><strong>{formatDimension(size.geometry.chainstayLengthMm, 'mm')}</strong></div>
-                        <div><span>BB drop</span><strong>{formatDimension(size.geometry.bbDropMm, 'mm')}</strong></div>
-                      </div>
+                      {editingFrameSizeId === size.id ? (
+                        <form className="garage-geometry-edit" onSubmit={saveFrameGeometry}>
+                          <div className="garage-form-grid geometry-fields">
+                            {FRAME_GEOMETRY_FIELDS.map(({ key, label, unit, step }) => (
+                              <label key={key}>
+                                {label} · {unit}
+                                <input
+                                  type="number"
+                                  step={step}
+                                  aria-label={label + ' · ' + unit + ' (Size ' + size.label + ')'}
+                                  value={geometryEditForm[key]}
+                                  onChange={(event) => setGeometryEditForm((current) => ({
+                                    ...current,
+                                    [key]: event.target.value,
+                                  }))}
+                                />
+                              </label>
+                            ))}
+                          </div>
+                          <div className="garage-form-footer">
+                            <span>Blank fields remove the stored measurement. Changed values are recorded as unverified manual input.</span>
+                            <div>
+                              <button
+                                type="button"
+                                className="garage-secondary-button"
+                                disabled={busy}
+                                onClick={() => setEditingFrameSizeId(null)}
+                              >Cancel</button>
+                              <button type="submit" className="garage-primary-button" disabled={busy}>
+                                {busy ? 'Saving…' : 'Save geometry'}
+                              </button>
+                            </div>
+                          </div>
+                        </form>
+                      ) : (
+                        <>
+                          <div className="garage-dimensions">
+                            {FRAME_GEOMETRY_FIELDS.map(({ key, label, unit, digits }) => (
+                              <div key={key}>
+                                <span>{label}</span>
+                                <strong>{formatDimension(size.geometry[key], unit, digits)}</strong>
+                              </div>
+                            ))}
+                          </div>
+                          <div className="garage-geometry-actions">
+                            <button
+                              type="button"
+                              className="garage-secondary-button"
+                              disabled={busy}
+                              onClick={() => openGeometryEditor(size)}
+                            >Edit geometry</button>
+                          </div>
+                        </>
+                      )}
                     </section>
                   ))}
                 </div>
