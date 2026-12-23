@@ -30,6 +30,11 @@ jobs:
           VITE_GIT_COMMIT_SHA: ${{ github.sha }}
 
   database-security:
+    # Supabase CLI binds fixed local ports. Serialize this job across overlapping
+    # workflow runs so Docker stacks cannot race for the same host ports.
+    concurrency:
+      group: supabase-db-${{ github.repository }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
