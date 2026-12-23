@@ -542,9 +542,30 @@ function SuspensionSetupEditor({ record, analysisRepository, onSaveProfile }: Su
 
       <form className="suspension-setup-form" onSubmit={saveSuspensionModel}>
         <div className="garage-form-grid">
-          <label>Frame size<select aria-label="Suspension frame size" value={frameSizeId} onChange={(event) => setFrameSizeId(event.target.value)}>
+          <label>Frame size<select
+            aria-label="Suspension frame size"
+            value={frameSizeId}
+            disabled={busy || editingConfigurationId !== null}
+            onChange={(event) => {
+              const nextFrameSizeId = event.target.value
+              setFrameSizeId(nextFrameSizeId)
+              setFields((current) => ({
+                ...initialFields,
+                shockStrokeMm: current.shockStrokeMm,
+                assemblyBranch: current.assemblyBranch,
+                shockLink: current.shockLink,
+              }))
+              setError('')
+              setMessage('Frame size changed. Re-enter geometry measured in this frame size coordinate system.')
+            }}
+          >
             {selectedFrames.map((size) => <option key={size.id} value={size.id}>{size.label}</option>)}
           </select></label>
+          {editingConfigurationId && (
+            <p className="suspension-setup-intro">
+              Frame size is fixed while editing because each size has its own coordinate system. Create a separate setup for another size.
+            </p>
+          )}
           <label>Mechanism<select aria-label="Suspension mechanism" value={mechanism} onChange={(event) => setMechanism(event.target.value as Mechanism)}>
             <option value="single-pivot">Single Pivot</option>
             <option value="four-bar">Four-bar (coupler axle)</option>
