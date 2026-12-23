@@ -1,6 +1,6 @@
 # ADR-0002 — Local-first synchronization for private Bike Garage
 
-**Status:** Adopted; account-scoped local persistence and explicit manual push/pull sync are implemented on the development branch. Hosted production enablement and user-facing conflict resolution remain open.  
+**Status:** Adopted; account-scoped local persistence, explicit manual push/pull sync and user-facing conflict resolution are implemented on the development branch. Hosted production enablement remains open.  
 **Date:** 2026-12-23  
 **Scope:** 0.8.0 account-backed Bike Garage and AnalysisRun history.  
 **Depends on:** ADR-0001 and the local Supabase database/Auth/PostgREST proof of concept.
@@ -94,16 +94,16 @@ AnalysisRun is create-only. Queue the complete validated snapshot and insert it 
 
 No automatic last-write-wins merge for geometry or suspension coordinates.
 
-**Implemented behavior:** a revision mismatch or immutable AnalysisRun ID collision is stored as a durable conflict containing the local payload, the observed remote payload (when available), base/observed revisions and a reason. The account panel displays unresolved conflict counts, entity IDs and reasons. The coordinator blocks automatic overwrites and preserves both copies.
+**Implemented behavior:** a revision mismatch or immutable AnalysisRun ID collision is stored as a durable conflict containing the local payload, the observed remote payload (when available), base/observed revisions and a reason. The account panel displays unresolved conflict counts, entity IDs, reasons and revision context. Users can keep local or remote for Bike Profiles; keeping local queues a revision-CAS write against the observed remote revision, while a missing remote copy only permits a local create retry. Bike Profiles also support explicit field-by-field merge: plain objects are compared recursively, arrays remain atomic groups, all differing values require an explicit side selection, and the resulting profile must pass full domain validation before a CAS-based upsert is queued. Resolved records remain browsable in local history with both original JSON payloads exportable. AnalysisRuns are immutable: users can keep remote or preserve the remote ID and create a new local copy; field merge is prohibited. The coordinator blocks automatic overwrites and preserves both copies.
 
-**Still missing:** the user-facing resolution actions. The current UI does not yet offer keep local, keep remote, field-by-field reconciliation or an export-both workflow. Until those actions exist, unresolved conflicts remain preserved and blocked; they are not silently rebased or discarded.
+**Still missing:** broader offline/reload/re-login recovery acceptance, a real-device UI acceptance pass and hosted-service validation. Unresolved conflicts remain preserved and blocked until an explicit user action; they are not silently rebased or discarded.
 
-For the eventual resolution UI, show:
+Current account-panel behavior:
 
-- Local version and local edit timestamp.
-- Remote version and server revision.
-- Changed fields, including geometry points, component specs and configuration states.
-- Explicit actions: keep local with a deliberate rebase, keep remote, or export both copies for manual reconciliation.
+- Local and remote conflict snapshots are preserved and can be exported independently as JSON.
+- Base and observed remote revisions are shown for review.
+- Bike Profile field merge presents each differing object field and requires a local/remote selection; arrays are selected as a whole so linked records stay together.
+- The complete merged profile is validated before a revision-aware upload is queued; resolved history remains browsable and exportable.
 
 AnalysisRuns remain immutable and are never merged. If two different snapshots collide on the same ID, preserve both payloads in the conflict record and require an explicit user decision.
 
@@ -153,7 +153,7 @@ Realtime notifications are hints, not the source of truth and not a substitute f
 | Idempotent recovery after repeated profile/AnalysisRun writes | Implemented and unit-tested |
 | Local snapshot pull, reconciliation and paginated remote AnalysisRun reads | Implemented; pagination tests exceed 500 records |
 | Durable conflict record preserves local and remote payloads | Implemented and unit-tested |
-| User-facing keep-local / keep-remote / merge conflict resolution | Not implemented |
+| User-facing keep-local / keep-remote / Bike Profile field merge / immutable AnalysisRun copy resolution | Implemented and CI-verified |
 | Sign-out/account-switch guard and unclaimed-local separation | Implemented and unit-tested |
 | Local Supabase RLS + Auth + PostgREST two-account HTTP test | Passed in local CLI CI |
 | Hosted two-account Data API and Auth test | Not run; no hosted project is linked |

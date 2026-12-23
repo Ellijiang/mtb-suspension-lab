@@ -33,16 +33,16 @@
 - 账户分区 IndexedDB：Bike Profile 与 AnalysisRun 分区保存；本地记录、账户缓存互相隔离；登录不会自动认领设备本机数据。
 - 持久 SyncMetadata / outbox：账户编辑与本地数据、同步状态和待发送 payload 在 IndexedDB 事务中原子写入。
 - AccountSyncCoordinator：用户点击 Sync now 后先拉取/合并远端快照，再按依赖顺序推送可执行操作；包含 session/account guard、幂等恢复、有限重试和 durable conflict 记录。相同 revision 内容不一致、AnalysisRun 同 ID 内容不一致及分页拉取中的远端缺失，都会保留两份数据并进入 conflict，而非静默覆盖/删除。
-- 基础冲突处理：Bike Profile 支持显式保留本地或采用捕获的远端版本；若 pull 没有提供远端副本，只允许保留本地并重新排队。AnalysisRun 不可变，保留本地时远端版本保留原 ID，本地版本另存为新 ID。处理动作在单个 IndexedDB 事务中更新档案、metadata、outbox 和解决记录；已解决冲突保留在本地历史中。字段级合并和可浏览的解决历史 UI 仍未实现。
+- 冲突处理：Bike Profile 支持 Keep local / Keep remote，以及按差异字段逐项选择本地或远端值的合并；普通对象递归比较，数组作为整体字段选择，合并结果通过完整 Bike Profile domain validation 后，以观察到的远端 revision 作为 CAS 基准排队。AnalysisRun 保持不可变：Keep local 在保留远端原 ID 后另存新 ID；不允许字段合并。解决动作原子更新实体、metadata、outbox 和历史记录；账户面板可浏览最近的已解决记录并导出原始两份 JSON。
 - 本地 Supabase CLI / PostgreSQL 17 migration、两份 pgTAP / 36 项断言，以及双 Auth 用户 + JWT 的 PostgREST HTTP 安全集成测试。
 
-**最新完全通过的代码 CI：** [Run #51277069344](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51277069344)，代码 commit `8177fd516c0adc9b45fb5e9a083450284c900245`：197 unit tests / 25 files、17 Chromium E2E、typecheck、生产构建、2 pgTAP files / 36 assertions 和 1 个本地双账号 Auth/PostgREST 集成测试全部通过。Node 22.24.0 / npm 10.9.9 与锁文件安装 `npm ci` 已在同一干净 runner 验证。
+**最新完全通过的代码 CI：** [Run #51284761261](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51284761261)，代码 commit `5ec9304a7658b90994ec1d6d8729d52bec4002a8`：205 unit tests / 26 files、17 Chromium E2E、typecheck、生产构建、2 pgTAP files / 36 assertions 和 1 个本地双账号 Auth/PostgREST 集成测试全部通过。Node 22.24.0 / npm 10.9.9 与锁文件安装 `npm ci` 已在同一干净 runner 验证。
 
 ### 当前边界与未完成项
 
 - 公共 Pages 预览没有配置托管 Supabase URL / publishable key，因此公开站点目前仍为 device-only；当前代码中的登录与 Sync now 仅在配置项目的环境可用。
 - 同步是用户主动点击，不是应用启动自动同步、后台任务或 realtime。
-- 冲突快照保留与导出已实现；Bike Profile Keep local / Keep remote 和 AnalysisRun 远端保留 / 本地另存副本已实现。Bike Profile 字段级合并、可浏览的解决历史 UI，以及断网/刷新/重新登录后的完整恢复验收仍未完成。
+- 冲突快照保留与导出、Bike Profile Keep local / Keep remote / 字段级合并、AnalysisRun 不可变副本处理，以及可浏览的已解决冲突历史 UI 已实现并通过当前 CI。断网、刷新、重新登录后的端到端恢复验收仍需继续扩展。
 - 没有托管 Supabase 双账号验收、生产备份/恢复、账号删除/导出闭环或杭州目标网络 DNS/TLS/p95 测量；Supabase 仍是候选，不把本地 POC 说成生产服务。
 - 四连杆当前只支持 coupler-axle planar adapter；没有任意拓扑求解、完整前叉、整车 ground-frame、轮胎接触或时域动态骑行模拟。
 - 没有已验证的 Commencal/OEM suspension pivot coordinate dataset；真实 iPhone/iPad Safari、触屏和完整桌面浏览器矩阵仍待验收。
@@ -54,7 +54,7 @@
 - Account data is namespaced by authenticated user ID. Local-only records are not silently assigned to the next logged-in account.
 - The local sync outbox is dependency-aware: source profile upload precedes AnalysisRun creation; an AnalysisRun is uploaded before its source profile's pending remote delete.
 - Public preview and development branch are separate artifacts. The active dev branch is not automatically deployed to Pages.
-- Resolved conflict history remains stored locally; the current account panel lists unresolved conflicts only and does not yet provide a history browser.
+- Resolved conflict history remains stored locally and is browsable from the account panel; unresolved conflicts remain separately actionable.
 
 ## 2. 总体路线与阶段门槛
 
@@ -244,12 +244,12 @@
 - IndexedDbAccountWorkspaceRepository 按 account ID 分区保存 Bike Profile、AnalysisRun、SyncMetadata、outbox 和 conflict records。
 - 账户模式下本地修改、同步 metadata 和 immutable outbox payload 在同一 IndexedDB transaction 中提交；设备本机档案不会自动归属账号。
 - AccountSyncCoordinator 通过用户主动点击 Sync now 触发：先拉取远端账户快照并 reconcile，再推送 ready outbox 操作；包括源车档案依赖排序、删除 tombstone、幂等恢复、session/account identity guard、有限指数退避和冲突持久化。
-- 冲突 UI 会显示 unresolved 数量、实体 ID 和原因；自动覆盖被阻止。本地与远端 payload 都会保留。相同 revision 下内容不一致、不可变 AnalysisRun 同 ID 内容不一致，以及分页 pull 中远端记录缺失，都转成可审查的持久 conflict。
+- 冲突 UI 会显示 unresolved 数量、实体 ID、原因和 base/observed remote revision，并保留两份原始 payload。Bike Profile 支持 Keep local / Keep remote / 字段级合并；合并结果必须通过完整 domain validation，再按 observed remote revision 排队。AnalysisRun 采用不可变远端保留 / 本地另存新 ID 策略。
 
 **当前未完成的同步体验：**
 
 - 没有后台 worker、应用启动自动同步、foreground timer 或 Supabase Realtime。
-- 尚无 keep-local / keep-remote / field-by-field merge 等用户冲突解决操作。
+- Keep local / Keep remote / Bike Profile field merge 和 AnalysisRun safe-copy 用户冲突解决操作已实现；继续补充异常恢复与 UI 端到端覆盖。
 - 已提交 npm v3 `package-lock.json`（175 个 package records，含根项目），`.nvmrc` 固定 Node 22.24.0；CI 固定 npm 10.9.9 并使用 `npm ci`，干净 GitHub runner 已验证通过。本机离线环境尚未独立执行 `npm ci`。PostgREST 和 Supabase Auth SDK 发出的网络请求均有默认 30 秒总时限，覆盖响应体读取；`getSession()` 的本地会话存储/SDK 调用过程本身未另设外层总时限。
 - 没有托管 Supabase project 配置给公共 Pages 预览；公开站点当前仍显示 not configured，运行 device-only 模式。
 - 尚无托管 Auth/Data API 两用户验收、生产备份/恢复、账户删除/完整导出闭环或目标网络延迟测量。
@@ -276,7 +276,7 @@
 **托管与用户体验仍需验证：**
 1. 在托管候选项目中用两个正式测试账号、独立浏览器会话和 publishable key 复测 Auth/Data API 与 RLS。
 2. 在托管环境验收 token refresh、登录确认邮件、密码重置、登出、会话过期和错误恢复。
-3. 实现 keep-local / keep-remote / field-by-field merge 的冲突处理界面；在此之前冲突只保存并显示，不允许自动覆盖。
+3. **用户冲突解决界面（已实现）。** Keep local / Keep remote / field-by-field merge 适用于 Bike Profile；AnalysisRun 使用不可变远端保留 / 本地另存新 ID 的策略。继续验证断网、重载、重新登录与并发标签页恢复。
 4. 完成账号完整导出、账号删除、备份、恢复和跨设备数据迁移验收。
 5. 对网络断开、重复点击、浏览器崩溃、标签页并发等场景做端到端恢复测试；目前已有重试与幂等逻辑，但还不是完整生产灾备验收。
 6. 如果启用标定照片，验证 Supabase Storage private bucket 的独立对象授权。
@@ -290,7 +290,7 @@
 - IndexedDB 用作离线缓存、草稿和待同步操作。
 - 已支持 device-local / private account partition 的数据隔离，账户模式显示 pending/synced/conflict 等状态。
 - Sync now 是明确的人工操作；显示 pulling、push acknowledged、pending、conflict、blocked 和 transient failure 摘要。
-- 冲突会被保留并显示原因，人工解决动作仍需实现；远端同版本 payload 不一致与远端缺失也会被记录为 conflict。
+- 冲突会被保留并显示原因；用户可选择 Keep local / Keep remote，或对 Bike Profile 逐字段合并；AnalysisRun 只能采用远端或另存本地副本。远端同版本 payload 不一致与远端缺失也会被记录为 conflict。
 - 网络不可用时允许继续编辑本地草稿，但不能假报云端已保存。
 - JSON 导出无论在线/离线都应有明确可用路径。
 
@@ -465,7 +465,7 @@
 
 ## 13. 下一步立即执行的工作
 
-P2 Bike Garage / AnalysisRun 与 P3 账户分区缓存、Supabase Auth 接入、持久 outbox、手动 pull/push 及基础冲突处理已进入代码并通过本地 CI。当前切片已验证数据隔离、版本冲突保护、不可变快照、拓扑/尺码坐标系切换、本地双账号 RLS，以及冲突处理事务和快照保留。下一节点继续完成 **P3 Sync Reliability & Conflict Resolution（同步可靠性与冲突解决）** 的剩余部分：字段级合并、历史浏览与完整恢复验收。
+P2 Bike Garage / AnalysisRun 与 P3 账户分区缓存、Supabase Auth 接入、持久 outbox、手动 pull/push、冲突解决与历史浏览已进入代码并通过本地 CI。当前切片已验证数据隔离、版本冲突保护、不可变快照、拓扑/尺码坐标系切换、本地双账号 RLS，以及冲突处理事务、字段合并验证和历史保留。下一节点继续聚焦 **P3 Sync Reliability（同步可靠性）**：断网、刷新、重新登录、重复执行与并发标签页的恢复验收。
 
 ### P3-R — 同步可靠性与冲突解决
 
@@ -473,8 +473,8 @@ P2 Bike Garage / AnalysisRun 与 P3 账户分区缓存、Supabase Auth 接入、
 2. **远端请求期限与传输故障归类（HTTP 层已完成）。** PostgREST 和 Supabase Auth SDK 网络请求均有默认 30 秒总时限，覆盖 fetch 与响应体读取；超时会 abort，fetch/body-stream 故障归入可恢复传输错误，Auth SDK 提供的 AbortSignal 会向底层传递。测试覆盖 headers/body 卡住、主动 abort、外部取消、非法 timeout 配置、响应状态/headers/body 保留，以及原有 HTTP 错误/成功响应。`getSession()` 外层本地存储和 SDK 调用本身没有另设 Promise 总时限。
 3. **Auth session 失败处理（网络层已完成）。** pull 前网络失败按 transient 报告；push 前 transient refresh 错误会持久化当前 outbox 操作的重试时间并停止本轮发送；HTTP 401 和可识别的 invalid/reused refresh-token HTTP 400 会提示重新登录且不改动队列。Auth SDK 网络请求具有与 PostgREST 相同的 30 秒总时限，覆盖响应体读取并传播 SDK 提供的 AbortSignal。`getSession()` 外层本地存储/SDK 执行没有额外 Promise 期限。
 4. **基础冲突处理（已实现并通过 CI）。** Bike Profile 支持明确选择 Keep local / Keep remote；Keep local 使用捕获的远端 revision 作为 CAS 基准，远端版本缺失时不允许 Keep remote。AnalysisRun 不可变：Keep remote 采用远端快照；Keep local 保留远端原 ID，并把本地快照另存为新 ID。实体、metadata、outbox 和解决历史在单个 IndexedDB 事务中更新，已解决冲突不会再进入未解决列表。测试覆盖两类实体、远端缺失、原 outbox 替换、冲突历史和账号隔离。
-5. **下一步补齐冲突体验。** 为 Bike Profile 增加经 schema/domain validation + revision-CAS 的字段级合并；让用户可浏览已解决历史；让冲突面板清晰展示本地/远端版本摘要和 revision。AnalysisRun 仍禁止字段合并。
-6. **覆盖恢复与重复执行。** 继续增加测试：重复 Sync now 不重复创建快照、超时重试后只确认服务端已接受的操作、删除 tombstone 不越过依赖操作、解决动作在断网/刷新/重新登录后可恢复、账号切换/退出不会串发请求。
+5. **Bike Profile 字段级合并与解决历史（已实现）。** 普通对象字段递归比较、数组整体选择；所有差异必须显式选择，合并后执行完整 domain validation，再按观察到的远端 revision 排队。账户面板提供已解决记录浏览和原始 JSON 导出。AnalysisRun 仍禁止字段合并。
+6. **继续覆盖恢复与重复执行。** 已有测试覆盖账号在 pull 前切换，以及两条 outbox 操作之间切换时停止后续发送；继续增加断网/刷新/重新登录后的恢复、重复 Sync now 的 UI 验收、浏览器崩溃和并发标签页场景。
 
 ### P3-R 验收门槛
 
