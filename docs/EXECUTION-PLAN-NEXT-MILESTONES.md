@@ -36,7 +36,7 @@
 - 冲突处理：Bike Profile 支持 Keep local / Keep remote，以及按差异字段逐项选择本地或远端值的合并；普通对象递归比较，数组作为整体字段选择，合并结果通过完整 Bike Profile domain validation 后，以观察到的远端 revision 作为 CAS 基准排队。AnalysisRun 保持不可变：Keep local 在保留远端原 ID 后另存新 ID；不允许字段合并。解决动作原子更新实体、metadata、outbox 和历史记录；账户面板可浏览最近的已解决记录并导出原始两份 JSON。
 - 本地 Supabase CLI / PostgreSQL 17 migration、两份 pgTAP / 36 项断言，以及双 Auth 用户 + JWT 的 PostgREST HTTP 安全集成测试。
 
-**最新完全通过的代码 CI：** [Run #51286163785](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51286163785)，代码 commit `19dabd963d665c293928e5e782c11c0eb22bad53`：206 unit tests / 26 files、17 Chromium E2E、typecheck、生产构建、2 pgTAP files / 36 assertions 和 1 个本地双账号 Auth/PostgREST 集成测试全部通过。新增测试确认冲突可在 IndexedDB 仓库重启后继续解决，并在第二次重启后保留合并结果、解决历史与 revision-CAS outbox。Node 22.24.0 / npm 10.9.9 与锁文件安装 `npm ci` 已在同一干净 runner 验证。
+**最新完全通过的代码 CI：** [Run #51288165114](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51288165114)，代码 commit `c3b30aa018a798f0564b923d352607ba926f4512`：207 unit tests / 26 files、17 Chromium E2E、typecheck、生产构建、2 pgTAP files / 36 assertions 和 1 个本地双账号 Auth/PostgREST 集成测试全部通过。回归测试还确认：用户合并后若远端在 CAS 上传前又发生更改，旧上传会被拒绝并重新形成冲突；旧本地结果和云端新版本都会保留，冲突 outbox 被阻止发送但不会丢弃。
 
 ### 当前边界与未完成项
 
@@ -474,7 +474,7 @@ P2 Bike Garage / AnalysisRun 与 P3 账户分区缓存、Supabase Auth 接入、
 3. **Auth session 失败处理（网络层已完成）。** pull 前网络失败按 transient 报告；push 前 transient refresh 错误会持久化当前 outbox 操作的重试时间并停止本轮发送；HTTP 401 和可识别的 invalid/reused refresh-token HTTP 400 会提示重新登录且不改动队列。Auth SDK 网络请求具有与 PostgREST 相同的 30 秒总时限，覆盖响应体读取并传播 SDK 提供的 AbortSignal。`getSession()` 外层本地存储/SDK 执行没有额外 Promise 期限。
 4. **基础冲突处理（已实现并通过 CI）。** Bike Profile 支持明确选择 Keep local / Keep remote；Keep local 使用捕获的远端 revision 作为 CAS 基准，远端版本缺失时不允许 Keep remote。AnalysisRun 不可变：Keep remote 采用远端快照；Keep local 保留远端原 ID，并把本地快照另存为新 ID。实体、metadata、outbox 和解决历史在单个 IndexedDB 事务中更新，已解决冲突不会再进入未解决列表。测试覆盖两类实体、远端缺失、原 outbox 替换、冲突历史和账号隔离。
 5. **Bike Profile 字段级合并与解决历史（已实现）。** 普通对象字段递归比较、数组整体选择；所有差异必须显式选择，合并后执行完整 domain validation，再按观察到的远端 revision 排队。账户面板提供已解决记录浏览和原始 JSON 导出。AnalysisRun 仍禁止字段合并。
-6. **继续覆盖恢复与重复执行。** 已有测试覆盖账号在 pull 前切换，以及两条 outbox 操作之间切换时停止后续发送；新增 IndexedDB 双重重启回归测试，确认未解决冲突能在重启后继续处理，解决后的历史、合并档案与 CAS outbox 可再次恢复。继续增加真正浏览器 reload、Auth re-login、网络中断/恢复、浏览器崩溃和并发标签页的端到端场景。
+6. **继续覆盖恢复与重复执行。** 已有测试覆盖账号在 pull 前切换、两条 outbox 操作之间切换、IndexedDB 双重重启，以及 Bike Profile 合并后远端再次变化时的 CAS 冲突重开。继续增加真正浏览器 reload、Auth re-login、网络中断/恢复、浏览器崩溃和并发标签页的端到端场景。
 
 ### P3-R 验收门槛
 
