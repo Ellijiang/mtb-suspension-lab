@@ -128,13 +128,13 @@ function BikeGarage({
 }: BikeGarageProps) {
   const localRepository = useMemo(() => new IndexedDbBikeProfileRepository(), [])
   const localAnalysisRepository = useMemo(() => new IndexedDbAnalysisRunRepository(), [])
-  const activeAnalysisRepository = storageMode === 'account' && accountAnalysisRepository
-    ? accountAnalysisRepository
-    : localAnalysisRepository
   const [storageMode, setStorageMode] = useState<'device' | 'account'>('device')
   const repository = storageMode === 'account' && accountRepository
     ? accountRepository
     : localRepository
+  const activeAnalysisRepository = storageMode === 'account' && accountAnalysisRepository
+    ? accountAnalysisRepository
+    : localAnalysisRepository
   const storageLabel = storageMode === 'account' ? 'PRIVATE ACCOUNT CACHE' : 'LOCAL ONLY'
   const savedLabel = storageMode === 'account' ? 'SAVED · PENDING SYNC' : 'SAVED LOCALLY'
   const [records, setRecords] = useState<readonly StoredBikeProfile[]>([])
