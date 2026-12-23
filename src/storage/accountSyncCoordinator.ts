@@ -143,6 +143,34 @@ function isAuthenticationFailure(error: unknown): boolean {
     (error instanceof SupabaseRestError && error.status === 401)
 }
 
+function isTransientTransportFailure(error: unknown): boolean {
+  if (error instanceof SupabaseTransportError) return true
+  if (error instanceof SupabaseRestError) {
+    return error.status === 408 || error.status === 425 ||
+      error.status === 429 || error.status >= 500
+  }
+  if (error instanceof DOMException &&
+    (error.name === 'AbortError' || error.name === 'TimeoutError' || error.name === 'NetworkError')) {
+    return true
+  }
+
+  const candidate = error as {
+    readonly name?: unknown
+    readonly status?: unknown
+    readonly message?: unknown
+  } | null
+  const status = candidate?.status
+  if (typeof status === 'number' &&
+    (status === 408 || status === 425 || status === 429 || status >= 500)) {
+    return true
+  }
+  const name = typeof candidate?.name === 'string' ? candidate.name : ''
+  const message = typeof candidate?.message === 'string' ? candidate.message : ''
+  if (/RetryableFetch|NetworkError|FetchError/i.test(name)) return true
+  return error instanceof TypeError &&
+    /(fetch|network|connection|socket|offline|load failed)/i.test(message)
+}
+
 function classifyFailure(error: unknown): SyncFailureKind {
   if (
     error instanceof BikeProfileRevisionConflictError ||
@@ -158,7 +186,7 @@ function classifyFailure(error: unknown): SyncFailureKind {
     return 'blocked'
   }
 
-  if (error instanceof SupabaseTransportError) return 'transient'
+  if (isTransientTransportFailure(error)) return 'transient'
 
   // IndexedDB may abort a transaction transiently (for example when another
   // tab upgrades the database). Schema/data errors and unexpected exceptions
@@ -302,7 +330,38 @@ export class AccountSyncCoordinator {
         // for every HTTP call that belongs to this single operation. A tab that
         // switches accounts cannot upload the previous account's queued payload
         // under the new account's JWT.
-        const session = await this.options.sessionProvider.getSession()
+        let session: SupabaseSessionSnapshot | null
+        try {
+          session = await this.options.sessionProvider.getSession()
+        } catch (error) {
+          if (error instanceof SupabaseAccountMismatchError) throw error
+          if (isAuthenticationFailure(error)) {
+            authenticationRequired = true
+          } else {
+            const kind = classifyFailure(error)
+            const nextAttemptAt = kind === 'transient'
+              ? retryAt(
+                  this.now(),
+                  operation.attemptCount,
+                  this.retryBaseMs,
+                  this.retryMaxMs,
+                )
+              : null
+            await this.options.workspace.markOperationFailure(
+              this.options.accountId,
+              operation.operationId,
+              kind,
+              errorSnapshot(error),
+              nextAttemptAt,
+            )
+            if (kind === 'conflict') conflicts += 1
+            else if (kind === 'blocked') blocked += 1
+            else transientFailures += 1
+          }
+          // A failed session refresh is shared by all queued operations. Stop
+          // this run rather than repeatedly querying Auth for every outbox row.
+          break
+        }
         if (!session) {
           authenticationRequired = true
           break
