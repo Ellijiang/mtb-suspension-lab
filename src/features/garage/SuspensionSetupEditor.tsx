@@ -384,7 +384,7 @@ function SuspensionSetupEditor({ record, analysisRepository, onSaveProfile }: Su
         components: existingConfiguration
           ? existingConfiguration.components.some((item) => item.role === 'rear-shock')
             ? existingConfiguration.components.map((item) =>
-                item.role === 'rear-shock' ? nextShockComponent : item,
+                item.id === existingShock?.id ? nextShockComponent : item,
               )
             : [...existingConfiguration.components, nextShockComponent]
           : [nextShockComponent],
