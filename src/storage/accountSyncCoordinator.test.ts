@@ -183,13 +183,14 @@ class FakeAnalysisRunGateway implements SyncAnalysisRunGateway {
 }
 
 function sessionProviderFor(
-  sessions: readonly (SupabaseSessionSnapshot | null)[],
+  sessions: readonly (SupabaseSessionSnapshot | null | Error)[],
 ): SupabaseSessionProvider {
   let index = 0
   return {
     async getSession() {
       const result = sessions[Math.min(index, sessions.length - 1)] ?? null
       index += 1
+      if (result instanceof Error) throw result
       return result
     },
   }
@@ -544,6 +545,85 @@ describe('AccountSyncCoordinator', () => {
     expect(await repository.listOutbox(accountA)).toHaveLength(1)
     expect((await repository.getSyncMetadata(accountA, 'bike-profile', bike.id))?.state)
       .toBe('pending-upload')
+  })
+
+  it('classifies a transient Auth session lookup failure before pull without changing the outbox', async () => {
+    const bike = makeProfile('auth-refresh-before-pull')
+    await repository.saveBikeProfile(bike, null, accountA)
+
+    const result = await makeCoordinator([
+      new TypeError('Failed to fetch'),
+    ]).run()
+
+    expect(result).toMatchObject({
+      pullSucceeded: false,
+      pullError: 'Failed to fetch',
+      attempted: 0,
+      transientFailures: 1,
+      blocked: 0,
+      authenticationRequired: false,
+    })
+    expect(profiles.calls).toEqual([])
+    expect(await repository.listOutbox(accountA)).toHaveLength(1)
+    expect((await repository.getSyncMetadata(accountA, 'bike-profile', bike.id))?.state)
+      .toBe('pending-upload')
+  })
+
+  it('defers the current operation when Auth refresh fails before a push', async () => {
+    const bike = makeProfile('auth-refresh-before-push')
+    await repository.saveBikeProfile(bike, null, accountA)
+
+    const result = await makeCoordinator([
+      sessionA, // successful pull session
+      new TypeError('Failed to fetch'), // refresh before the first push
+    ]).run()
+
+    expect(result).toMatchObject({
+      pullSucceeded: true,
+      attempted: 0,
+      acknowledged: 0,
+      transientFailures: 1,
+      blocked: 0,
+      authenticationRequired: false,
+      readyRemaining: 0,
+      pendingRemaining: 1,
+    })
+    const [queued] = await repository.listOutbox(accountA, {
+      readyAt: new Date(fixedNow.getTime() + 2_000).toISOString(),
+    })
+    expect(queued).toMatchObject({
+      entityId: bike.id,
+      attemptCount: 1,
+      nextAttemptAt: '2026-12-23T12:00:02.000Z',
+      lastError: { code: 'TypeError', message: 'Failed to fetch' },
+    })
+    expect(profiles.calls).toEqual(['list:account-a'])
+    expect(profiles.records.has(bike.id)).toBe(false)
+    expect((await repository.getSyncMetadata(accountA, 'bike-profile', bike.id))?.state)
+      .toBe('pending-upload')
+  })
+
+  it('pauses before push and preserves the outbox when Auth reports an expired session', async () => {
+    const bike = makeProfile('auth-expired-before-push')
+    await repository.saveBikeProfile(bike, null, accountA)
+
+    const result = await makeCoordinator([
+      sessionA,
+      new SupabaseRestError(401, 'invalid_token', 'Session expired.', null),
+    ]).run()
+
+    expect(result).toMatchObject({
+      pullSucceeded: true,
+      attempted: 0,
+      acknowledged: 0,
+      transientFailures: 0,
+      authenticationRequired: true,
+      pendingRemaining: 1,
+    })
+    expect(await repository.listOutbox(accountA)).toHaveLength(1)
+    expect((await repository.getSyncMetadata(accountA, 'bike-profile', bike.id))?.state)
+      .toBe('pending-upload')
+    expect(profiles.records.has(bike.id)).toBe(false)
   })
 
   it('refuses an account switch before sending queued data under another account', async () => {
