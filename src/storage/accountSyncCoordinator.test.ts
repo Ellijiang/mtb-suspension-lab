@@ -225,7 +225,7 @@ afterEach(async () => {
 })
 
 function makeCoordinator(
-  sessions: readonly (SupabaseSessionSnapshot | null)[] = [sessionA],
+  sessions: readonly (SupabaseSessionSnapshot | null | Error)[] = [sessionA],
   retryBaseMs = 2_000,
 ) {
   return new AccountSyncCoordinator({
