@@ -308,6 +308,44 @@ describe('IndexedDbAccountWorkspaceRepository', () => {
       .toBe('Local geometry')
   })
 
+  it('replaces the conflicted outbox operation when a pushed Bike Profile conflict is resolved locally', async () => {
+    const local = profile('resolve-pushed-bike', 'Local queued geometry')
+    await repository.saveBikeProfile(local, null, accountA)
+    const originalOperation = (await repository.listOutbox(accountA))[0]
+    const remote = profile(local.id, 'Remote saved geometry')
+    await repository.recordConflict(accountA, originalOperation.operationId, {
+      documentType: 'mtb-suspension-lab/sync-conflict',
+      schemaVersion: 1,
+      conflictId: 'resolve-pushed-bike-conflict',
+      accountId: accountA,
+      entityType: 'bike-profile',
+      entityId: local.id,
+      operationId: originalOperation.operationId,
+      detectedAt: '2026-12-23T00:12:00.000Z',
+      baseRemoteRevision: null,
+      observedRemoteRevision: 1,
+      localPayload: local,
+      remotePayload: remote,
+      reason: 'The profile ID already exists remotely with different content.',
+      resolutionState: 'unresolved',
+    })
+
+    await repository.resolveConflict(accountA, 'resolve-pushed-bike-conflict', 'keep-local')
+
+    const operations = await repository.listAllOutbox(accountA)
+    expect(operations).toHaveLength(1)
+    expect(operations[0].operationId).not.toBe(originalOperation.operationId)
+    expect(operations[0]).toMatchObject({
+      entityType: 'bike-profile',
+      action: 'upsert',
+      entityId: local.id,
+      baseRemoteRevision: 1,
+      payload: local,
+    })
+    expect((await repository.getBikeProfile(accountA, local.id))?.sync)
+      .toMatchObject({ state: 'pending-upload', remoteRevision: 1, localRevision: 2 })
+  })
+
   it('does not let one account persist a conflict for another account operation', async () => {
     const source = profile('bike-cross-account-conflict', 'Private Local Bike')
     await repository.saveBikeProfile(source, null, accountA)
