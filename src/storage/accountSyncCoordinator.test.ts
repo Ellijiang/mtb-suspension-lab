@@ -633,7 +633,14 @@ describe('AccountSyncCoordinator', () => {
       resolutionState: 'unresolved',
       observedRemoteRevision: 5,
     }])
-    expect(await repository.listOutbox(accountA)).toHaveLength(1)
+    // Conflicted work remains durable, but the ready queue must not send it.
+    expect(await repository.listOutbox(accountA)).toEqual([])
+    expect(await repository.listAllOutbox(accountA)).toMatchObject([{
+      entityId: bikeId,
+      baseRemoteRevision: 4,
+      lastError: { code: 'sync-conflict' },
+      payload: merge.profile,
+    }])
   })
 
   it('preserves conflicting immutable AnalysisRun snapshots for explicit reconciliation', async () => {
