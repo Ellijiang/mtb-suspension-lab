@@ -77,18 +77,18 @@ Complete this focused hardening slice before expanding into the next product are
 
 - Bike Profile v1 domain types, runtime validator and portable JSON Schema cover identity, frame sizes, coordinate systems, suspension topology, configuration states, components and geometry provenance.
 - Bike Garage supports create/edit of multiple bike profiles, all 11 modeled frame geometry dimensions, per-size data isolation, import/export, Unicode export filenames and explicit delete confirmation.
-- Suspension Setup is connected to Bike Garage. Supported Single Pivot and Four-bar coupler-axle models can be created and edited in place; manual coordinates/shock stroke remain explicitly unverified.
+- Suspension Setup is connected to Bike Garage. Supported Single Pivot and Four-bar coupler-axle models can be created and edited in place; manual coordinates/shock stroke remain explicitly unverified. Changing frame size in a new draft clears coordinate fields, and editing an existing setup locks its frame size to prevent accidental coordinate-system mixing.
 - Topology-aware point provenance prevents stale single-pivot point IDs from surviving a switch to four-bar (and vice versa). Previously saved AnalysisRun snapshots remain immutable after source edits.
 - Supported profiles are mapped into actual solvers; unsupported topology, missing shock stroke and non-top-out reference states are refused.
 - Immutable AnalysisRun snapshots preserve source profile revision, geometry/component snapshots, observations, solver input, exact Git source SHA, metric definitions, result samples and diagnostics. Device-local/account-scoped history and validated JSON import/export are implemented.
 - Legacy ProjectDocument v1 is migrated to StandaloneStudy with the original payload retained; no missing bicycle identity or coordinates are invented.
 - Supabase local database + Auth/PostgREST POC passes local CLI v3 / PostgreSQL 17 migrations, two pgTAP files / 36 assertions and two-user JWT API integration tests.
 - The UI supports Supabase email sign-up/sign-in and session restore when project URL and publishable key are configured. Account data is partitioned locally by authenticated user; profile and AnalysisRun writes atomically enqueue durable sync metadata/outbox operations.
-- Manual Sync now is implemented: pull/reconcile remote snapshots first, then push dependency-ready queued operations. Idempotent recovery, session/account guards, bounded retries, delete tombstones and durable conflict records are covered by tests.
+- Manual Sync now is implemented: pull/reconcile remote snapshots first, then push dependency-ready queued operations. Idempotent recovery, session/account guards, bounded retries, delete tombstones and durable conflict records are covered by tests. Same-revision Bike Profile payload mismatches and immutable AnalysisRun ID/payload mismatches are persisted as reviewable conflicts rather than aborting the entire pull.
 - Conflicts are preserved and displayed (entity/reason); user-facing keep-local/keep-remote/merge actions remain unfinished. There is no background sync, foreground timer or realtime sync.
 - The public Pages preview is deployed from the separate playable-preview-0.8.0 branch and does not have a hosted Supabase project configured; it currently runs device-only. The local two-account CI test is not a hosted production test.
 
-**Latest fully verified code CI:** [Run #51263099800](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51263099800), commit 0f32452ac0b8706c41473d91221522177c4030ee: 167 unit tests / 23 files, 15 Chromium E2E, typecheck, production build, 2 pgTAP files / 36 assertions and 1 local two-account Auth/PostgREST integration test all passed.
+**Latest fully verified code CI:** [Run #51264959390](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51264959390), commit `11a2357e3f5acdcb606bb302779752b1e86943d1`: TypeScript, production build, 168 unit tests / 23 files, 17 Chromium E2E, 2 pgTAP files / 36 assertions and 1 local two-account Auth/PostgREST integration test all passed.
 
 **Remaining 0.8.0 gates:** hosted Supabase Auth/Data API verification, user-facing conflict resolution, account export/delete and production backup/restore, target-network latency measurement, physical iPhone/iPad Safari/touch QA and full desktop browser matrix. OEM pivot-coordinate verification remains separate from manufacturer-published frame geometry; front-fork/ground-frame/tire contact and dynamic whole-bike simulation remain future work.
 
@@ -106,7 +106,7 @@ Complete this focused hardening slice before expanding into the next product are
 **Private storage and account ownership**
 
 - The first usable Personal Bike Garage is intended to be private and account-backed: a signed-in user can access their own bike records across devices. This is part of the 0.8.0 target, not a public-forum feature.
-- Evaluate and choose the authentication, backend and database approach early in 0.8.0, before committing to the persistence implementation.
+- The development implementation currently uses Supabase Auth/PostgREST behind repository adapters, but final hosted provider/region selection remains provisional until hosted security, backup/recovery and target-network latency gates pass.
 - Enforce owner isolation at the backend/database layer; test cross-user reads, writes, deletes, export and unauthenticated access. Hiding UI controls is not a security boundary.
 - Keep IndexedDB as a local cache/offline workspace and use a repository abstraction so local and cloud storage share the same BikeProfile schema.
 - Treat sync conflicts, retry behavior, backups and account deletion/export as explicit requirements.
