@@ -25,11 +25,11 @@
 
 ### Verification
 
-- Latest fully green GitHub Actions run: **Run #51263099800** on commit `0f32452ac0b8706c41473d91221522177c4030ee`. Both `verify` and `database-security` jobs completed successfully.
-- Application job: TypeScript typecheck, **167 unit tests across 23 test files**, production build with exact source revision and **15 Chromium Playwright E2E tests** all passed.
+- Latest fully green GitHub Actions run: [**Run #51265292160**](https://github.com/Ellijiang/mtb-suspension-lab/actions/runs/51265292160) on code commit `516782db8a980c632a0a2ec03d7c9c37e70ca120`. Both `verify` and `database-security` jobs completed successfully.
+- Application job: TypeScript typecheck, **168 unit tests across 23 test files**, production build with exact source revision and **17 Chromium Playwright E2E tests** all passed.
 - Portable schema gate: Ajv draft 2020-12 with format validation checked complete synthetic Single Pivot and Four-bar Bike Profile documents, both AnalysisRun result branches, and invalid payload/SHA rejection.
 - Sync-contract gate: unit tests validate account partition keys, unclaimed-local restrictions, profile revision metadata, immutable AnalysisRun metadata, profile create/update/delete outbox payloads, create-only AnalysisRun payloads and payload/entity-ID consistency.
-- Database-security job: local Supabase CLI v3 stack startup, PostgreSQL 17 migration, **2 pgTAP files / 36 assertions** passed.
+- Database-security job: local Supabase CLI v3 stack startup, PostgreSQL 17 migration, **2 pgTAP files / 36 assertions** passed; the local Auth + PostgREST dual-account HTTP integration test also passed (1/1).
 - Local Auth + PostgREST: **1 Node integration test passed / 0 failed**. It creates two temporary Auth users, obtains distinct JWTs, and tests owner-scoped profile CRUD, revision CAS/stale-write no-op, owner spoof rejection, anonymous denial, cross-account source-profile rejection, immutable AnalysisRun and source-bike deletion survival. Temporary users are cleaned up after testing.
 - Cloud repository adapter unit tests cover publishable-key/current-user-JWT request boundary, signed-out denial, Bike Profile create/list/get/revision-CAS/delete, AnalysisRun create/get/list/delete, duplicate create-only rejection and Auth session-provider mapping/error handling.
 - Browser coverage includes profile creation/editing, entry of all 11 first-size frame geometry dimensions, per-size isolation, Bike Profile import/export, suspension setup creation and in-place editing, topology switching, stale provenance rejection, frame-size coordinate reset, draft reset on profile switch, immutable AnalysisRun save/export, four-bar editor flows and a 390px mobile viewport overflow check. The first-size creation test enters all 11 values and asserts representative rendered dimensions; it is not yet an exhaustive value-by-value persistence round-trip test.
