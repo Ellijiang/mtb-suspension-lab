@@ -28,7 +28,7 @@ async function openAccountPanel(page: Page): Promise<void> {
 
 async function signUp(page: Page, account: TestAccount): Promise<void> {
   await openAccountPanel(page)
-  await page.getByRole('button', { name: 'Create account', exact: true }).click()
+  await page.locator('.account-mode-switch').getByRole('button', { name: 'Create account', exact: true }).click()
   await page.getByLabel('Email').fill(account.email)
   await page.getByLabel('Password').fill(account.password)
   await page.getByRole('button', { name: 'Create private account', exact: true }).click()
@@ -37,10 +37,10 @@ async function signUp(page: Page, account: TestAccount): Promise<void> {
 
 async function signIn(page: Page, account: TestAccount): Promise<void> {
   await openAccountPanel(page)
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await page.locator('.account-mode-switch').getByRole('button', { name: 'Sign in', exact: true }).click()
   await page.getByLabel('Email').fill(account.email)
   await page.getByLabel('Password').fill(account.password)
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await page.locator('.account-auth-form').getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page.locator('.account-connected')).toContainText(account.email)
 }
 
@@ -60,6 +60,7 @@ async function createBikeProfile(page: Page, name: string): Promise<void> {
 }
 
 async function syncNow(page: Page): Promise<void> {
+  await openAccountPanel(page)
   await page.getByRole('button', { name: 'Sync now', exact: true }).click()
   await expect(page.locator('.account-sync-message')).not.toBeEmpty()
 }
@@ -71,6 +72,7 @@ async function newContextPage(browser: Browser): Promise<{ context: Awaited<Retu
   return { context, page }
 }
 
+test.describe('Authenticated browser recovery', () => {
 test('retains pending account data through a PostgREST outage and restores the session after reload and re-login', async ({ page }) => {
   test.setTimeout(60_000)
   const account = createTestAccount()
@@ -87,11 +89,8 @@ test('retains pending account data through a PostgREST outage and restores the s
   await expect(page.locator('.account-sync-message')).toContainText('pending items remain')
   await expect(page.getByRole('button', { name: new RegExp(bikeName) })).toBeVisible()
 
-  await page.unroute('**/rest/v1/**')
-  await syncNow(page)
-  await expect(page.locator('.account-sync-message')).toContainText('1 of 1 queued changes acknowledged')
-  await expect(page.locator('.account-sync-message')).not.toContainText('pending items remain')
-
+  // Reload while PostgREST is still unavailable: session and pending outbox
+  // entries must survive the real browser navigation.
   await page.reload()
   await page.getByRole('button', { name: 'Bike Garage' }).click()
   await expect(page.getByRole('heading', { name: /Your Bike Garage/ })).toBeVisible()
@@ -99,6 +98,14 @@ test('retains pending account data through a PostgREST outage and restores the s
   await expect(page.locator('.account-connected')).toContainText(account.email)
   await choosePrivateAccountStorage(page)
   await expect(page.getByRole('button', { name: new RegExp(bikeName) })).toBeVisible()
+  await syncNow(page)
+  await expect(page.locator('.account-sync-message')).toContainText('Pull not complete')
+  await expect(page.locator('.account-sync-message')).toContainText('pending items remain')
+
+  await page.unroute('**/rest/v1/**')
+  await syncNow(page)
+  await expect(page.locator('.account-sync-message')).toContainText('1 of 1 queued changes acknowledged')
+  await expect(page.locator('.account-sync-message')).not.toContainText('pending items remain')
 
   await page.getByRole('button', { name: 'Sign out on this device', exact: true }).click()
   await expect(page.locator('.account-mode-switch')).toBeVisible()
@@ -144,4 +151,5 @@ test('recovers a synced bike in a fresh browser and keeps it isolated from anoth
   } finally {
     await otherBrowser.context.close()
   }
+})
 })

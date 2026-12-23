@@ -30,7 +30,7 @@ jobs:
         env:
           VITE_GIT_COMMIT_SHA: ${{ github.sha }}
       - name: Run browser tests with exact source revision
-        run: npm run test:e2e
+        run: npm run test:e2e -- --grep-invert "Authenticated browser recovery"
         env:
           VITE_GIT_COMMIT_SHA: ${{ github.sha }}
 
@@ -55,12 +55,13 @@ jobs:
         run: supabase db reset --local
       - name: Run pgTAP authorization tests
         run: supabase test db --local
-      - name: Export ephemeral local API credentials
+      - name: Export local API config and test real Auth + PostgREST
         id: supabase
         run: |
           supabase status -o env > "$RUNNER_TEMP/local-supabase-env"
           SUPABASE_STATUS_FILE="$RUNNER_TEMP/local-supabase-env" node --input-type=module <<'NODE'
           import { appendFileSync, readFileSync } from 'node:fs'
+          import { spawnSync } from 'node:child_process'
           const values = {}
           for (const line of readFileSync(process.env.SUPABASE_STATUS_FILE, 'utf8').split(/\r?\n/)) {
             const match = line.match(/^([A-Z0-9_]+)=(.*)$/)
@@ -74,22 +75,27 @@ jobs:
           if (!apiUrl || !publishableKey || !adminApiKey || !serviceRoleJwt) {
             throw new Error('Local Supabase env output missing API_URL, PUBLISHABLE_KEY/ANON_KEY or admin key/JWT. Available variable names: ' + Object.keys(values).join(', '))
           }
-          const outputs = [
+          appendFileSync(process.env.GITHUB_OUTPUT, [
             'api_url=' + apiUrl,
             'publishable_key=' + publishableKey,
-          ]
-          appendFileSync(process.env.GITHUB_OUTPUT, outputs.join(String.fromCharCode(10)) + String.fromCharCode(10))
-          appendFileSync(process.env.GITHUB_ENV, [
-            'API_URL=' + apiUrl,
-            'PUBLISHABLE_KEY=' + publishableKey,
-            'ADMIN_API_KEY=' + adminApiKey,
-            'ADMIN_JWT=' + serviceRoleJwt,
             '',
           ].join(String.fromCharCode(10)))
+          const integration = spawnSync(process.execPath, [
+            '--test',
+            'supabase/tests/api/private_garage_api.test.mjs',
+          ], {
+            env: {
+              ...process.env,
+              API_URL: apiUrl,
+              PUBLISHABLE_KEY: publishableKey,
+              ADMIN_API_KEY: adminApiKey,
+              ADMIN_JWT: serviceRoleJwt,
+            },
+            stdio: 'inherit',
+          })
+          if (integration.error) throw integration.error
+          if (integration.status !== 0) process.exit(integration.status ?? 1)
           NODE
-      - name: Test real Auth and PostgREST with two temporary accounts
-        run: node --test supabase/tests/api/private_garage_api.test.mjs
-
       - name: Install app dependencies and Chromium for authenticated browser tests
         run: |
           npm install --global npm@10.9.9
