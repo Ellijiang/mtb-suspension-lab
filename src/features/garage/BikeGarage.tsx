@@ -194,6 +194,8 @@ function BikeGarage({
   const [editManufacturer, setEditManufacturer] = useState('')
   const [editModel, setEditModel] = useState('')
   const [editYear, setEditYear] = useState('')
+  const [editRecordKind, setEditRecordKind] = useState<BikeRecordKind>('custom-build')
+  const [editCategory, setEditCategory] = useState<BikeCategory | ''>('')
   const [editingFrameSizeId, setEditingFrameSizeId] = useState<string | null>(null)
   const [geometryEditForm, setGeometryEditForm] = useState<FrameGeometryEditForm>(
     () => geometryEditFormFromSize({}),
@@ -255,12 +257,16 @@ function BikeGarage({
       setEditManufacturer('')
       setEditModel('')
       setEditYear('')
+      setEditRecordKind('custom-build')
+      setEditCategory('')
       return
     }
     setEditName(selectedRecord.profile.name)
     setEditManufacturer(selectedRecord.profile.identity.manufacturer ?? '')
     setEditModel(selectedRecord.profile.identity.model ?? '')
     setEditYear(selectedRecord.profile.identity.modelYear?.toString() ?? '')
+    setEditRecordKind(selectedRecord.profile.recordKind)
+    setEditCategory(selectedRecord.profile.identity.category ?? '')
   }, [selectedRecord?.profile.id, selectedRecord?.revision])
 
   const updateForm = <K extends keyof BikeFormState>(key: K, value: BikeFormState[K]) => {
@@ -356,11 +362,12 @@ function BikeGarage({
       const updated: BikeProfileDocument = {
         ...profile,
         name: editName.trim(),
+        recordKind: editRecordKind,
         identity: {
           ...(editManufacturer.trim() ? { manufacturer: editManufacturer.trim() } : {}),
           ...(editModel.trim() ? { model: editModel.trim() } : {}),
           ...(modelYear !== undefined ? { modelYear } : {}),
-          ...(profile.identity.category ? { category: profile.identity.category } : {}),
+          ...(editCategory ? { category: editCategory } : {}),
           ...(profile.identity.description ? { description: profile.identity.description } : {}),
         },
         updatedAt: new Date().toISOString(),
@@ -713,8 +720,20 @@ function BikeGarage({
                   <div className="garage-form-grid">
                     <label>Manufacturer<input value={editManufacturer} onChange={(event) => setEditManufacturer(event.target.value)} /></label>
                     <label>Model<input value={editModel} onChange={(event) => setEditModel(event.target.value)} /></label>
-                    <label>Model year<input type="number" min="1880" max="2200" value={editYear} onChange={(event) => setEditYear(event.target.value)} /></label>
-                    <div className="garage-meta-field"><span>Record type</span><strong>{selectedRecord.profile.recordKind}</strong></div>
+                    <label>Model year<input type="number" min="1880" max="2200" step="1" value={editYear} onChange={(event) => setEditYear(event.target.value)} /></label>
+                    <label>Record type<select value={editRecordKind} onChange={(event) => setEditRecordKind(event.target.value as BikeRecordKind)}>
+                      <option value="real-bike">Real production bike</option>
+                      <option value="custom-build">Custom build</option>
+                      <option value="synthetic-study">Synthetic study</option>
+                    </select></label>
+                    <label>Category<select value={editCategory} onChange={(event) => setEditCategory(event.target.value as BikeCategory | '')}>
+                      <option value="">Not set</option>
+                      <option value="downhill">Downhill</option>
+                      <option value="enduro">Enduro</option>
+                      <option value="trail">Trail</option>
+                      <option value="cross-country">Cross-country</option>
+                      <option value="other">Other</option>
+                    </select></label>
                   </div>
                   <div className="garage-form-footer">
                     <span>Schema v{selectedRecord.profile.schemaVersion} · Local revision {selectedRecord.revision}</span>
