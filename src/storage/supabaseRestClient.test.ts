@@ -113,6 +113,34 @@ describe('SupabaseRestClient', () => {
     expect(requests[0].headers.get('authorization')).not.toContain('service-role')
   })
 
+
+  it('invokes the default browser fetch with its required global receiver', async () => {
+    const browserFetch = vi.fn(function (this: unknown) {
+      if (this !== globalThis) throw new TypeError('Illegal invocation')
+      return Promise.resolve(Response.json([{ id: 'bike-a' }], { status: 200 }))
+    }) as unknown as typeof fetch
+    vi.stubGlobal('fetch', browserFetch)
+
+    try {
+      const client = new SupabaseRestClient({
+        url: 'https://garage-poc.supabase.co',
+        publishableKey: 'sb_publishable_public-key',
+        sessionProvider: {
+          getSession: async () => ({ accessToken: 'current-user-jwt', userId: 'user-a' }),
+        },
+      })
+
+      await expect(client.request<Array<{ id: string }>>(
+        'bike_profiles',
+        new URLSearchParams(),
+      )).resolves.toEqual([{ id: 'bike-a' }])
+      expect(browserFetch).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+
   it('does not call fetch when the current session is missing', async () => {
     let calls = 0
     const client = new SupabaseRestClient({
