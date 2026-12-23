@@ -60,6 +60,8 @@ export interface SupabaseRestClientOptions {
   readonly publishableKey: string
   readonly sessionProvider: SupabaseSessionProvider
   readonly fetcher?: typeof fetch
+  /** Maximum duration for an HTTP request, including reading its response body. Defaults to 30 seconds. */
+  readonly requestTimeoutMs?: number
 }
 
 export interface SupabaseRestRequestOptions {
@@ -139,6 +141,7 @@ export class SupabaseRestError extends Error {
 export class SupabaseRestClient {
   private readonly baseUrl: URL
   private readonly fetcher: typeof fetch
+  private readonly requestTimeoutMs: number
 
   constructor(private readonly options: SupabaseRestClientOptions) {
     if (!options.url.trim()) throw new TypeError('Supabase URL is required.')
@@ -146,6 +149,10 @@ export class SupabaseRestClient {
 
     this.baseUrl = new URL(options.url.endsWith('/') ? options.url : options.url + '/')
     this.fetcher = options.fetcher ?? fetch
+    this.requestTimeoutMs = options.requestTimeoutMs ?? 30_000
+    if (!Number.isSafeInteger(this.requestTimeoutMs) || this.requestTimeoutMs <= 0) {
+      throw new TypeError('Supabase request timeout must be a positive integer number of milliseconds.')
+    }
   }
 
   async request<T>(
@@ -170,21 +177,28 @@ export class SupabaseRestClient {
     if (options.prefer) headers.Prefer = options.prefer
 
     let response: Response
+    let text: string
+    const controller = new AbortController()
+    const timeoutHandle = setTimeout(() => controller.abort(), this.requestTimeoutMs)
     try {
       response = await this.fetcher(endpoint.toString(), {
         method: options.method ?? 'GET',
         headers,
+        signal: controller.signal,
         ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
       })
+      // Keep the deadline active until the body has been consumed. A server
+      // that sends headers and then stalls is still a timed-out request.
+      text = await response.text()
     } catch (error) {
-      throw new SupabaseTransportError(
-        'Supabase request failed before receiving an HTTP response: ' +
-        (error instanceof Error ? error.message : String(error)),
-        error,
-      )
+      const message = controller.signal.aborted
+        ? 'Supabase request timed out after ' + this.requestTimeoutMs + ' ms.'
+        : 'Supabase request failed before a complete HTTP response was received: ' +
+          (error instanceof Error ? error.message : String(error))
+      throw new SupabaseTransportError(message, error)
+    } finally {
+      clearTimeout(timeoutHandle)
     }
-
-    const text = await response.text()
     let data: unknown = null
     if (text) {
       try {

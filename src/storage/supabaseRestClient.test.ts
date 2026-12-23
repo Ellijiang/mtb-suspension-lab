@@ -130,6 +130,62 @@ describe('SupabaseRestClient', () => {
     expect(calls).toBe(0)
   })
 
+  it('aborts a stalled fetch after the configured request timeout', async () => {
+    let observedSignal: AbortSignal | null = null
+    const client = new SupabaseRestClient({
+      url: 'https://garage-poc.supabase.co',
+      publishableKey: 'sb_publishable_public-key',
+      requestTimeoutMs: 10,
+      sessionProvider: {
+        getSession: async () => ({ accessToken: 'user-jwt', userId: 'user-a' }),
+      },
+      fetcher: async (_input, init) => new Promise<Response>((_resolve, reject) => {
+        observedSignal = init?.signal as AbortSignal
+        observedSignal.addEventListener('abort', () => {
+          reject(new DOMException('The request was aborted.', 'AbortError'))
+        }, { once: true })
+      }),
+    })
+
+    await expect(client.request('bike_profiles', new URLSearchParams()))
+      .rejects.toMatchObject({
+        name: 'SupabaseTransportError',
+        message: 'Supabase request timed out after 10 ms.',
+      })
+    expect(observedSignal?.aborted).toBe(true)
+  })
+
+  it('wraps response-body stream failures as transient transport errors', async () => {
+    const response = new Response()
+    Object.defineProperty(response, 'text', {
+      value: vi.fn().mockRejectedValue(new Error('connection reset while reading body')),
+    })
+    const client = new SupabaseRestClient({
+      url: 'https://garage-poc.supabase.co',
+      publishableKey: 'sb_publishable_public-key',
+      requestTimeoutMs: 1_000,
+      sessionProvider: {
+        getSession: async () => ({ accessToken: 'user-jwt', userId: 'user-a' }),
+      },
+      fetcher: async () => response,
+    })
+
+    await expect(client.request('bike_profiles', new URLSearchParams()))
+      .rejects.toMatchObject({
+        name: 'SupabaseTransportError',
+        message: expect.stringContaining('connection reset while reading body'),
+      })
+  })
+
+  it('rejects invalid request timeout configuration', () => {
+    expect(() => new SupabaseRestClient({
+      url: 'https://garage-poc.supabase.co',
+      publishableKey: 'sb_publishable_public-key',
+      requestTimeoutMs: 0,
+      sessionProvider: { getSession: async () => null },
+    })).toThrow('positive integer')
+  })
+
   it('maps PostgREST errors without discarding status, code or details', async () => {
     const client = new SupabaseRestClient({
       url: 'https://garage-poc.supabase.co',
